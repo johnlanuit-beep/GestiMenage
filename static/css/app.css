@@ -2180,3 +2180,6 @@ html[data-theme="dark"] .aide-toc,html[data-theme="dark"] .aide-content,html[dat
 .nav-group.is-collapsed .nav-item{display:none}
 .nav-group.is-collapsed .nav-caption{padding:7px 11px 7px 12px}
 @media(prefers-reduced-motion:reduce){.nav-chevron{transition:none}}
+
+/* Modules internes : entrée de menu en lien (page du module). */
+a.nav-item{text-decoration:none}

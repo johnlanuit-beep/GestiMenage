@@ -1,0 +1,92 @@
+{% extends "vacances/base.html" %}
+{% block title %}Voyage{% endblock %}
+{% block content %}
+<p class="eyebrow">OPTION VOYAGES</p>
+<h1 id="tripTitle">Voyage</h1>
+<p class="subtitle" id="tripMeta"></p>
+<p class="meta" id="tripHistory"></p>
+
+<section class="panel">
+  <div class="amounts" style="margin-top:0">
+    <div><span>BUDGET PRÉVU</span><b id="tripBudget">—</b></div>
+    <div><span>DÉPENSÉ</span><b id="tripSpent">—</b></div>
+    <div><span>RESTE</span><b id="tripRemaining">—</b></div>
+  </div>
+  <div class="bar"><i id="tripBar" style="width:0%"></i></div>
+</section>
+
+<section class="panel">
+  <h2>Dépenses rattachées</h2>
+  <div style="overflow-x:auto">
+  <table>
+    <thead><tr><th>Date</th><th>Opération</th><th>Origine</th><th class="right">Montant</th><th></th></tr></thead>
+    <tbody id="expenseRows"></tbody>
+  </table>
+  </div>
+  <p class="empty" id="expenseEmpty" hidden>Aucune dépense rattachée pour le moment.</p>
+</section>
+
+<section class="panel">
+  <h2>Rattacher une opération existante</h2>
+  <p class="subtitle">Choisissez une dépense déjà encodée dans vos opérations : elle reste comptée une seule fois, dans le budget du foyer comme dans celui du voyage.</p>
+  <form id="linkForm">
+    <div class="row">
+      <label style="grid-column:span 2">Opération<select name="transaction_id" id="candidateSelect" required></select></label>
+      <label>&nbsp;<button class="button" type="submit">Rattacher</button></label>
+    </div>
+    <p class="error" id="formError" role="alert"></p>
+  </form>
+  <p><a href="/vacances">← Tous les voyages</a></p>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+  const voyageId = {{ voyage_id }};
+  async function loadDetail() {
+    const data = await api(`/api/modules/vacances/trips/${voyageId}`);
+    const trip = data.trip;
+    document.getElementById('tripTitle').textContent = trip.title;
+    const dates = [trip.start_date, trip.end_date].filter(Boolean).join(' → ') || 'Dates à définir';
+    document.getElementById('tripMeta').textContent =
+      [trip.period_label, trip.destination, dates, trip.participants].filter(Boolean).join(' · ');
+    const history = trip.history_trip;
+    document.getElementById('tripHistory').textContent = history
+      ? `Fiche historique reprise : ${history.status || ''}${history.project_label ? ` · Projet lié : ${history.project_label}` : ''}`
+      : '';
+    document.getElementById('tripBudget').textContent = euro(trip.budget);
+    document.getElementById('tripSpent').textContent = euro(trip.spent);
+    document.getElementById('tripRemaining').textContent = euro(trip.remaining);
+    document.getElementById('tripBar').style.width = `${trip.progress}%`;
+    document.getElementById('expenseRows').innerHTML = data.expenses.map(item => `<tr>
+      <td>${esc(item.date)}</td><td>${esc(item.label)}</td><td>${esc(item.origin || '')}</td>
+      <td class="right">${euro(item.amount)}</td>
+      <td class="right"><button type="button" class="button button-quiet" data-unlink="${item.link_id}">Détacher</button></td>
+    </tr>`).join('');
+    document.getElementById('expenseEmpty').hidden = data.expenses.length > 0;
+    document.getElementById('candidateSelect').innerHTML = data.candidates.map(item =>
+      `<option value="${item.id}">${esc(item.date)} · ${esc(item.label)} · ${euro(item.amount)}</option>`).join('')
+      || '<option value="">Aucune opération disponible</option>';
+  }
+  document.getElementById('linkForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const error = document.getElementById('formError');
+    error.textContent = '';
+    try {
+      await api(`/api/modules/vacances/trips/${voyageId}/expenses`, {
+        method:'POST',
+        body: JSON.stringify({transaction_id: document.getElementById('candidateSelect').value}),
+      });
+      await loadDetail();
+    } catch (err) { error.textContent = err.message; }
+  });
+  document.getElementById('expenseRows').addEventListener('click', async event => {
+    const button = event.target.closest('[data-unlink]');
+    if (!button) return;
+    try {
+      await api(`/api/modules/vacances/trips/${voyageId}/expenses/${button.dataset.unlink}`, {method:'DELETE'});
+      await loadDetail();
+    } catch (err) { document.getElementById('formError').textContent = err.message; }
+  });
+  loadDetail().catch(err => { document.getElementById('formError').textContent = err.message; });
+</script>
+{% endblock %}
