@@ -82,7 +82,7 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Ligne de paiement proposée avant l’échéance | 3 jours ouvrables |
 | Base par défaut de l’indice santé | 2013 |
 | Durée maximale d’un renting | 60 mois |
-| Lignes de code | `app.py` : 13291 · `static/js/app.js` : 12281 · `templates/index.html` : 1880 · `static/css/app.css` : 2166 · `tests/` : 8167 |
+| Lignes de code | `app.py` : 13291 · `static/js/app.js` : 12281 · `templates/index.html` : 1880 · `static/css/app.css` : 2166 · `tests/` : 8181 |
 <!-- AUTO:CONSTATS:END -->
 
 ## 2. Glossaire

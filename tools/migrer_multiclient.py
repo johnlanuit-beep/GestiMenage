@@ -127,15 +127,25 @@ def main() -> int:
         print(f"Compte déjà présent : {email}")
 
     # Les copies déjà faites sur le serveur deviennent celles de l’espace.
+    # ⚠️ On déplace aussi quand le dossier de l’espace existe déjà MAIS QU’IL EST
+    # VIDE : l’application, en redémarrant en multi-clients, peut l’avoir créé
+    # avant que la migration ne range les copies — sans cette exception, la
+    # sauvegarde resterait hors de portée de l’écran « Sauvegarde » du client.
     ancien_dossier = Path(base.parent) / "backups"
     nouveau_dossier = Path(tenancy.dossier_sauvegardes(cle))
-    if not args.sans_sauvegardes and ancien_dossier.is_dir() and not nouveau_dossier.exists():
+    cible_libre = not nouveau_dossier.exists() or (nouveau_dossier.is_dir() and not any(nouveau_dossier.iterdir()))
+    if not args.sans_sauvegardes and ancien_dossier.is_dir() and cible_libre:
         sauvegardes = [fichier for fichier in ancien_dossier.iterdir() if fichier.is_file()]
         if sauvegardes:
             nouveau_dossier.mkdir(parents=True, exist_ok=True)
             for fichier in sauvegardes:
                 shutil.move(str(fichier), str(nouveau_dossier / fichier.name))
             print(f"{len(sauvegardes)} sauvegarde(s) déplacée(s) dans {nouveau_dossier}")
+    elif not args.sans_sauvegardes and ancien_dossier.is_dir():
+        restantes = [fichier.name for fichier in ancien_dossier.iterdir() if fichier.is_file()]
+        if restantes:
+            print(f"⚠️ {len(restantes)} copie(s) laissée(s) dans {ancien_dossier} : "
+                  f"le dossier de l’espace {nouveau_dossier} n’est pas vide. Déplacez-les à la main.")
 
     print("\nTerminé. Redémarrez l’application : la connexion se fait désormais par e-mail et mot de passe,")
     print("l’administration est sur /admin et l’espace ménage s’ouvre depuis l’administration")

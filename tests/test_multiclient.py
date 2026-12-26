@@ -471,6 +471,14 @@ class MultiClientTests(unittest.TestCase):
             base.commit()
             base.close()
             taille_origine = origine.stat().st_size
+            # Une copie déjà faite sur le serveur (mono-espace) doit être rangée
+            # dans le dossier de l’espace, sinon elle disparaîtrait de l’écran
+            # « Sauvegarde » du client. Le dossier cible existe déjà et VIDE :
+            # c’est le cas réel (l’application l’a créé en redémarrant).
+            sauvegardes = dossier / "backups"
+            sauvegardes.mkdir(parents=True)
+            (sauvegardes / "gestimenage-manual-20261226-155623.sqlite3").write_bytes(b"copie")
+            (sauvegardes / "migre").mkdir()
 
             environnement = {cle: valeur for cle, valeur in os.environ.items()
                              if cle not in ("GESTIMENAGE_ANNUAIRE", "GESTIMENAGE_TICKETS", "GESTIMENAGE_DB")}
@@ -500,6 +508,12 @@ class MultiClientTests(unittest.TestCase):
             self.assertEqual(ligne["role"], tenancy.ROLE_SUPER_ADMIN)
             self.assertEqual(ligne["societe_cle"], "migre")
             self.assertTrue(check_password_hash(ligne["password_hash"], "mot-de-passe-origine"))
+            # La copie existante a rejoint le dossier de l’espace, même s’il existait
+            # déjà (vide) : sinon elle serait hors de portée de l’écran « Sauvegarde ».
+            deplacee = dossier / "backups" / "migre" / "gestimenage-manual-20261226-155623.sqlite3"
+            self.assertTrue(deplacee.exists(), "La copie existante doit être rangée dans le dossier de l’espace")
+            self.assertEqual(deplacee.read_bytes(), b"copie")
+            self.assertFalse((dossier / "backups" / "gestimenage-manual-20261226-155623.sqlite3").exists())
 
     def test_interface_contenu_aide_nouveautes_support(self):
         page = self.client_connecte("dupont@exemple.be", "mot-de-passe-dupont").get("/").get_data(as_text=True)
