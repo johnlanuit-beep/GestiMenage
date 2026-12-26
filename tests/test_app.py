@@ -3655,6 +3655,11 @@ class BudgetAppTests(unittest.TestCase):
         bootstrap = self.client.get("/api/bootstrap").get_json()
         self.assertIn("Salaire", bootstrap["categories"]["income"])
         self.assertIn("Courses", bootstrap["categories"]["expense"])
+        # « Vêtements » est une nature de dépense par défaut (pas une recette) :
+        # elle est proposée aux foyers existants sans migration, par la fusion
+        # des natures par défaut, utilisées et personnalisées.
+        self.assertIn("Vêtements", bootstrap["categories"]["expense"])
+        self.assertNotIn("Vêtements", bootstrap["categories"]["income"])
         settings = self.client.get("/api/settings").get_json()
         self.assertEqual(settings["operation_categories"]["income"], budget_app.DEFAULT_CATEGORIES["income"])
         self.assertEqual(settings["operation_categories"]["expense"], budget_app.DEFAULT_CATEGORIES["expense"])

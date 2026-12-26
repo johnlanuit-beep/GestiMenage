@@ -1,9 +1,21 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.5.0",
+  "version_actuelle": "1.6.0",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.6.0",
+      "date": "2026-12-26",
+      "type": "evolution",
+      "titre": "Nouvelle nature de dépense : Vêtements",
+      "resume": "La nature « Vêtements » rejoint les natures de dépense proposées par défaut, pour classer l'habillement sans passer par « Famille » ou « Autre ».",
+      "nouveautes": [
+        "« Vêtements » est proposé dans la liste des natures lors de l'encodage d'une dépense, pour les nouveaux foyers comme pour les foyers existants, sans manipulation."
+      ],
+      "ameliorations": [],
+      "correctifs": []
+    },
     {
       "version": "1.5.0",
       "date": "2026-12-26",

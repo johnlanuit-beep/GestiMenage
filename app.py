@@ -121,7 +121,7 @@ if app.config["TRUST_PROXY"]:
 
 DEFAULT_CATEGORIES = {
     "income": ["Salaire", "Chèques-repas", "Location", "Remboursement", "Cadeau", "Épargne", "Transfert", "Autre", "À classer"],
-    "expense": ["Logement", "Énergie", "Assurances", "Santé", "École", "Courses", "Transport", "Épargne", "Loisirs", "Activités", "Voyages", "Entretien", "Impôts", "Crédit", "Famille", "Autre", "À classer"],
+    "expense": ["Logement", "Énergie", "Assurances", "Santé", "École", "Courses", "Transport", "Épargne", "Loisirs", "Activités", "Voyages", "Entretien", "Impôts", "Crédit", "Famille", "Vêtements", "Autre", "À classer"],
 }
 CATEGORY_KINDS = ("income", "expense")
 CATEGORY_NAME_MAX = 40
