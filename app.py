@@ -10,6 +10,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import smtplib
 import sqlite3
 import ssl
@@ -24,11 +25,15 @@ from email.utils import formataddr
 from pathlib import Path
 
 import requests
-from flask import Flask, jsonify, render_template, request, redirect, send_file, session, url_for
+from flask import Flask, g, jsonify, render_template, request, redirect, send_file, session, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import marche
+import aide
+import tenancy
+import tickets
+import versions
 
 
 def _env_flag(name: str, default: str = "") -> bool:
@@ -58,6 +63,10 @@ if DEMO_MODE:
 else:
     DB_PATH = Path(os.environ.get("GESTIMENAGE_DB", INSTANCE_DIR / "gestimenage.sqlite3"))
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+# Multi-clients : l’annuaire et les tickets vivent à côté de la base, dans le dossier
+# de l’instance (même dossier que la base par défaut).
+tenancy.configure(DB_PATH.parent)
+tickets.configure(DB_PATH.parent)
 MONTHS = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"]
 MONTH_INDEX = {unicodedata.normalize("NFD", name.casefold()).encode("ascii", "ignore").decode(): i for i, name in enumerate(MONTHS, 1)}
 
@@ -523,6 +532,59 @@ def _demo_mode() -> bool:
     return bool(app.config.get("DEMO_MODE"))
 
 
+def _multi_mode() -> bool:
+    """True quand l’instance gère plusieurs espaces (un annuaire existe).
+
+    Tant qu’aucun annuaire n’existe, l’application reste dans son
+    fonctionnement historique : un seul ménage, une seule base, le mot de
+    passe rangé dans cette base. La migration (`tools/migrer_multiclient.py`)
+    crée l’annuaire et bascule l’instance en multi-clients.
+    """
+    if app.config.get("DEMO_MODE"):
+        return False
+    return tenancy.existe()
+
+
+# Espace actif forcé, hors requête HTTP (démarrage, sauvegarde automatique de
+# tous les espaces) : une variable de module plutôt qu’un attribut de requête,
+# car `flask.g` n’existe pas en dehors d’un contexte de requête.
+_FORCED_TENANT: str | None = None
+
+
+@contextmanager
+def _tenant_context(cle: str | None):
+    """Force l’espace actif le temps d’un bloc (démarrage, tâches sur tous les espaces)."""
+    global _FORCED_TENANT
+    previous = _FORCED_TENANT
+    _FORCED_TENANT = cle
+    try:
+        yield
+    finally:
+        _FORCED_TENANT = previous
+
+
+def _active_tenant() -> str | None:
+    """Clé de l’espace actif : forcée, sinon celle de la session (posée par le routeur)."""
+    if _FORCED_TENANT is not None:
+        return _FORCED_TENANT or None
+    try:
+        cle = getattr(g, "tenant", None)
+    except RuntimeError:
+        cle = None
+    return cle or None
+
+
+def _active_db_path() -> Path:
+    """Fichier de la base à ouvrir : celle de l’espace actif, sinon la base par défaut."""
+    cle = _active_tenant()
+    if cle and not _demo_mode() and _multi_mode():
+        try:
+            return Path(tenancy.chemin_base(cle))
+        except Exception:
+            return DB_PATH
+    return DB_PATH
+
+
 DEMO_READONLY_MESSAGE = (
     "Mode démo — lecture seule : cette démonstration utilise une base fictive, "
     "aucune modification n’est enregistrée."
@@ -535,14 +597,22 @@ def _demo_db_connection(readonly: bool) -> sqlite3.Connection:
     Le verrou SQLite est le dernier rempart : même une route oubliée par la garde HTTP
     ne peut pas écrire dans la base démo.
     """
+    chemin = _active_db_path()
     if readonly:
-        uri = f"file:{Path(DB_PATH).as_posix()}?mode=ro"
+        uri = f"file:{chemin.as_posix()}?mode=ro"
         return sqlite3.connect(uri, uri=True)
-    return sqlite3.connect(DB_PATH)
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    return sqlite3.connect(chemin)
 
 
 @contextmanager
 def connect_db():
+    """Ouvre la base de l’espace actif (multi-clients) ou la base par défaut.
+
+    ⚠️ C’EST LE SEUL POINT QUI OUVRE LA BASE DE L’APPLICATION. Toutes les
+    requêtes passent par ici : le routage par espace se branche donc à cet
+    endroit, sans toucher aux routes.
+    """
     connection = _demo_db_connection(bool(app.config.get("DB_READONLY")))
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
@@ -554,6 +624,26 @@ def connect_db():
         raise
     finally:
         connection.close()
+
+
+@app.before_request
+def _tenant_router():
+    """Pose l’espace actif de la requête à partir de la session signée.
+
+    ⚠️ ENREGISTRÉ AVANT LA GARDE D’AUTHENTIFICATION (Flask exécute les
+    fonctions `before_request` dans leur ordre de déclaration) : la garde ouvre
+    la base pour vérifier la session, elle doit donc déjà savoir quel espace
+    ouvrir.
+
+    ⚠️ LA CLÉ VIENT DE LA SESSION, JAMAIS DE LA REQUÊTE. Le cookie de session
+    est signé : un client ne peut pas changer la valeur. Et une clé à la forme
+    invalide est écartée avant tout chemin de fichier.
+    """
+    cle = str(session.get("tenant") or "").strip().lower()
+    if cle and not _demo_mode() and _multi_mode() and tenancy.cle_valide(cle):
+        g.tenant = cle
+    else:
+        g.tenant = None
 
 
 def _migrate_transactions_transfer_kind(db: sqlite3.Connection) -> None:
@@ -8660,6 +8750,578 @@ def _operation_categories(db: sqlite3.Connection) -> dict:
     return merged
 
 
+# ---------------------------------------------------------------------------
+# Espaces clients : support (tickets), nouveautés, aide
+# ---------------------------------------------------------------------------
+
+def _support_tenant() -> str:
+    """Espace actif pour une route de support (vide si l’instance gère un seul ménage)."""
+    if not _multi_mode():
+        return ""
+    return str(_active_tenant() or "")
+
+
+def _support_meta() -> dict:
+    return {
+        "natures": tickets.NATURES,
+        "impacts": tickets.IMPACTS,
+        "urgences": tickets.URGENCES,
+        "statuts": tickets.STATUTS,
+        "priorites": tickets.PRIORITES,
+        "transitions_client": {cle: list(valeurs) for cle, valeurs in tickets.TRANSITIONS_CLIENT.items()},
+        "transitions_support": {cle: list(valeurs) for cle, valeurs in tickets.TRANSITIONS_SUPPORT.items()},
+    }
+
+
+def _ticket_payload(ticket_dict: dict, *, role: str) -> dict:
+    """Ticket + son fil, prêt pour l’interface (les notes internes sont filtrées par role)."""
+    identifiant = int(ticket_dict["id"])
+    ticket = dict(ticket_dict)
+    ticket["messages"] = tickets.messages(identifiant, role)
+    ticket["evenements"] = tickets.evenements(identifiant)
+    # Côté éditeur, le ticket porte la CLÉ de l’espace : on joint son nom lisible,
+    # sinon l’écran afficherait « lanuit » au lieu de « Mon ménage ».
+    if role == tickets.ROLE_SUPPORT:
+        societe = tenancy.societe(ticket.get("societe") or "")
+        ticket["societe_nom"] = societe.get("nom") if societe else (ticket.get("societe") or "")
+    return ticket
+
+
+@app.get("/api/support/tickets")
+def support_tickets():
+    cle = _support_tenant()
+    if not cle:
+        return jsonify(error="Le support s’utilise depuis votre espace client.", support_disabled=True), 403
+    liste = tickets.lister(societe=cle, tri="activite")
+    return jsonify({
+        "tickets": liste,
+        "non_lus": tickets.non_lus(cle, tickets.ROLE_CLIENT),
+        "meta": _support_meta(),
+    })
+
+
+@app.post("/api/support/tickets")
+def support_ticket_create():
+    cle = _support_tenant()
+    if not cle:
+        return jsonify(error="Le support s’utilise depuis votre espace client.", support_disabled=True), 403
+    data = request.get_json(silent=True) or {}
+    try:
+        ticket = tickets.creer(
+            cle, str((session.get("auth_user") or {}).get("email") or ""),
+            clean_text(data.get("nature"), 20), clean_text(data.get("sujet"), 200),
+            str(data.get("description") or "")[:6000], clean_text(data.get("impact"), 20),
+            clean_text(data.get("urgence"), 20),
+            contexte={"page": clean_text(data.get("page"), 80)})
+    except tickets.ErreurTicket as exc:
+        return jsonify(error=str(exc)), 400
+    return jsonify({"ticket": _ticket_payload(ticket, role=tickets.ROLE_CLIENT)}), 201
+
+
+def _support_ticket_for_client(ticket_id: int, cle: str) -> dict | None:
+    ticket = tickets.lire(ticket_id)
+    if not ticket or str(ticket.get("societe") or "") != cle:
+        return None
+    return ticket
+
+
+@app.get("/api/support/tickets/<int:ticket_id>")
+def support_ticket_detail(ticket_id: int):
+    cle = _support_tenant()
+    if not cle:
+        return jsonify(error="Le support s’utilise depuis votre espace client.", support_disabled=True), 403
+    ticket = _support_ticket_for_client(ticket_id, cle)
+    if not ticket:
+        return jsonify(error="Ticket introuvable."), 404
+    # Ouvrir un ticket vaut lecture pour le client (pastille « non lu » éteinte).
+    tickets.marquer_vu(ticket_id, tickets.ROLE_CLIENT)
+    return jsonify({"ticket": _ticket_payload(ticket, role=tickets.ROLE_CLIENT), "meta": _support_meta()})
+
+
+@app.post("/api/support/tickets/<int:ticket_id>/messages")
+def support_ticket_message(ticket_id: int):
+    cle = _support_tenant()
+    if not cle:
+        return jsonify(error="Le support s’utilise depuis votre espace client.", support_disabled=True), 403
+    ticket = _support_ticket_for_client(ticket_id, cle)
+    if not ticket:
+        return jsonify(error="Ticket introuvable."), 404
+    data = request.get_json(silent=True) or {}
+    auteur = str((session.get("auth_user") or {}).get("email") or "")
+    try:
+        tickets.ajouter_message(ticket_id, auteur, tickets.ROLE_CLIENT, str(data.get("texte") or ""))
+        # Une réponse du client relance le ticket : « en attente de vous » redevient « en cours ».
+        if str(ticket.get("statut") or "") == "en_attente_client":
+            tickets.changer_statut(ticket_id, "en_cours", tickets.ROLE_SUPPORT, "système")
+    except tickets.ErreurTicket as exc:
+        return jsonify(error=str(exc)), 400
+    tickets.marquer_vu(ticket_id, tickets.ROLE_CLIENT)
+    return jsonify({"ticket": _ticket_payload(tickets.lire(ticket_id), role=tickets.ROLE_CLIENT)})
+
+
+@app.post("/api/support/tickets/<int:ticket_id>/statut")
+def support_ticket_statut(ticket_id: int):
+    cle = _support_tenant()
+    if not cle:
+        return jsonify(error="Le support s’utilise depuis votre espace client.", support_disabled=True), 403
+    ticket = _support_ticket_for_client(ticket_id, cle)
+    if not ticket:
+        return jsonify(error="Ticket introuvable."), 404
+    data = request.get_json(silent=True) or {}
+    auteur = str((session.get("auth_user") or {}).get("email") or "")
+    try:
+        tickets.changer_statut(ticket_id, clean_text(data.get("statut"), 30), tickets.ROLE_CLIENT, auteur)
+    except tickets.ErreurTicket as exc:
+        return jsonify(error=str(exc)), 400
+    return jsonify({"ticket": _ticket_payload(tickets.lire(ticket_id), role=tickets.ROLE_CLIENT)})
+
+
+@app.get("/api/nouveautes")
+def nouveautes():
+    """Journal des versions livrées (donnée d’éditeur, livrée avec le code)."""
+    return jsonify(versions.charger())
+
+
+@app.get("/api/aide")
+def aide_centre():
+    """Centre d’aide du client : fiches, sommaire et texte de recherche."""
+    return jsonify(aide.charger())
+
+
+# ---------------------------------------------------------------------------
+# Administration de l’installation (super-admin)
+# ---------------------------------------------------------------------------
+
+def _est_super_admin() -> bool:
+    return _multi_mode() and str(session.get("auth_role") or "") == tenancy.ROLE_SUPER_ADMIN
+
+
+def _admin_refus():
+    """Réponse JSON de refus si l’appelant n’est pas le super-administrateur."""
+    if not _multi_mode():
+        return jsonify(error="L’administration n’est disponible que sur une installation multi-clients."), 404
+    if not _est_super_admin():
+        return jsonify(error="Réservé à l’administrateur de l’installation.", acces_admin=True), 403
+    return None
+
+
+def _mot_de_passe_provisoire() -> str:
+    # 12 caractères minimum (règle de l’application) ; lisible au téléphone.
+    return secrets.token_urlsafe(9)
+
+
+def _creer_espace(cle: str, nom: str, email: str, password: str = "") -> dict:
+    """Crée un espace client : registre + base initialisée + compte gestionnaire."""
+    societe_dict = tenancy.societe_creer(cle, nom)
+    mot_de_passe = str(password or "").strip() or _mot_de_passe_provisoire()
+    try:
+        compte_dict = tenancy.compte_creer(cle, email, mot_de_passe, tenancy.ROLE_GESTIONNAIRE)
+    except tenancy.ErreurAnnuaire:
+        # Le compte est refusé (e-mail déjà pris) : on ne laisse pas un espace vide.
+        tenancy.societe_supprimer(cle)
+        raise
+    _init_client_db(cle)
+    return {"societe": societe_dict, "compte": compte_dict,
+            "mot_de_passe": "" if str(password or "").strip() else mot_de_passe}
+
+
+def _archiver_espace(cle: str) -> str:
+    """Range la base et les sauvegardes d’un espace supprimé dans `clients/archives/`.
+
+    ⚠️ ON NE SUPPRIME PAS LES FICHIERS : supprimer une base cliente est
+    irréversible. Ils sont rangés de côté, hors de portée de l’application,
+    avec leur horodatage — libre à l’éditeur de les effacer plus tard.
+    """
+    horodatage = datetime.now().strftime("%Y%m%d-%H%M%S")
+    cible = Path(tenancy.dossier_clients()) / "archives" / f"{cle}-{horodatage}"
+    cible.mkdir(parents=True, exist_ok=True)
+    base = Path(tenancy.chemin_base(cle))
+    if base.exists():
+        shutil.move(str(base), str(cible / base.name))
+    sauvegardes = Path(tenancy.dossier_sauvegardes(cle))
+    if sauvegardes.exists():
+        shutil.move(str(sauvegardes), str(cible / "backups"))
+    return str(cible)
+
+
+@app.get("/admin")
+def admin_page():
+    """Écran d’administration de l’éditeur (super-admin uniquement)."""
+    if not _multi_mode():
+        return redirect("/")
+    if not _est_super_admin():
+        return redirect("/")
+    compte_courant = tenancy.session_compte(str(session.get("auth_sid") or "")) or {}
+    return render_template(
+        "admin.html",
+        csrf_token=_csrf_token(),
+        email=str(compte_courant.get("email") or ""),
+        societe_propre=str(compte_courant.get("societe_cle") or ""),
+        version=versions.charger().get("version_actuelle") or "",
+    )
+
+
+@app.post("/api/admin/entrer-espace")
+def admin_entrer_espace():
+    """Le super-administrateur ouvre SON espace ménage (celui de son compte)."""
+    refus = _admin_refus()
+    if refus:
+        return refus
+    compte_courant = tenancy.session_compte(str(session.get("auth_sid") or "")) or {}
+    cle = str(compte_courant.get("societe_cle") or "")
+    societe = tenancy.societe(cle) if cle else None
+    if not societe or societe.get("statut") != tenancy.STATUT_ESPACE_ACTIF:
+        return jsonify(error="Aucun espace ménage n’est rattaché à votre compte."), 400
+    session["tenant"] = cle
+    return jsonify({"ok": True, "espace": cle, "redirection": "/"})
+
+
+@app.get("/api/admin/overview")
+def admin_overview():
+    refus = _admin_refus()
+    if refus:
+        return refus
+    journal = versions.charger()
+    return jsonify({
+        "stats": tenancy.stats(),
+        "tickets": tickets.stats(),
+        "version": journal.get("version_actuelle") or "",
+        "nouveautes_disponibles": journal.get("disponible", False),
+    })
+
+
+@app.get("/api/admin/espaces")
+def admin_espaces():
+    refus = _admin_refus()
+    if refus:
+        return refus
+    espaces = []
+    for societe_dict in tenancy.societes_lister():
+        cle = societe_dict["cle"]
+        resume = tenancy.resume_espace(cle)
+        resume["abonnement"] = tenancy.abonnement(cle) if resume else {}
+        resume["versements"] = tenancy.versements(cle)[:8] if resume else []
+        espaces.append(resume)
+    return jsonify({"espaces": espaces, "facturation": tenancy.facturation_resume(),
+                    "versions": list(tenancy.STATUTS_ESPACE.items()),
+                    "cycles": list(tenancy.CYCLES_FACTURATION.items())})
+
+
+@app.post("/api/admin/espaces")
+def admin_espace_creer():
+    refus = _admin_refus()
+    if refus:
+        return refus
+    data = request.get_json(silent=True) or {}
+    cle = clean_text(data.get("cle"), 40).lower() or tenancy.cle_depuis_nom(data.get("nom") or "")
+    nom = clean_text(data.get("nom"), 120)
+    email = clean_text(data.get("email"), 160)
+    password = str(data.get("password") or "")
+    if password and not tenancy.mot_de_passe_valide(password):
+        return jsonify(error=f"Le mot de passe doit contenir au moins 12 caractères."), 400
+    try:
+        cree = _creer_espace(cle, nom, email, password)
+    except (tenancy.ErreurAnnuaire, sqlite3.Error) as exc:
+        return jsonify(error=str(exc)), 400
+    return jsonify(cree), 201
+
+
+@app.post("/api/admin/espaces/<cle>/statut")
+def admin_espace_statut(cle: str):
+    refus = _admin_refus()
+    if refus:
+        return refus
+    data = request.get_json(silent=True) or {}
+    statut = clean_text(data.get("statut"), 20)
+    try:
+        societe_dict = tenancy.societe_statut(cle, statut)
+    except tenancy.ErreurAnnuaire as exc:
+        return jsonify(error=str(exc)), 400
+    if statut != tenancy.STATUT_ESPACE_ACTIF:
+        tenancy.sessions_revoquer_societe(cle)
+    return jsonify({"espace": societe_dict})
+
+
+@app.post("/api/admin/espaces/<cle>/abonnement")
+def admin_espace_abonnement(cle: str):
+    refus = _admin_refus()
+    if refus:
+        return refus
+    data = request.get_json(silent=True) or {}
+    try:
+        abonnement = tenancy.abonnement_enregistrer(
+            cle, formule=clean_text(data.get("formule"), 120), montant=data.get("montant") or 0,
+            cycle=clean_text(data.get("cycle"), 20) or "mensuel",
+            debut=clean_text(data.get("debut"), 10),
+            prochaine_echeance=clean_text(data.get("prochaine_echeance"), 10),
+            statut=clean_text(data.get("statut"), 20) or "actif",
+            notes=clean_text(data.get("notes"), 400))
+    except tenancy.ErreurAnnuaire as exc:
+        return jsonify(error=str(exc)), 400
+    return jsonify({"abonnement": abonnement})
+
+
+@app.post("/api/admin/espaces/<cle>/versements")
+def admin_espace_versement(cle: str):
+    refus = _admin_refus()
+    if refus:
+        return refus
+    data = request.get_json(silent=True) or {}
+    try:
+        versement = tenancy.versement_ajouter(cle, clean_text(data.get("date"), 10),
+                                              data.get("montant") or 0, clean_text(data.get("note"), 300))
+    except tenancy.ErreurAnnuaire as exc:
+        return jsonify(error=str(exc)), 400
+    return jsonify({"versement": versement, "versements": tenancy.versements(cle)[:8]}), 201
+
+
+@app.delete("/api/admin/espaces/<cle>/versements/<int:versement_id>")
+def admin_espace_versement_supprimer(cle: str, versement_id: int):
+    refus = _admin_refus()
+    if refus:
+        return refus
+    cible = tenancy.versement(versement_id)
+    if not cible or cible.get("societe_cle") != cle:
+        return jsonify(error="Versement introuvable."), 404
+    tenancy.versement_supprimer(versement_id)
+    return jsonify({"versements": tenancy.versements(cle)[:8]})
+
+
+@app.get("/api/admin/espaces/<cle>/exporter")
+def admin_espace_exporter(cle: str):
+    """Télécharge la base d’un espace (copie cohérente) — à faire AVANT toute suppression."""
+    refus = _admin_refus()
+    if refus:
+        return refus
+    if not tenancy.societe(cle):
+        return jsonify(error="Espace introuvable."), 404
+    try:
+        with _tenant_context(cle):
+            content = _sqlite_snapshot_bytes()
+    except Exception as exc:
+        return jsonify(error=f"Export impossible : {exc}"), 500
+    nom_fichier = f"gestimenage-{cle}-{datetime.now().strftime('%Y%m%d-%H%M%S')}.sqlite3"
+    return send_file(io.BytesIO(content), mimetype="application/vnd.sqlite3",
+                     as_attachment=True, download_name=nom_fichier)
+
+
+@app.post("/api/admin/espaces/<cle>/supprimer")
+def admin_espace_supprimer(cle: str):
+    """Retire un espace : la base et ses sauvegardes sont archivées, pas effacées."""
+    refus = _admin_refus()
+    if refus:
+        return refus
+    data = request.get_json(silent=True) or {}
+    if clean_text(data.get("confirmer"), 40).lower() != cle:
+        return jsonify(error=f"Pour confirmer, recopiez la clé de l’espace : {cle}"), 400
+    if not tenancy.societe(cle):
+        return jsonify(error="Espace introuvable."), 404
+    tenancy.sessions_revoquer_societe(cle)
+    try:
+        archive = _archiver_espace(cle)
+    except OSError as exc:
+        return jsonify(error=f"Archivage impossible : {exc}. Aucune suppression n’a été faite."), 500
+    tenancy.societe_supprimer(cle)
+    return jsonify({"supprime": cle, "archive": archive})
+
+
+@app.get("/api/admin/demandes")
+def admin_demandes():
+    refus = _admin_refus()
+    if refus:
+        return refus
+    return jsonify({"demandes": tenancy.demandes_lister(),
+                    "statuts": list(tenancy.STATUTS_DEMANDE.items())})
+
+
+@app.post("/api/admin/demandes/<int:demande_id>/decision")
+def admin_demande_decision(demande_id: int):
+    refus = _admin_refus()
+    if refus:
+        return refus
+    data = request.get_json(silent=True) or {}
+    decision = clean_text(data.get("decision"), 20)
+    demande = tenancy.demande(demande_id)
+    if not demande:
+        return jsonify(error="Demande introuvable."), 404
+    if decision == "refuser":
+        tenancy.demande_statut(demande_id, tenancy.STATUT_DEMANDE_REFUSEE, clean_text(data.get("note"), 400))
+        return jsonify({"demande": tenancy.demande(demande_id)})
+    if decision != "accepter":
+        return jsonify(error="Décision attendue : accepter ou refuser."), 400
+    cle = clean_text(data.get("cle"), 40).lower() or tenancy.cle_depuis_nom(
+        data.get("nom") or demande.get("foyer") or demande.get("nom") or demande.get("email"))
+    nom = clean_text(data.get("nom"), 120) or clean_text(demande.get("foyer"), 120) or clean_text(
+        demande.get("nom"), 120) or cle
+    password = str(data.get("password") or "")
+    if password and not tenancy.mot_de_passe_valide(password):
+        return jsonify(error="Le mot de passe doit contenir au moins 12 caractères."), 400
+    try:
+        cree = _creer_espace(cle, nom, str(demande.get("email") or ""), password)
+    except (tenancy.ErreurAnnuaire, sqlite3.Error) as exc:
+        return jsonify(error=str(exc)), 400
+    tenancy.demande_statut(demande_id, tenancy.STATUT_DEMANDE_VALIDEE, cle)
+    return jsonify({"demande": tenancy.demande(demande_id), **cree}), 201
+
+
+@app.get("/api/admin/comptes")
+def admin_comptes():
+    refus = _admin_refus()
+    if refus:
+        return refus
+    comptes = tenancy.comptes_lister()
+    for compte_dict in comptes:
+        if compte_dict.get("societe_cle"):
+            societe = tenancy.societe(compte_dict["societe_cle"])
+            compte_dict["societe_nom"] = societe.get("nom") if societe else ""
+    return jsonify({"comptes": comptes, "roles": list(tenancy.ROLES),
+                    "societes": tenancy.societes_lister()})
+
+
+@app.post("/api/admin/comptes")
+def admin_compte_creer():
+    refus = _admin_refus()
+    if refus:
+        return refus
+    data = request.get_json(silent=True) or {}
+    role = clean_text(data.get("role"), 20) or tenancy.ROLE_GESTIONNAIRE
+    password = str(data.get("password") or "")
+    if password and not tenancy.mot_de_passe_valide(password):
+        return jsonify(error="Le mot de passe doit contenir au moins 12 caractères."), 400
+    mot_de_passe = password or _mot_de_passe_provisoire()
+    try:
+        compte_dict = tenancy.compte_creer(
+            clean_text(data.get("societe_cle"), 40).lower(), clean_text(data.get("email"), 160),
+            mot_de_passe, role)
+    except tenancy.ErreurAnnuaire as exc:
+        return jsonify(error=str(exc)), 400
+    return jsonify({"compte": compte_dict,
+                    "mot_de_passe": "" if password else mot_de_passe}), 201
+
+
+@app.post("/api/admin/comptes/<int:compte_id>/mot-de-passe")
+def admin_compte_mot_de_passe(compte_id: int):
+    refus = _admin_refus()
+    if refus:
+        return refus
+    if not tenancy.compte(compte_id):
+        return jsonify(error="Compte introuvable."), 404
+    data = request.get_json(silent=True) or {}
+    password = str(data.get("password") or "")
+    if password and not tenancy.mot_de_passe_valide(password):
+        return jsonify(error="Le mot de passe doit contenir au moins 12 caractères."), 400
+    mot_de_passe = password or _mot_de_passe_provisoire()
+    tenancy.compte_maj_mot_de_passe(compte_id, mot_de_passe)
+    tenancy.sessions_revoquer_compte(compte_id)
+    return jsonify({"ok": True, "mot_de_passe": "" if password else mot_de_passe})
+
+
+@app.post("/api/admin/comptes/<int:compte_id>/actif")
+def admin_compte_actif(compte_id: int):
+    refus = _admin_refus()
+    if refus:
+        return refus
+    if not tenancy.compte(compte_id):
+        return jsonify(error="Compte introuvable."), 404
+    data = request.get_json(silent=True) or {}
+    tenancy.compte_actif(compte_id, bool(data.get("actif")))
+    return jsonify({"compte": tenancy.compte(compte_id)})
+
+
+@app.post("/api/admin/comptes/<int:compte_id>/sessions/revoquer")
+def admin_compte_sessions(compte_id: int):
+    refus = _admin_refus()
+    if refus:
+        return refus
+    if not tenancy.compte(compte_id):
+        return jsonify(error="Compte introuvable."), 404
+    tenancy.sessions_revoquer_compte(compte_id)
+    return jsonify({"ok": True})
+
+
+@app.delete("/api/admin/comptes/<int:compte_id>")
+def admin_compte_supprimer(compte_id: int):
+    refus = _admin_refus()
+    if refus:
+        return refus
+    compte_dict = tenancy.compte(compte_id)
+    if not compte_dict:
+        return jsonify(error="Compte introuvable."), 404
+    if compte_dict.get("role") == tenancy.ROLE_SUPER_ADMIN and compte_id == int(
+            (tenancy.session_compte(str(session.get("auth_sid") or "")) or {}).get("id") or 0):
+        return jsonify(error="Impossible de supprimer votre propre compte d’administration."), 400
+    tenancy.compte_supprimer(compte_id)
+    return jsonify({"supprime": compte_id})
+
+
+@app.get("/api/admin/tickets")
+def admin_tickets():
+    refus = _admin_refus()
+    if refus:
+        return refus
+    statuts = request.args.get("statuts", "")
+    filtre_statuts = [element for element in statuts.split(",") if element] if statuts else None
+    if clean_text(request.args.get("filtre"), 20) == "a_traiter":
+        filtre_statuts = list(tickets.STATUTS_A_TRAITER)
+    liste = tickets.lister(societe=clean_text(request.args.get("societe"), 40) or None,
+                           statuts=filtre_statuts, tri="priorite")
+    societes = {item["cle"]: item["nom"] for item in tenancy.societes_lister()}
+    for ticket in liste:
+        ticket["societe_nom"] = societes.get(ticket.get("societe") or "", ticket.get("societe") or "")
+    return jsonify({"tickets": liste, "meta": _support_meta(),
+                    "a_traiter": tickets.a_traiter(), "non_lus": tickets.non_lus(None, tickets.ROLE_SUPPORT),
+                    "societes": societes})
+
+
+@app.get("/api/admin/tickets/<int:ticket_id>")
+def admin_ticket_detail(ticket_id: int):
+    refus = _admin_refus()
+    if refus:
+        return refus
+    ticket = tickets.lire(ticket_id)
+    if not ticket:
+        return jsonify(error="Ticket introuvable."), 404
+    tickets.marquer_vu(ticket_id, tickets.ROLE_SUPPORT)
+    societe = tenancy.societe(ticket.get("societe") or "")
+    payload = _ticket_payload(ticket, role=tickets.ROLE_SUPPORT)
+    payload["societe_nom"] = societe.get("nom") if societe else ""
+    return jsonify({"ticket": payload, "meta": _support_meta()})
+
+
+@app.post("/api/admin/tickets/<int:ticket_id>/messages")
+def admin_ticket_message(ticket_id: int):
+    refus = _admin_refus()
+    if refus:
+        return refus
+    if not tickets.lire(ticket_id):
+        return jsonify(error="Ticket introuvable."), 404
+    data = request.get_json(silent=True) or {}
+    auteur = str((session.get("auth_user") or {}).get("email") or "support")
+    try:
+        tickets.ajouter_message(ticket_id, auteur, tickets.ROLE_SUPPORT,
+                                str(data.get("texte") or ""), interne=bool(data.get("interne")))
+    except tickets.ErreurTicket as exc:
+        return jsonify(error=str(exc)), 400
+    tickets.marquer_vu(ticket_id, tickets.ROLE_SUPPORT)
+    return jsonify({"ticket": _ticket_payload(tickets.lire(ticket_id), role=tickets.ROLE_SUPPORT)})
+
+
+@app.post("/api/admin/tickets/<int:ticket_id>/statut")
+def admin_ticket_statut(ticket_id: int):
+    refus = _admin_refus()
+    if refus:
+        return refus
+    if not tickets.lire(ticket_id):
+        return jsonify(error="Ticket introuvable."), 404
+    data = request.get_json(silent=True) or {}
+    auteur = str((session.get("auth_user") or {}).get("email") or "support")
+    try:
+        tickets.changer_statut(ticket_id, clean_text(data.get("statut"), 30), tickets.ROLE_SUPPORT, auteur)
+    except tickets.ErreurTicket as exc:
+        return jsonify(error=str(exc)), 400
+    return jsonify({"ticket": _ticket_payload(tickets.lire(ticket_id), role=tickets.ROLE_SUPPORT)})
+
+
 # ---- Paramètres de l’application (thème et configuration e-mail) ----
 
 def _get_setting(db: sqlite3.Connection, key: str, default=None):
@@ -9131,9 +9793,22 @@ _BACKUP_TICK_AT = 0.0
 
 
 def _backup_dir_path() -> Path:
-    """Dossier des copies : GESTIMENAGE_BACKUP_DIR, sinon « backups » à côté de la base."""
+    """Dossier des copies : GESTIMENAGE_BACKUP_DIR, sinon un dossier par espace.
+
+    Mono-espace : `instance/backups`. Multi-clients : `instance/backups/<cle>`,
+    de sorte qu’une sauvegarde d’un client ne puisse jamais contenir — ni
+    écraser — les données d’un autre.
+    """
     custom = os.environ.get("GESTIMENAGE_BACKUP_DIR", "").strip()
-    return Path(custom) if custom else Path(DB_PATH).parent / "backups"
+    if custom:
+        return Path(custom)
+    cle = _active_tenant()
+    if cle and not _demo_mode() and _multi_mode():
+        try:
+            return Path(tenancy.dossier_sauvegardes(cle))
+        except Exception:
+            pass
+    return Path(DB_PATH).parent / "backups"
 
 
 def _backup_settings(db: sqlite3.Connection) -> dict:
@@ -9220,7 +9895,7 @@ def _backup_files() -> list[dict]:
 
 def _sqlite_snapshot_to(target: Path) -> None:
     """Copie cohérente de la base vers un fichier : API backup de SQLite (à chaud)."""
-    source = sqlite3.connect(DB_PATH)
+    source = sqlite3.connect(_active_db_path())
     try:
         destination = sqlite3.connect(target)
         try:
@@ -9234,7 +9909,7 @@ def _sqlite_snapshot_to(target: Path) -> None:
 
 def _sqlite_snapshot_bytes() -> bytes:
     """Copie cohérente de la base en mémoire, prête à être téléchargée."""
-    source = sqlite3.connect(DB_PATH)
+    source = sqlite3.connect(_active_db_path())
     try:
         memory = sqlite3.connect(":memory:")
         try:
@@ -9455,7 +10130,16 @@ def _backup_auto_tick(force: bool = False) -> None:
         return
     _BACKUP_TICK_AT = now
     try:
-        _backup_run_if_due()
+        if _multi_mode():
+            # Chaque espace a son propre réglage et son propre dossier : on fait
+            # le tour de tous les espaces actifs, pas seulement celui de la requête.
+            for societe in tenancy.societes_lister():
+                if societe.get("statut") != tenancy.STATUT_ESPACE_ACTIF:
+                    continue
+                with _tenant_context(societe["cle"]):
+                    _backup_run_if_due()
+        else:
+            _backup_run_if_due()
     except Exception:
         pass
 
@@ -9464,7 +10148,8 @@ def _backup_restore(source: Path, label: str = "") -> dict:
     """Remplace la base par une sauvegarde, après contrôle et copie de sécurité."""
     counts = _backup_validate_source(source)
     safety = _backup_create("avant-restauration")
-    temp_target = Path(str(DB_PATH) + ".restore.tmp")
+    target_db = _active_db_path()
+    temp_target = Path(str(target_db) + ".restore.tmp")
     try:
         with open(source, "rb") as reader, open(temp_target, "wb") as writer:
             while True:
@@ -9473,13 +10158,13 @@ def _backup_restore(source: Path, label: str = "") -> dict:
                     break
                 writer.write(chunk)
         for suffix in ("-wal", "-shm", "-journal"):
-            sidecar = Path(str(DB_PATH) + suffix)
+            sidecar = Path(str(target_db) + suffix)
             if sidecar.exists():
                 try:
                     sidecar.unlink()
                 except OSError:
                     pass
-        os.replace(temp_target, DB_PATH)
+        os.replace(temp_target, target_db)
     except Exception:
         if temp_target.exists():
             try:
@@ -9508,7 +10193,7 @@ def _backup_payload(db: sqlite3.Connection) -> dict:
     files = [] if demo else _backup_files()
     public = [{key: value for key, value in item.items() if key != "path"} for item in files]
     try:
-        database_size = DB_PATH.stat().st_size if DB_PATH.exists() else 0
+        database_size = _active_db_path().stat().st_size if _active_db_path().exists() else 0
     except OSError:
         database_size = 0
     total_size = sum(item["size"] for item in public)
@@ -11774,7 +12459,7 @@ def file_too_large(_error):
 
 AUTH_PUBLIC_ENDPOINTS = {
     "login_page", "auth_setup", "auth_login", "auth_logout", "auth_demo",
-    "auth_google_start", "auth_google_callback",
+    "auth_google_start", "auth_google_callback", "auth_demande",
 }
 AUTH_PASSWORD_MIN_LENGTH = 12
 AUTH_MAX_FAILED_ATTEMPTS = 10
@@ -11799,6 +12484,12 @@ AUTH_ERROR_MESSAGES = {
     "not_allowed": "Cette adresse Google n’est pas autorisée sur cette application.",
     "demo_readonly": "Mode démo — lecture seule : cette démonstration utilise une base fictive, aucune modification n’est enregistrée.",
     "demo_disabled": "Le mode démo n’est pas actif sur cette instance.",
+    "suspendu": "Cet espace a été suspendu. Contactez l’éditeur pour le réactiver.",
+    "google_espace": "Aucun espace actif n’est associé à cette adresse e-mail : vérifiez l’adresse, ou demandez un espace.",
+    "google_non_configure": "La connexion Google n’est pas configurée pour cet espace.",
+    "demande_invalide": "La demande n’a pas pu être enregistrée : indiquez une adresse e-mail valide.",
+    "demande_deja": "Une demande est déjà en attente pour cette adresse e-mail.",
+    "acces_admin": "Cette page est réservée à l’administrateur de l’installation.",
 }
 
 _auth_failures: dict[str, list[float]] = {}
@@ -11887,6 +12578,31 @@ def _auth_session_valid(db: sqlite3.Connection) -> bool:
     user = session.get("auth_user")
     if not isinstance(user, dict):
         return False
+    if _multi_mode():
+        # ⚠️ EN MULTI-CLIENTS, LA SESSION EST UN JETON DU REGISTRE : elle peut
+        # être révoquée (déconnexion forcée, mot de passe changé, compte
+        # désactivé, espace suspendu). Une session forgée ou révoquée ne vaut rien.
+        jeton = str(session.get("auth_sid") or "")
+        compte_session = tenancy.session_compte(jeton)
+        if not compte_session:
+            return False
+        if str(compte_session.get("email") or "").lower() != str(user.get("email") or "").lower():
+            return False
+        role = str(compte_session.get("role") or "")
+        if role == tenancy.ROLE_GESTIONNAIRE:
+            societe = tenancy.societe(compte_session.get("societe_cle") or "")
+            if not societe or societe.get("statut") != tenancy.STATUT_ESPACE_ACTIF:
+                return False
+            # L’espace de la session doit être celui du compte : un cookie
+            # signé d’une autre époque ne doit pas ouvrir un espace étranger.
+            if str(session.get("tenant") or "") != str(compte_session.get("societe_cle") or ""):
+                return False
+        else:
+            # Super-admin : il peut ouvrir son propre espace ménage, et lui seul.
+            tenant = str(session.get("tenant") or "")
+            if tenant and tenant != str(compte_session.get("societe_cle") or ""):
+                return False
+        return True
     # En mode démo, seule la session invitée (connexion sans mot de passe) est acceptée :
     # une session « password » ou « google » n’y ouvre aucun accès.
     if _demo_mode():
@@ -11917,6 +12633,9 @@ def _auth_session_payload() -> dict:
         # Mode démo : instance fictive, lecture seule, connexion invitée.
         "demo": _demo_mode(),
         "read_only": _demo_mode(),
+        # Multi-clients : rôle de la session (« super-admin » ou « gestionnaire »).
+        "role": str(session.get("auth_role") or ""),
+        "multi": _multi_mode(),
     }
 
 
@@ -11956,8 +12675,10 @@ def _auth_payload(db: sqlite3.Connection) -> dict:
     cfg = _auth_config(db)
     return {
         "required": bool(app.config.get("AUTH_REQUIRED", True)),
-        "configured": _auth_configured(cfg),
-        "password_set": bool(cfg["password_hash"]),
+        "configured": _auth_configured(cfg) or _multi_mode(),
+        # Multi-clients : le mot de passe du gestionnaire vit dans l’annuaire,
+        # pas dans la base de l’espace (celle-ci ne porte que la connexion Google).
+        "password_set": bool(cfg["password_hash"]) or _multi_mode(),
         "password_min_length": AUTH_PASSWORD_MIN_LENGTH,
         "google_client_id": cfg["google_client_id"],
         "google_client_secret_set": bool(cfg["google_client_secret"]),
@@ -12046,6 +12767,22 @@ def _auth_guard():
         if target and target != "/":
             return redirect(url_for("login_page") + "?" + urlencode({"next": target}))
         return redirect(url_for("login_page"))
+    if _multi_mode():
+        # ⚠️ DEUX MONDES SÉPARÉS : l’administration de l’éditeur, et les espaces
+        # des clients. Un gestionnaire n’atteint jamais /admin ; un super-admin
+        # sans espace sélectionné ne peut pas ouvrir l’application d’un client.
+        role = str(session.get("auth_role") or "")
+        chemin = request.path
+        zone_admin = chemin.startswith("/admin") or chemin.startswith("/api/admin")
+        if role == tenancy.ROLE_SUPER_ADMIN:
+            if not zone_admin and request.endpoint != "static" and not session.get("tenant"):
+                if chemin.startswith("/api/"):
+                    return jsonify(error="Aucun espace sélectionné : passez par l’administration."), 403
+                return redirect("/admin")
+        elif zone_admin:
+            if chemin.startswith("/api/"):
+                return jsonify(error="Réservé à l’administrateur de l’installation."), 403
+            return redirect("/")
     if request.method in ("POST", "PUT", "PATCH", "DELETE"):
         origin = request.headers.get("Origin", "").strip()
         if origin:
@@ -12078,6 +12815,25 @@ def login_page():
         if _auth_session_valid(db):
             return redirect(next_target)
     error_code = clean_text(request.args.get("error"), 40)
+    if _multi_mode():
+        return render_template(
+            "login.html",
+            csrf_token=_csrf_token(),
+            demo_mode=False,
+            prod_url="",
+            demo_url=DEMO_URL,
+            setup_mode=False,
+            # En multi-clients, Google se règle PAR ESPACE : l’écran de connexion
+            # ne peut pas savoir lequel avant de connaître l’adresse saisie.
+            google_enabled=False,
+            google_possible=True,
+            password_enabled=True,
+            multi=True,
+            demande_form=request.args.get("demande") == "1",
+            demande_envoyee=request.args.get("envoye") == "1",
+            error_message=AUTH_ERROR_MESSAGES.get(error_code, ""),
+            next=next_target,
+        )
     return render_template(
         "login.html",
         csrf_token=_csrf_token(),
@@ -12099,6 +12855,10 @@ def login_page():
 @app.post("/auth/setup")
 def auth_setup():
     """Première configuration : code de sécurité du serveur + mot de passe (12 caractères min.)."""
+    if _multi_mode():
+        # En multi-clients, les comptes sont créés dans l’annuaire (éditeur) :
+        # il n’y a pas de « première configuration » à faire depuis cet écran.
+        return _login_error("configured")
     with connect_db() as db:
         cfg = _auth_config(db)
         if _auth_configured(cfg):
@@ -12127,6 +12887,24 @@ def auth_setup():
     return redirect(next_target)
 
 
+def _multi_login(compte: dict, method: str) -> None:
+    """Ouvre la session d’un compte de l’annuaire (multi-clients).
+
+    ⚠️ LA CLÉ D’ESPACE EST INSCRITE DANS LA SESSION SIGNÉE au moment de la
+    connexion : elle ne sera jamais lue depuis la requête.
+    """
+    jeton = tenancy.session_creer(
+        int(compte["id"]), request.headers.get("User-Agent", "")[:200], request.remote_addr or "")
+    _auth_login_user(method, str(compte["email"]))
+    session["auth_role"] = str(compte["role"])
+    session["auth_sid"] = jeton
+    if compte["role"] == tenancy.ROLE_GESTIONNAIRE:
+        session["tenant"] = str(compte.get("societe_cle") or "")
+    else:
+        session["tenant"] = ""
+    tenancy.compte_toucher_acces(int(compte["id"]))
+
+
 @app.post("/auth/login")
 def auth_login():
     next_target = _safe_next(request.form.get("next"))
@@ -12135,6 +12913,23 @@ def auth_login():
     if not _auth_form_csrf_ok():
         return _login_error("csrf", next_target)
     password = str(request.form.get("password") or "")
+    if _multi_mode():
+        email = tenancy.normaliser_email(request.form.get("email"))
+        compte_annuaire = tenancy.compte_par_email(email)
+        if not compte_annuaire or not int(compte_annuaire.get("actif") or 0) \
+                or not tenancy.compte_verifier_mot_de_passe(compte_annuaire, password):
+            _auth_record_failure()
+            return _login_error("password", next_target)
+        if compte_annuaire["role"] == tenancy.ROLE_GESTIONNAIRE:
+            societe = tenancy.societe(compte_annuaire.get("societe_cle") or "")
+            if not societe or societe.get("statut") != tenancy.STATUT_ESPACE_ACTIF:
+                _auth_record_failure()
+                return _login_error("suspendu", next_target)
+        _auth_clear_failures()
+        _multi_login(compte_annuaire, "password")
+        if compte_annuaire["role"] == tenancy.ROLE_SUPER_ADMIN:
+            return redirect("/admin")
+        return redirect(next_target)
     with connect_db() as db:
         cfg = _auth_config(db)
     if not cfg["password_hash"]:
@@ -12145,6 +12940,29 @@ def auth_login():
     _auth_clear_failures()
     _auth_login_user("password", "Gestionnaire", cfg["version"])
     return redirect(next_target)
+
+
+@app.post("/auth/demande")
+def auth_demande():
+    """Demande d’espace déposée depuis l’écran de connexion.
+
+    ⚠️ ELLE N’OUVRE AUCUN ACCÈS : c’est une demande, pas un compte. L’éditeur
+    l’accepte ou la refuse depuis l’administration.
+    """
+    if not _multi_mode():
+        return _login_error("demo_disabled")
+    if _auth_rate_limited():
+        return redirect(url_for("login_page") + "?" + urlencode({"demande": "1", "error": "rate"}))
+    if not _auth_form_csrf_ok():
+        return redirect(url_for("login_page") + "?" + urlencode({"demande": "1", "error": "csrf"}))
+    try:
+        tenancy.demande_creer(
+            request.form.get("email"), request.form.get("nom"),
+            request.form.get("foyer"), request.form.get("message"))
+    except tenancy.ErreurAnnuaire as exc:
+        code = "demande_deja" if "déjà" in str(exc) else "demande_invalide"
+        return redirect(url_for("login_page") + "?" + urlencode({"demande": "1", "error": code}))
+    return redirect(url_for("login_page") + "?" + urlencode({"demande": "1", "envoye": "1"}))
 
 
 @app.post("/auth/demo")
@@ -12166,22 +12984,46 @@ def auth_logout():
         expected = session.get("csrf_token") or ""
         if not sent or not expected or not hmac.compare_digest(str(sent), str(expected)):
             return jsonify(error="Jeton de sécurité invalide."), 403
+    if _multi_mode():
+        # Le jeton du registre est révoqué : la session ne pourra plus resservir.
+        tenancy.session_revoquer(str(session.get("auth_sid") or ""))
     session.clear()
     return redirect(url_for("login_page"))
 
 
 @app.get("/auth/google/start")
 def auth_google_start():
-    """Départ du flux Google : état + PKCE (S256), stockés dans la session."""
+    """Départ du flux Google : état + PKCE (S256), stockés dans la session.
+
+    En multi-clients, Google se règle PAR ESPACE : l’adresse saisie désigne
+    l’espace, dont on lit la configuration (client ID, client secret, adresses
+    autorisées) dans SA base.
+    """
     next_target = _safe_next(request.args.get("next"))
-    with connect_db() as db:
-        cfg = _auth_config(db)
+    cle_google = ""
+    if _multi_mode():
+        email = tenancy.normaliser_email(request.args.get("email"))
+        compte_annuaire = tenancy.compte_par_email(email)
+        societe = tenancy.societe(compte_annuaire.get("societe_cle") or "") if compte_annuaire else None
+        if (not compte_annuaire or not int(compte_annuaire.get("actif") or 0)
+                or not societe or societe.get("statut") != tenancy.STATUT_ESPACE_ACTIF):
+            return _login_error("google_espace", next_target)
+        cle_google = str(compte_annuaire.get("societe_cle") or "")
+        with _tenant_context(cle_google):
+            with connect_db() as db:
+                cfg = _auth_config(db)
+        if not _auth_google_ready(cfg):
+            return _login_error("google_non_configure", next_target)
+    else:
+        with connect_db() as db:
+            cfg = _auth_config(db)
     if not _auth_google_ready(cfg):
         return _login_error("google_config", next_target)
     state = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
-    session["google_oauth"] = {"state": state, "verifier": verifier, "next": next_target}
+    session["google_oauth"] = {"state": state, "verifier": verifier, "next": next_target,
+                               "tenant": cle_google}
     params = {
         "client_id": cfg["google_client_id"],
         "redirect_uri": _google_redirect_uri(),
@@ -12208,8 +13050,16 @@ def auth_google_callback():
     code = request.args.get("code", "")
     if not stored or not state or not code or not hmac.compare_digest(str(state), str(stored.get("state") or "")):
         return _login_error("google_state", next_target)
-    with connect_db() as db:
-        cfg = _auth_config(db)
+    cle_google = str(stored.get("tenant") or "") if _multi_mode() else ""
+    if _multi_mode() and not tenancy.cle_valide(cle_google):
+        return _login_error("google_state", next_target)
+    if _multi_mode():
+        with _tenant_context(cle_google):
+            with connect_db() as db:
+                cfg = _auth_config(db)
+    else:
+        with connect_db() as db:
+            cfg = _auth_config(db)
     if not _auth_google_ready(cfg):
         return _login_error("google_config", next_target)
     try:
@@ -12238,6 +13088,17 @@ def auth_google_callback():
         return _login_error("google_unverified", next_target)
     if not email or email not in cfg["allowed_emails"]:
         return _login_error("not_allowed", next_target)
+    if _multi_mode():
+        # L’adresse vérifiée doit être un compte actif DE CET ESPACE.
+        compte_annuaire = tenancy.compte_par_email(email)
+        societe = tenancy.societe(cle_google)
+        if (not compte_annuaire or not int(compte_annuaire.get("actif") or 0)
+                or not societe or societe.get("statut") != tenancy.STATUT_ESPACE_ACTIF
+                or str(compte_annuaire.get("societe_cle") or "") != cle_google):
+            return _login_error("not_allowed", next_target)
+        _auth_clear_failures()
+        _multi_login(compte_annuaire, "google")
+        return redirect(next_target)
     _auth_clear_failures()
     _auth_login_user("google", email, cfg["version"])
     return redirect(next_target)
@@ -12286,6 +13147,25 @@ def update_auth_password():
     current_password = str(data.get("current_password") or "")
     new_password = str(data.get("new_password") or "")
     confirm = str(data.get("confirm_password", new_password) or "")
+    if _multi_mode():
+        # En multi-clients, l’empreinte du mot de passe vit dans l’ANNURAIRE
+        # (l’annuaire des accès), pas dans la base de l’espace.
+        compte_session = tenancy.session_compte(str(session.get("auth_sid") or ""))
+        if not compte_session:
+            return jsonify(error="Session expirée : reconnectez-vous."), 401
+        complet = tenancy.compte_par_email(compte_session["email"])
+        if not complet or not tenancy.compte_verifier_mot_de_passe(complet, current_password):
+            return jsonify(error="Le mot de passe actuel est incorrect."), 400
+        if len(new_password) < AUTH_PASSWORD_MIN_LENGTH:
+            return jsonify(error=f"Le nouveau mot de passe doit contenir au moins {AUTH_PASSWORD_MIN_LENGTH} caractères."), 400
+        if new_password != confirm:
+            return jsonify(error="Les deux mots de passe ne correspondent pas."), 400
+        tenancy.compte_maj_mot_de_passe(int(complet["id"]), new_password)
+        # Les autres appareils sont déconnectés ; la session en cours reste valide.
+        tenancy.sessions_revoquer_compte(int(complet["id"]), sauf_jeton=str(session.get("auth_sid") or ""))
+        with connect_db() as db:
+            payload = _settings_payload(db)
+        return jsonify(payload)
     with connect_db() as db:
         current = _auth_config(db)
         if current["password_hash"] and not check_password_hash(current["password_hash"], current_password):
@@ -12373,10 +13253,37 @@ def _demo_prepare() -> None:
     print("[GestiMénage] Mode démo actif : consultation seule de la base fictive.", flush=True)
 
 
-init_db()
+def init_db_all() -> None:
+    """Applique les migrations à la base par défaut, ou à chaque espace en multi-clients.
+
+    ⚠️ CHAQUE ESPACE EST ISOLÉ : une base en erreur (droits, disque) est
+    signalée et n’empêche pas les autres d’être mises à jour — sinon une seule
+    base abîmée bloquerait le démarrage de toute l’installation.
+    """
+    if _multi_mode():
+        for societe in tenancy.societes_lister():
+            try:
+                with _tenant_context(societe["cle"]):
+                    init_db()
+            except Exception as exc:
+                print(
+                    f"[GestiMénage] Migration impossible pour l’espace « {societe['cle']} » : {exc}",
+                    flush=True,
+                )
+        return
+    init_db()
+
+
+def _init_client_db(cle: str) -> None:
+    """Crée (ou met à niveau) la base d’un espace qui vient d’être créé."""
+    with _tenant_context(cle):
+        init_db()
+
+
+init_db_all()
 if _demo_mode():
     _demo_prepare()
-else:
+elif not _multi_mode():
     _announce_auth_setup()
 
 

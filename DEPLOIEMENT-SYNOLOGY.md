@@ -525,6 +525,62 @@ avait eu lieu, restaurez la sauvegarde prise à l'étape 1.
 | Enregistrement refusé « Origine non autorisée » | Proxy inversé qui réécrit l'en-tête Host | Définir `GESTIMENAGE_BASE_URL` (adresse publique) et `GESTIMENAGE_TRUST_PROXY: "1"`, puis relancer |
 | Sécurité du cookie | Accès HTTP local + HTTPS mélangés | Laisser `GESTIMENAGE_SECURE_COOKIES` vide (automatique par requête) ; ne le forcer que si tout passe par HTTPS |
 
+## 7. Multi-clients sur le NAS (plusieurs ménages, une seule instance)
+
+Rien à changer dans `docker-compose.yml` : le volume `./instance:/app/instance` contient déjà tout ce qu’il faut.
+L’annuaire (`instance/annuaire.db`), les bases des clients (`instance/clients/<clé>.sqlite3`), leurs sauvegardes
+(`instance/backups/<clé>/`) et la file d’assistance (`instance/tickets.db`) vivent dans ce volume.
+
+### Activer le multi-clients (une fois)
+
+```bash
+cd /volume1/docker/gestimenage
+# 1) sauvegarde de précaution de la base actuelle
+cp instance/gestimenage.sqlite3 instance/gestimenage.avant-multiclient.bak
+# 2) simulation, puis migration (dans le conteneur, l’application est déjà là)
+docker compose exec gestimenage python tools/migrer_multiclient.py \
+    --email john.lanuit@gmail.com --cle lanuit --nom "Mon ménage" --simulation
+docker compose exec gestimenage python tools/migrer_multiclient.py \
+    --email john.lanuit@gmail.com --cle lanuit --nom "Mon ménage"
+# 3) redémarrer pour que l’application relise l’annuaire
+sudo /usr/local/bin/docker compose restart gestimenage
+```
+
+> L’image contient les outils `tools/` (le `Dockerfile` les copie) : la migration et les créations peuvent donc
+> être lancées directement depuis le conteneur, comme ci-dessus. Le script copie la base par l’API de sauvegarde
+> SQLite : il est sans risque pour les données.
+
+Après la migration : `/login` demande **e-mail + mot de passe**, `/admin` ouvre l’administration, et l’espace
+ménage s’ouvre depuis l’administration (bouton « Ouvrir mon espace ménage »). L’annuaire vit dans le volume :
+il survit aux mises à jour de l’image. **Ne le supprimez pas** pendant une mise à jour — sa suppression ramènerait
+l’installation au mono-ménage.
+
+### Sauvegardes
+
+`instance/backups/<clé>/` **par espace** (rétention et automatisation propres à chaque client) : la sauvegarde
+automatique parcourt tous les espaces actifs à chaque déclenchement. Une copie de `instance/` reste la sauvegarde
+de référence (elle contient l’annuaire, les bases clients et les tickets).
+
+### Nouveaux clients
+
+Tout se fait dans l’administration (`/admin` → onglet **Demandes** pour accepter une demande, ou **Espaces** pour
+créer directement un espace). En ligne de commande :
+
+```bash
+docker compose exec gestimenage python tools/creer_societe.py --nom "Famille Dupont" \
+    --email dupont@exemple.be --provisoire
+```
+
+### Dépannage multi-clients
+
+| Symptôme | Cause probable | Solution |
+| --- | --- | --- |
+| `/login` demande encore le seul mot de passe | `instance/annuaire.db` absent | Vérifier le volume (`docker compose exec gestimenage ls instance`) ou relancer la migration |
+| Un client est redirigé vers `/login` sans cesse | espace suspendu, compte désactivé, ou session révoquée | Vérifier dans **Espaces** / **Comptes** (statut actif, sessions) |
+| « Réservé à l’administrateur de l’installation » (403) | le compte utilisé est un **gestionnaire** | Se connecter avec le compte super-admin pour `/admin` |
+| Un espace a disparu de la liste | il a été supprimé (archivé dans `instance/clients/archives/`) | Restaurer la base depuis l’archive, ou recréer l’espace puis y replacer le fichier |
+| Les tickets ne s’ouvrent pas | volume en lecture seule ou `instance/tickets.db` verrouillé | Contrôler les droits du volume et redémarrer le conteneur |
+
 ## Sécurité de l'application sur le NAS
 
 - L'application exige une **connexion** (mot de passe scrypt et/ou Google OAuth 2.0) : session signée,

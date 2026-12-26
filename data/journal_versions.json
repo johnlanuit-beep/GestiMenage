@@ -1,0 +1,93 @@
+{
+  "produit": "GestiMénage",
+  "editeur": "LJInformatic",
+  "version_actuelle": "1.4.0",
+  "mise_en_production_le": "2026-12-23",
+  "mises_a_jour": [
+    {
+      "version": "1.4.0",
+      "date": "2026-12-26",
+      "type": "evolution",
+      "titre": "Plusieurs espaces clients, support, aide et nouveautés",
+      "resume": "GestiMénage accueille désormais plusieurs ménages sur une seule installation : chaque client a son propre espace et sa propre base de données. Un centre d’aide, un journal des nouveautés et un support par tickets sont ajoutés.",
+      "nouveautes": [
+        "Plusieurs espaces : chaque ménage garde ses données séparées, avec son propre mot de passe.",
+        "Demande d’espace depuis l’écran de connexion : le client demande, l’éditeur accepte.",
+        "Support par tickets : bug, nouvelle fonctionnalité, question — avec échanges et suivi du statut jusqu’à la clôture.",
+        "Écran « Nouveautés » : la ligne du temps des versions livrées, avec les correctifs.",
+        "Centre d’aide intégré : recherche, sommaire et fiches par écran."
+      ],
+      "ameliorations": [
+        "L’espace d’administration de l’éditeur : demandes, espaces, comptes, abonnements et support au même endroit.",
+        "La sauvegarde et la restauration restent désormais dans le dossier de l’espace du client."
+      ],
+      "correctifs": []
+    },
+    {
+      "version": "1.3.0",
+      "date": "2026-12-26",
+      "type": "evolution",
+      "titre": "Sauvegarde et restauration de la base",
+      "resume": "Vos données tiennent dans un seul fichier : vous pouvez le copier sur votre poste, laisser l’application en déposer une copie à la fréquence choisie, et restaurer en un clic si besoin.",
+      "nouveautes": [
+        "Télécharger la base sur votre poste de travail, en un clic.",
+        "Sauvegarde automatique : chaque jour, chaque semaine ou chaque mois, avec le nombre de copies conservées de votre choix.",
+        "Restauration depuis un fichier de votre poste ou depuis une copie du serveur, avec une copie de sécurité systématique avant d’agir.",
+        "Alerte système si une sauvegarde échoue, prend du retard ou n’a jamais eu lieu."
+      ],
+      "ameliorations": [],
+      "correctifs": []
+    },
+    {
+      "version": "1.2.0",
+      "date": "2026-12-25",
+      "type": "evolution",
+      "titre": "Vue d’ensemble sur le mois, assistant budget, alertes et boîte à outils",
+      "resume": "La Vue d’ensemble s’ouvre sur le mois en cours, avec une tuile « Avis & conseil » qui lit votre budget, une cloche d’alertes qui signale ce qui demanderait une action, et une boîte à outils de calcul.",
+      "nouveautes": [
+        "Tuile « Avis & conseil » : part des dépenses dans les recettes, tendances par rapport au mois précédent et à l’année, observations classées sans jugement.",
+        "Statistiques de l’année : mois difficiles, moyennes, mois le plus confortable, principaux postes de dépense.",
+        "Cloche « Alertes système » : loyers non enregistrés, liquidité, endettement, déficit, échéances, polices échues, montant sur compte manquant.",
+        "Boîte à outils : calculatrice, calcul de dates, simulateur d’épargne, pourcentages et notes rapides, en fenêtres flottantes."
+      ],
+      "ameliorations": [
+        "La Vue d’ensemble affiche le mois en cours dès l’ouverture."
+      ],
+      "correctifs": []
+    },
+    {
+      "version": "1.1.0",
+      "date": "2026-12-24",
+      "type": "evolution",
+      "titre": "Assurances, loisirs, santé, vie du foyer et menu réorganisé",
+      "resume": "Cinq nouveaux domaines de suivi et un menu latéral rangé par familles, avec les Paramètres au fond.",
+      "nouveautes": [
+        "Assurances : compagnies, courtiers, polices, primes, historique et vue d’ensemble.",
+        "Loisirs & activités : abonnements, cartes, cours, historique et lien avec les dépenses.",
+        "Santé : praticiens de la famille et ligne du temps médicale par membre.",
+        "Vie du foyer : évènements heureux ou tristes, et départ d’un membre.",
+        "Écran « Comptes » dédié et arbre de la famille repliable."
+      ],
+      "ameliorations": [
+        "Menu latéral regroupé par familles ; Paramètres séparé au bas de la colonne."
+      ],
+      "correctifs": []
+    },
+    {
+      "version": "1.0.0",
+      "date": "2026-12-23",
+      "type": "initiale",
+      "titre": "Version initiale",
+      "resume": "Le budget du foyer au complet : opérations, récurrences, comptes, patrimoine, locations, emprunts, projets, voyages, import Excel et dates pivots.",
+      "nouveautes": [
+        "Vue d’ensemble par période (année, semestre, trimestre, mois).",
+        "Opérations, ventilation par nature, récurrences automatiques ou ponctuelles.",
+        "Comptes des opérations du ménage et transferts.",
+        "Patrimoine immobilier, locations, emprunts et rentings.",
+        "Projets, voyages, import Excel, jour pivot du mois budgétaire."
+      ],
+      "ameliorations": [],
+      "correctifs": []
+    }
+  ]
+}

@@ -6306,15 +6306,22 @@ class BudgetAppTests(unittest.TestCase):
     def test_navigation_grouped_and_dedicated_accounts_view(self):
         page = self.client.get("/").get_data(as_text=True)
         # Regroupements du menu de gauche et Paramètres séparé au fond.
-        self.assertEqual(page.count('data-nav-group='), 4)
+        self.assertEqual(page.count('data-nav-group='), 5)
         self.assertIn('BUDGET DU FOYER', page)
         self.assertIn('FOYER &amp; PATRIMOINE', page)
         self.assertIn('PROTECTION &amp; SANTÉ', page)
         self.assertIn('PROJETS &amp; LOISIRS', page)
+        self.assertIn('AIDE &amp; SUPPORT', page)
         self.assertIn('class="nav-settings"', page)
         self.assertIn('data-view="comptes"', page)
         self.assertIn('data-view="assurances"', page)
         self.assertIn('data-view="loisirs"', page)
+        self.assertIn('data-view="aide"', page)
+        self.assertIn('data-view="nouveautes"', page)
+        self.assertIn('data-view="support"', page)
+        # Le groupe d’aide est le dernier avant les paramètres.
+        self.assertLess(page.index('data-nav-group="aide"'), page.index('class="nav-settings"'))
+        self.assertLess(page.index('data-nav-group="projets"'), page.index('data-nav-group="aide"'))
         # Les comptes ont leur propre écran : le panneau n’est plus dans Mon ménage.
         household = page[page.index('id="view-household"'):page.index('id="view-comptes"')]
         comptes = page[page.index('id="view-comptes"'):page.index('id="view-patrimoine"')]

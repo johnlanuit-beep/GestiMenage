@@ -37,6 +37,7 @@ TESTS_FILE = ROOT / "tests" / "test_app.py"
 DOCS_TESTS_FILE = ROOT / "tests" / "test_docs.py"
 DEMO_TESTS_FILE = ROOT / "tests" / "test_demo.py"
 OUTILS_TESTS_FILE = ROOT / "tests" / "test_outils.py"
+MULTI_TESTS_FILE = ROOT / "tests" / "test_multiclient.py"
 MD_PATH = ROOT / "docs" / "ANALYSE-FONCTIONNELLE.md"
 PDF_PATH = ROOT / "docs" / "ANALYSE-FONCTIONNELLE.pdf"
 
@@ -263,12 +264,13 @@ def collect_info() -> dict:
     docs_tests_source = _read(DOCS_TESTS_FILE)
     demo_tests_source = _read(DEMO_TESTS_FILE)
     outils_tests_source = _read(OUTILS_TESTS_FILE)
+    multi_tests_source = _read(MULTI_TESTS_FILE)
     constants = _constants(app_source)
     routes = _routes(app_source)
     tables = _tables(app_source)
     views = _views(template, app_js)
     tests = (_tests(tests_source) + _tests(docs_tests_source) + _tests(demo_tests_source)
-             + _tests(outils_tests_source))
+             + _tests(outils_tests_source) + _tests(multi_tests_source))
     return {
         "constants": constants,
         "routes": routes,
@@ -281,7 +283,8 @@ def collect_info() -> dict:
             "templates/index.html": len(template.splitlines()),
             "static/css/app.css": len(_read(APP_CSS_FILE).splitlines()),
             "tests/": (len(tests_source.splitlines()) + len(docs_tests_source.splitlines())
-                      + len(demo_tests_source.splitlines()) + len(outils_tests_source.splitlines())),
+                      + len(demo_tests_source.splitlines()) + len(outils_tests_source.splitlines())
+                      + len(multi_tests_source.splitlines())),
         },
     }
 
@@ -406,6 +409,9 @@ ROUTE_GROUPS = [
     ("Indice santé", lambda path: path.startswith("/api/health-index")),
     ("Paramètres et e-mail", lambda path: path.startswith("/api/settings")),
     ("Sauvegarde et restauration", lambda path: path.startswith("/api/backup")),
+    ("Support et tickets", lambda path: path.startswith("/api/support")),
+    ("Centre d’aide et journal des versions", lambda path: path in ("/api/aide", "/api/nouveautes")),
+    ("Administration des espaces", lambda path: path == "/admin" or path.startswith("/api/admin")),
 ]
 
 ROUTE_ROLES = {
@@ -538,6 +544,37 @@ ROUTE_ROLES = {
     ("GET", "/auth/google/callback"): "Retour de Google : vérification et ouverture de session",
     ("PUT", "/api/auth/google"): "Configure ou désactive la connexion Google",
     ("PUT", "/api/auth/password"): "Définit ou change le mot de passe de secours",
+    ("POST", "/auth/demande"): "Demande d’ouverture d’un espace depuis l’écran de connexion (aucun accès créé)",
+    ("GET", "/api/support/tickets"): "Liste les tickets de l’espace courant, avec compteurs et métadonnées (natures, impacts, urgences, transitions)",
+    ("POST", "/api/support/tickets"): "Ouvre un ticket d’assistance (priorité calculée selon nature, impact et urgence)",
+    ("GET", "/api/support/tickets/<int:ticket_id>"): "Fil d’un ticket de l’espace courant (les notes internes sont masquées)",
+    ("POST", "/api/support/tickets/<int:ticket_id>/messages"): "Ajoute une réponse du client au ticket",
+    ("POST", "/api/support/tickets/<int:ticket_id>/statut"): "Fait évoluer le ticket selon les transitions autorisées au client (confirmer, rouvrir)",
+    ("GET", "/api/nouveautes"): "Journal des versions livré avec l’application (nouveautés, améliorations, correctifs)",
+    ("GET", "/api/aide"): "Centre d’aide client (sections, sommaire et contenu HTML)",
+    ("GET", "/admin"): "Console d’administration de l’installation (super-admin uniquement)",
+    ("POST", "/api/admin/entrer-espace"): "Ouvre l’espace ménage du super-admin ou son espace d’origine",
+    ("GET", "/api/admin/overview"): "Tableau de bord de l’installation : espaces, comptes, demandes, tickets, facturation",
+    ("GET", "/api/admin/espaces"): "Liste les espaces clients avec abonnement, facturation et statistiques d’usage",
+    ("POST", "/api/admin/espaces"): "Crée un espace client : base SQLite dédiée, sauvegardes et compte gestionnaire",
+    ("POST", "/api/admin/espaces/<cle>/statut"): "Active ou suspend un espace (la suspension ferme toutes ses sessions)",
+    ("POST", "/api/admin/espaces/<cle>/abonnement"): "Enregistre l’abonnement d’un espace (formule, montant, cycle, échéance)",
+    ("POST", "/api/admin/espaces/<cle>/versements"): "Enregistre un versement reçu pour un espace",
+    ("DELETE", "/api/admin/espaces/<cle>/versements/<int:versement_id>"): "Supprime un versement enregistré",
+    ("GET", "/api/admin/espaces/<cle>/exporter"): "Télécharge une copie cohérente de la base d’un espace",
+    ("POST", "/api/admin/espaces/<cle>/supprimer"): "Supprime un espace après confirmation par sa clé (base et sauvegardes archivées)",
+    ("GET", "/api/admin/demandes"): "Liste les demandes d’espace reçues depuis l’écran de connexion",
+    ("POST", "/api/admin/demandes/<int:demande_id>/decision"): "Accepte (création de l’espace et du compte) ou refuse une demande",
+    ("GET", "/api/admin/comptes"): "Liste les comptes de l’annuaire (sans empreinte de mot de passe)",
+    ("POST", "/api/admin/comptes"): "Crée un compte (gestionnaire rattaché à un espace ou super-admin)",
+    ("POST", "/api/admin/comptes/<int:compte_id>/mot-de-passe"): "Réinitialise un mot de passe et ferme les sessions du compte",
+    ("POST", "/api/admin/comptes/<int:compte_id>/actif"): "Active ou désactive un compte",
+    ("POST", "/api/admin/comptes/<int:compte_id>/sessions/revoquer"): "Révoque toutes les sessions d’un compte",
+    ("DELETE", "/api/admin/comptes/<int:compte_id>"): "Supprime un compte (le super-admin connecté ne peut pas se supprimer)",
+    ("GET", "/api/admin/tickets"): "File d’assistance de l’éditeur (filtres à traiter, statut, espace ; tri par priorité)",
+    ("GET", "/api/admin/tickets/<int:ticket_id>"): "Détail d’un ticket, avec le contexte technique et les notes internes",
+    ("POST", "/api/admin/tickets/<int:ticket_id>/messages"): "Répond au client ou ajoute une note interne (invisible du client)",
+    ("POST", "/api/admin/tickets/<int:ticket_id>/statut"): "Fait évoluer le ticket selon les transitions du support",
 }
 
 

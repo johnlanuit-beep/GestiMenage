@@ -1,6 +1,6 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-const state = { year: new Date().getFullYear(), overviewPeriod: 'month', overviewMonth: new Date().getMonth() + 1, overviewQuarter: Math.floor(new Date().getMonth() / 3) + 1, overviewSemester: new Date().getMonth() < 6 ? 1 : 2, categories: {}, years: [], members: [], savingsAccounts: [], savingsOwner: 'common', savingsType: 'all', editingMemberId: null, editingSavingsId: null, properties: [], propertyMember: 'all', editingPropertyId: null, propertyMarket: null, propertyMarketStale: false, months: [], dashboard: null, monthSummary: null, summaryMonth: new Date().getMonth() + 1, summaryRequest: 0, transactions: [], txView: 'list', txGroupOpen: new Set(), recurring: [], editingRecurring: null, importFile: null, importSheets: [], selectedSheet: '', autoRunKey: null, monthKey: null, preparedPeriod: null, editingTransaction: null, openingPromptedFor: null, openingContext: null, rentalPropertyId: null, rental: null, rentalTab: 'current', rentalCreating: false, settings: null, settingsLoaded: false, pivotDay: 1, rentals: [], rentalSearch: '', rentalPayment: null, rentalLetter: null, rentalArchive: null, letterTemplateKey: 'relance', letterTemplateDrafts: {}, letterTemplateDefaults: {}, letterTemplateMeta: [], letterTemplatePlaceholders: [], loans: [], loanMember: 'all', loanSearch: '', editingLoanId: null, loanPayment: null, projects: [], projectMember: 'all', projectSearch: '', editingProjectId: null, projectStep: null, projectStopId: null, projectAutomateId: null, trips: [], tripScope: 'all', tripSearch: '', editingTripId: null, readOnly: false, pets: [], editingPetId: null, petPhoto: '', memberPhoto: '', healthPractitioners: [], healthRecords: [], healthMember: 'all', healthKind: '', healthSearch: '', editingPractitionerId: null, editingHealthRecordId: null, familyTreeOpen: false, householdEvents: [], editingHouseholdEventId: null, departureMemberId: null, insuranceCompanies: [], insurancePolicies: [], insuranceOverview: null, insuranceSearch: '', insuranceScope: 'all', insuranceType: '', editingCompanyId: null, editingPolicyId: null, historyPolicyId: null, editingHistoryId: null, leisures: [], leisureOverview: null, leisureSearch: '', leisureScope: 'all', leisureCategory: '', editingLeisureId: null, historyLeisureId: null, editingLeisureHistoryId: null, alerts: [], alertsCounts: {} };
+const state = { year: new Date().getFullYear(), overviewPeriod: 'month', aide: null, aideSearch: '', aideSection: null, nouveautes: null, support: null, supportMeta: null, supportTicket: null, supportTicketId: null, supportNew: false, overviewMonth: new Date().getMonth() + 1, overviewQuarter: Math.floor(new Date().getMonth() / 3) + 1, overviewSemester: new Date().getMonth() < 6 ? 1 : 2, categories: {}, years: [], members: [], savingsAccounts: [], savingsOwner: 'common', savingsType: 'all', editingMemberId: null, editingSavingsId: null, properties: [], propertyMember: 'all', editingPropertyId: null, propertyMarket: null, propertyMarketStale: false, months: [], dashboard: null, monthSummary: null, summaryMonth: new Date().getMonth() + 1, summaryRequest: 0, transactions: [], txView: 'list', txGroupOpen: new Set(), recurring: [], editingRecurring: null, importFile: null, importSheets: [], selectedSheet: '', autoRunKey: null, monthKey: null, preparedPeriod: null, editingTransaction: null, openingPromptedFor: null, openingContext: null, rentalPropertyId: null, rental: null, rentalTab: 'current', rentalCreating: false, settings: null, settingsLoaded: false, pivotDay: 1, rentals: [], rentalSearch: '', rentalPayment: null, rentalLetter: null, rentalArchive: null, letterTemplateKey: 'relance', letterTemplateDrafts: {}, letterTemplateDefaults: {}, letterTemplateMeta: [], letterTemplatePlaceholders: [], loans: [], loanMember: 'all', loanSearch: '', editingLoanId: null, loanPayment: null, projects: [], projectMember: 'all', projectSearch: '', editingProjectId: null, projectStep: null, projectStopId: null, projectAutomateId: null, trips: [], tripScope: 'all', tripSearch: '', editingTripId: null, readOnly: false, pets: [], editingPetId: null, petPhoto: '', memberPhoto: '', healthPractitioners: [], healthRecords: [], healthMember: 'all', healthKind: '', healthSearch: '', editingPractitionerId: null, editingHealthRecordId: null, familyTreeOpen: false, householdEvents: [], editingHouseholdEventId: null, departureMemberId: null, insuranceCompanies: [], insurancePolicies: [], insuranceOverview: null, insuranceSearch: '', insuranceScope: 'all', insuranceType: '', editingCompanyId: null, editingPolicyId: null, historyPolicyId: null, editingHistoryId: null, leisures: [], leisureOverview: null, leisureSearch: '', leisureScope: 'all', leisureCategory: '', editingLeisureId: null, historyLeisureId: null, editingLeisureHistoryId: null, alerts: [], alertsCounts: {} };
 const HOME_PROPERTY_TYPES = ['Maison', 'Villa', 'Appartement', 'Immeuble'];
 const HOUSEHOLD_LINKS = ['Conjoint(e)', 'Cohabitant(e)', 'Fils', 'Fille', 'Autre enfant', 'Parent', 'Autre'];
 const ESTIMATE_FIELDS = new Set(['property_type', 'state', 'surface_m2', 'facades', 'floor_number', 'land_status', 'land_length', 'land_width', 'land_depth', 'land_area_m2', 'occupancy', 'lease_type', 'rent_amount', 'purchase_value', 'purchase_year', 'current_value', 'standing', 'peb', 'equipped_kitchen', 'garage', 'garage_area_m2', 'cellar', 'cellar_area_m2', 'parking_area_m2', 'pool', 'pool_type', 'solar_panels', 'annexes', 'address', 'commune_name', 'nis_code', 'latitude', 'longitude']);
@@ -170,6 +170,13 @@ function renderAuthAccount(auth) {
   }
   if (name) name.textContent = auth.email && auth.email !== 'Gestionnaire' ? auth.email : 'Gestionnaire';
   if (method) method.textContent = auth.method === 'google' ? 'Connexion Google' : 'Mot de passe';
+  // Multi-clients : le super-administrateur de l’installation retrouve ici l’accès
+  // à la console d’administration ; un gestionnaire ne voit jamais ce lien.
+  const estAdmin = Boolean(auth.multi && auth.role === 'super-admin');
+  const lienAdmin = $('#sidebarAdmin');
+  if (lienAdmin) lienAdmin.hidden = !estAdmin;
+  if (estAdmin && method) method.textContent = 'Administrateur de l’installation';
+  if (estAdmin && name) name.textContent = auth.email || 'Administrateur';
 }
 
 // Verrou d’interface du mode démo : bandeau permanent + désactivation des boutons de
@@ -356,7 +363,7 @@ function setView(name) {
   if (target && target.hidden) name = 'overview';
   $$('.view').forEach(view => view.classList.toggle('active', view.id === `view-${name}`));
   $$('.nav-item').forEach(button => button.classList.toggle('active', button.dataset.view === name));
-  const labels = { overview:'Vue d’ensemble', transactions:'Opérations', recurring:'Récurrences', household:'Mon ménage', comptes:'Comptes', patrimoine:'Patrimoine', locations:'Locations & rentes', emprunts:'Emprunts', assurances:'Assurances', projets:'Projets', voyages:'Voyages', loisirs:'Loisirs & activités', sante:'Santé', parametres:'Paramètres' };
+  const labels = { overview:'Vue d’ensemble', transactions:'Opérations', recurring:'Récurrences', household:'Mon ménage', comptes:'Comptes', patrimoine:'Patrimoine', locations:'Locations & rentes', emprunts:'Emprunts', assurances:'Assurances', projets:'Projets', voyages:'Voyages', loisirs:'Loisirs & activités', sante:'Santé', aide:'Aide', nouveautes:'Nouveautés', support:'Support', parametres:'Paramètres' };
   $('#breadcrumbTitle').textContent = labels[name];
   $('#sidebar').classList.remove('open');
   if (name === 'transactions') loadTransactions();
@@ -371,6 +378,9 @@ function setView(name) {
   if (name === 'voyages') loadTrips();
   if (name === 'loisirs') loadLeisures();
   if (name === 'sante') loadHealth();
+  if (name === 'aide') loadAide();
+  if (name === 'nouveautes') loadNouveautes();
+  if (name === 'support') loadSupport();
   if (name === 'parametres') loadSettings();
 }
 
@@ -640,6 +650,7 @@ function bindEvents() {
   bindInsuranceEvents();
   bindLeisureEvents();
   bindTopToolsEvents();
+  bindSupportEvents();
   $('#saveSidebarOptions')?.addEventListener('click', saveSidebarOptions);
   $('#projectStopForm')?.addEventListener('submit', saveProjectStop);
   $('#projectAutomateForm')?.addEventListener('submit', runProjectAutomate);
@@ -11983,6 +11994,288 @@ async function runBackupRestore(url, options) {
     showToast(error.message, true);
     return null;
   }
+}
+
+/* ==== Aide, nouveautés, support ==== */
+
+function loadAide() {
+  if (state.aide) { renderAide(); return; }
+  api('/api/aide').then(data => { state.aide = data; renderAide(); })
+    .catch(error => showToast(error.message, true));
+}
+
+function renderAide() {
+  const toc = $('#aideToc');
+  const content = $('#aideContent');
+  const compteur = $('#aideCount');
+  if (!toc || !content) return;
+  const data = state.aide;
+  if (!data || !data.disponible) {
+    toc.innerHTML = '';
+    content.innerHTML = `<p class="aide-empty">${escapeHtml((data && data.motif) || 'Le centre d’aide est indisponible.')}</p>`;
+    return;
+  }
+  const requete = String(state.aideSearch || '').trim().toLowerCase();
+  const sections = (data.sections || []).filter(section => !requete || section.texte.toLowerCase().includes(requete));
+  if (compteur) compteur.textContent = requete ? `${sections.length} fiche${sections.length === 1 ? '' : 's'}` : `${(data.sections || []).length} fiches`;
+  if (!sections.length) {
+    toc.innerHTML = '';
+    content.innerHTML = `<p class="aide-empty">Aucune fiche ne correspond à « ${escapeHtml(state.aideSearch)} ». Essayez un autre mot (jour pivot, sauvegarde, ticket…).</p>`;
+    return;
+  }
+  const visibles = new Set(sections.map(section => section.id));
+  toc.innerHTML = (data.groupes || []).map(groupe => {
+    const items = (groupe.sections || []).filter(item => visibles.has(item.id));
+    if (!items.length) return '';
+    return `<div class="aide-toc-group"><strong>${escapeHtml(groupe.titre)}</strong>${items.map(item => `<button type="button" class="aide-toc-item" data-aide-section="${escapeHtml(item.id)}">${escapeHtml(item.titre)}</button>`).join('')}</div>`;
+  }).join('');
+  const courante = sections.find(section => section.id === state.aideSection) || sections[0];
+  state.aideSection = courante.id;
+  const autres = sections.filter(section => section.id !== courante.id);
+  content.innerHTML = `${courante.html}${requete && autres.length ? `<div class="aide-autres"><h3>Autres fiches correspondantes</h3>${autres.map(section => `<button type="button" class="aide-toc-item" data-aide-section="${escapeHtml(section.id)}">${escapeHtml(section.titre)}</button>`).join('')}</div>` : ''}`;
+  $$('#aideToc .aide-toc-item').forEach(bouton => bouton.classList.toggle('is-active', bouton.dataset.aideSection === courante.id));
+}
+
+function loadNouveautes() {
+  if (state.nouveautes) { renderNouveautes(); return; }
+  api('/api/nouveautes').then(data => { state.nouveautes = data; renderNouveautes(); })
+    .catch(error => showToast(error.message, true));
+}
+
+function renderNouveautes() {
+  const box = $('#nouveautesList');
+  if (!box) return;
+  const data = state.nouveautes;
+  const badge = $('#nouveautesBadge');
+  if (!data || !data.disponible) {
+    box.innerHTML = `<p class="aide-empty">${escapeHtml((data && data.motif) || 'Journal des versions indisponible.')}</p>`;
+    return;
+  }
+  if (badge) badge.textContent = `v${data.version_actuelle || ''}`;
+  const titres = { nouveautes: 'Nouveautés', ameliorations: 'Améliorations', correctifs: 'Correctifs' };
+  box.innerHTML = (data.mises_a_jour || []).map(version => `<article class="nouveaute-card">
+      <header>
+        <div class="nouveaute-tags"><span class="nouveaute-version">v${escapeHtml(version.version)}</span><span class="nouveaute-type type-${escapeHtml(version.type)}">${escapeHtml(version.type_libelle)}</span></div>
+        <span class="nouveaute-date">${escapeHtml(version.date)}${version.anciennete ? ' · ' + escapeHtml(version.anciennete) : ''}</span>
+      </header>
+      <h2>${escapeHtml(version.titre)}</h2>
+      <p>${escapeHtml(version.resume)}</p>
+      ${['nouveautes', 'ameliorations', 'correctifs'].filter(cle => (version.sections && version.sections[cle] || []).length).map(cle => `<h3>${titres[cle]}</h3><ul>${version.sections[cle].map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`).join('')}
+    </article>`).join('');
+}
+
+async function loadSupport() {
+  try {
+    const data = await api('/api/support/tickets');
+    state.support = data;
+    state.supportMeta = data.meta || {};
+    renderSupportList();
+    if (state.supportTicketId) { await openSupportTicket(state.supportTicketId); return; }
+    if (state.supportNew) { renderSupportForm(); return; }
+    const main = $('#supportMain');
+    if (main) main.innerHTML = '<p class="aide-empty">Choisissez un ticket dans la liste, ou créez-en un nouveau pour échanger avec l’éditeur.</p>';
+  } catch (error) {
+    const liste = $('#supportList');
+    const main = $('#supportMain');
+    if (liste) liste.innerHTML = '';
+    if (main) main.innerHTML = `<p class="aide-empty">${escapeHtml(error.message || 'Le support est indisponible.')}</p>`;
+  }
+}
+
+function renderSupportList() {
+  const liste = $('#supportList');
+  if (!liste) return;
+  const tickets = (state.support && state.support.tickets) || [];
+  const badge = $('#supportBadge');
+  const nonLus = (state.support && state.support.non_lus) || 0;
+  if (badge) { badge.hidden = !nonLus; badge.textContent = nonLus > 99 ? '99+' : String(nonLus); }
+  liste.innerHTML = tickets.length
+    ? tickets.map(ticket => `<button type="button" class="support-ticket ${ticket.id === state.supportTicketId ? 'is-active' : ''}" data-support-ticket="${ticket.id}">
+        <span class="support-ticket-ref">${escapeHtml(ticket.reference)}</span>
+        <strong>${escapeHtml(ticket.sujet)}</strong>
+        <small>${escapeHtml(ticket.statut_libelle)} · ${escapeHtml(ticket.priorite_libelle)} · ${escapeHtml(String(ticket.maj_le || '').slice(0, 10))}</small>
+      </button>`).join('')
+    : '<p class="aide-empty">Aucun ticket pour le moment.</p>';
+}
+
+function renderSupportForm() {
+  const main = $('#supportMain');
+  const meta = state.supportMeta || {};
+  if (!main) return;
+  const options = (table) => Object.entries(table || {}).map(([cle, libelle]) => `<option value="${escapeHtml(cle)}">${escapeHtml(libelle)}</option>`).join('');
+  main.innerHTML = `<h2>Nouveau ticket</h2>
+    <form id="supportTicketForm" class="support-form" autocomplete="off">
+      <label class="field field-wide"><span>Nature</span><select name="nature">${options(meta.natures)}</select></label>
+      <label class="field field-wide"><span>Sujet</span><input name="sujet" maxlength="160" placeholder="En une phrase : ex. le solde de la Vue d’ensemble ne correspond pas" required></label>
+      <label class="field field-wide"><span>Décrivez le problème</span><textarea name="description" rows="5" maxlength="6000" placeholder="Ce que vous faisiez, ce que vous attendiez, ce qui se passe à la place." required></textarea></label>
+      <div class="form-grid">
+        <label class="field"><span>Qui est touché ?</span><select name="impact">${options(meta.impacts)}</select></label>
+        <label class="field"><span>Pouvez-vous faire autrement ?</span><select name="urgence">${options(meta.urgences)}</select></label>
+      </div>
+      <div class="settings-actions">
+        <button type="submit" class="button button-primary">Envoyer le ticket</button>
+        <button type="button" class="button button-quiet" id="supportFormCancel">Annuler</button>
+        <span class="settings-status" id="supportFormStatus" role="status"></span>
+      </div>
+    </form>`;
+}
+
+function renderSupportDetail() {
+  const main = $('#supportMain');
+  const ticket = state.supportTicket;
+  const meta = state.supportMeta || {};
+  if (!main || !ticket) return;
+  const statuts = meta.statuts || {};
+  const transitions = (meta.transitions_client || {})[ticket.statut] || [];
+  const messages = (ticket.messages || []).map(message => `<div class="support-msg ${message.role === 'support' ? 'is-editor' : 'is-me'}">
+      <small>${escapeHtml(message.auteur)} · ${escapeHtml(message.role === 'support' ? 'éditeur' : 'vous')} · ${escapeHtml(String(message.cree_le || '').slice(0, 16))}</small>
+      <p>${escapeHtml(message.texte)}</p>
+    </div>`).join('');
+  main.innerHTML = `<div class="support-head">
+      <div><span class="support-ticket-ref">${escapeHtml(ticket.reference)}</span>
+        <h2>${escapeHtml(ticket.sujet)}</h2>
+        <p class="support-meta">${escapeHtml(ticket.nature_libelle)} · ${escapeHtml(ticket.priorite_libelle)} (${escapeHtml(ticket.priorite)}) · <strong>${escapeHtml(ticket.statut_libelle)}</strong></p>
+      </div>
+      <button type="button" class="button button-quiet" id="supportBackToList">← Tous les tickets</button>
+    </div>
+    <div class="support-thread">${messages}</div>
+    <div class="support-reply">
+      <textarea id="supportReplyText" rows="3" maxlength="6000" placeholder="Votre réponse…"></textarea>
+      <div class="settings-actions">
+        <button type="button" class="button button-primary" id="supportReplySend">Envoyer</button>
+        ${transitions.map(statut => `<button type="button" class="button button-quiet" data-support-statut="${escapeHtml(statut)}">${escapeHtml(statuts[statut] || statut)}</button>`).join('')}
+        <span class="settings-status" id="supportReplyStatus" role="status"></span>
+      </div>
+    </div>`;
+}
+
+async function openSupportTicket(ticketId) {
+  state.supportTicketId = ticketId;
+  state.supportNew = false;
+  try {
+    const data = await api(`/api/support/tickets/${ticketId}`);
+    state.supportTicket = data.ticket;
+    state.supportMeta = data.meta || state.supportMeta;
+    if (state.support) { state.support.non_lus = 0; }
+    renderSupportList();
+    renderSupportDetail();
+  } catch (error) { showToast(error.message, true); }
+}
+
+async function createSupportTicket() {
+  const form = $('#supportTicketForm');
+  const status = $('#supportFormStatus');
+  if (!form) return;
+  const payload = Object.fromEntries(new FormData(form));
+  payload.page = location.hash || '';
+  if (status) status.textContent = 'Envoi…';
+  try {
+    const data = await api('/api/support/tickets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    state.supportTicket = data.ticket;
+    state.supportTicketId = data.ticket.id;
+    state.supportNew = false;
+    renderSupportDetail();
+    const liste = await api('/api/support/tickets');
+    state.support = liste;
+    state.supportMeta = liste.meta || state.supportMeta;
+    renderSupportList();
+    showToast('Ticket envoyé : l’éditeur vous répond ici.');
+  } catch (error) {
+    if (status) status.textContent = '';
+    showToast(error.message, true);
+  }
+}
+
+async function sendSupportReply() {
+  const texte = $('#supportReplyText')?.value || '';
+  const status = $('#supportReplyStatus');
+  if (!state.supportTicketId || !texte.trim()) { if (status) status.textContent = 'Écrivez votre message.'; return; }
+  if (status) status.textContent = 'Envoi…';
+  try {
+    const data = await api(`/api/support/tickets/${state.supportTicketId}/messages`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ texte }),
+    });
+    state.supportTicket = data.ticket;
+    renderSupportDetail();
+    const liste = await api('/api/support/tickets');
+    state.support = liste;
+    renderSupportList();
+  } catch (error) {
+    if (status) status.textContent = '';
+    showToast(error.message, true);
+  }
+}
+
+async function setSupportTicketStatus(statut) {
+  if (!state.supportTicketId) return;
+  try {
+    const data = await api(`/api/support/tickets/${state.supportTicketId}/statut`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ statut }),
+    });
+    state.supportTicket = data.ticket;
+    renderSupportDetail();
+    const liste = await api('/api/support/tickets');
+    state.support = liste;
+    renderSupportList();
+    showToast('Statut du ticket mis à jour.');
+  } catch (error) { showToast(error.message, true); }
+}
+
+function bindSupportEvents() {
+  $('#aideSearch')?.addEventListener('input', event => {
+    state.aideSearch = event.target.value;
+    state.aideSection = null;
+    renderAide();
+  });
+  $('#aideToc')?.addEventListener('click', event => {
+    const item = event.target.closest('[data-aide-section]');
+    if (!item) return;
+    state.aideSection = item.dataset.aideSection;
+    renderAide();
+    $('#aideContent')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  });
+  $('#aideContent')?.addEventListener('click', event => {
+    const item = event.target.closest('[data-aide-section]');
+    if (!item) return;
+    state.aideSection = item.dataset.aideSection;
+    renderAide();
+  });
+  $('#openTicketNew')?.addEventListener('click', () => {
+    state.supportNew = true;
+    state.supportTicketId = null;
+    state.supportTicket = null;
+    renderSupportForm();
+  });
+  $('#supportList')?.addEventListener('click', event => {
+    const ticket = event.target.closest('[data-support-ticket]');
+    if (ticket) openSupportTicket(Number(ticket.dataset.supportTicket));
+  });
+  $('#supportMain')?.addEventListener('click', event => {
+    if (event.target.id === 'supportFormCancel') {
+      state.supportNew = false;
+      if (state.support) renderSupportList();
+      const main = $('#supportMain');
+      if (main) main.innerHTML = '<p class="aide-empty">Choisissez un ticket dans la liste, ou créez-en un nouveau pour échanger avec l’éditeur.</p>';
+      return;
+    }
+    if (event.target.id === 'supportReplySend') { sendSupportReply(); return; }
+    if (event.target.id === 'supportBackToList') {
+      state.supportTicketId = null;
+      state.supportTicket = null;
+      const main = $('#supportMain');
+      if (main) main.innerHTML = '<p class="aide-empty">Choisissez un ticket dans la liste, ou créez-en un nouveau pour échanger avec l’éditeur.</p>';
+      renderSupportList();
+      return;
+    }
+    const statut = event.target.closest('[data-support-statut]');
+    if (statut) setSupportTicketStatus(statut.dataset.supportStatut);
+  });
+  $('#supportMain')?.addEventListener('submit', event => {
+    if (event.target.id === 'supportTicketForm') {
+      event.preventDefault();
+      createSupportTicket();
+    }
+  });
 }
 
 init().catch(error=>showToast(error.message,true));

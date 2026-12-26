@@ -23,6 +23,7 @@
     h1{margin:0 0 8px;font-family:Manrope,'DM Sans',sans-serif;font-size:20px;font-weight:800;letter-spacing:-.02em}
     .login-text{margin:0 0 16px;color:var(--muted);font-size:12px;line-height:1.55}
     .login-error{margin:0 0 14px;padding:10px 12px;border:1px solid rgba(178,58,47,.25);border-radius:10px;background:var(--error-soft);color:var(--error);font-size:11.5px;font-weight:600;line-height:1.45}
+    .login-ok{margin:0 0 14px;padding:10px 12px;border:1px solid rgba(20,133,107,.3);border-radius:10px;background:var(--green-soft);color:var(--ink);font-size:11.5px;font-weight:600;line-height:1.45}
     label{display:block;margin-bottom:12px;color:var(--ink);font-size:11px;font-weight:700}
     label span{display:block;margin-bottom:4px}
     input[type="password"],input[type="text"]{width:100%;height:42px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);font:inherit;font-size:13px;font-weight:500}
@@ -62,12 +63,48 @@
         <span class="login-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M5 15.1 16 6l11 9.1v11H5z"/><path d="M12 26v-7h8v7M9 14h14"/></svg></span>
         <span><strong>gesti<span>ménage</span></strong><small>LE BUDGET DU FOYER</small></span>
       </div>
-      <h1>{% if demo_mode %}Démo GestiMénage{% else %}Connexion sécurisée{% endif %}</h1>
+      <h1>{% if multi %}Connexion à votre espace{% elif demo_mode %}Démo GestiMénage{% else %}Connexion sécurisée{% endif %}</h1>
       {% if error_message %}
       <p class="login-error" role="alert">{{ error_message }}</p>
       {% endif %}
 
-      {% if demo_mode %}
+      {% if multi %}
+      {% if demande_envoyee %}
+      <p class="login-ok" role="status">Votre demande a bien été reçue. L’éditeur vous répondra par e-mail avec vos identifiants.</p>
+      {% endif %}
+      {% if demande_form %}
+      <p class="login-text">Chaque ménage a son propre espace et sa propre base de données. Décrivez votre besoin : l’éditeur crée l’espace et vous envoie vos identifiants.</p>
+      <form method="post" action="/auth/demande" autocomplete="off">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label><span>Votre adresse e-mail</span><input type="text" name="email" maxlength="160" autocomplete="email" required autofocus></label>
+        <label><span>Votre nom</span><input type="text" name="nom" maxlength="120" autocomplete="name"></label>
+        <label><span>Nom du foyer</span><input type="text" name="foyer" maxlength="120" placeholder="Ex. Famille Dupont"></label>
+        <label><span>Votre demande</span><input type="text" name="message" maxlength="2000" placeholder="Ce que vous souhaitez suivre (facultatif)"></label>
+        <button type="submit" class="login-submit">Envoyer la demande</button>
+      </form>
+      <p class="login-hint"><a href="/login">← Revenir à la connexion</a></p>
+      {% else %}
+      <p class="login-text">Saisissez l’adresse e-mail et le mot de passe de votre espace. Chaque ménage a le sien : vos données restent séparées de celles des autres.</p>
+      <form method="post" action="/auth/login" autocomplete="off">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="next" value="{{ next }}">
+        <label><span>Adresse e-mail</span><input type="text" name="email" id="loginEmail" maxlength="160" autocomplete="username" spellcheck="false" required autofocus></label>
+        <label><span>Mot de passe</span><input type="password" name="password" maxlength="200" autocomplete="current-password" required></label>
+        <button type="submit" class="login-submit">Se connecter</button>
+      </form>
+      <button type="button" class="login-google" id="googleMulti" style="margin-top:10px">Se connecter avec Google</button>
+      <p class="login-hint">La connexion Google se règle dans chaque espace (<em>Paramètres › Connexion à l’application</em>) : saisissez d’abord votre adresse e-mail ci-dessus pour l’utiliser.</p>
+      <p class="login-hint">Pas encore d’espace ? <a href="/login?demande=1">Demander un espace</a> — ou, en cas d’oubli du mot de passe, décrivez votre situation dans cette même demande.</p>
+      <script>
+        document.getElementById('googleMulti')?.addEventListener('click', function () {
+          var champ = document.getElementById('loginEmail');
+          var email = (champ && champ.value || '').trim();
+          if (!email) { if (champ) champ.focus(); return; }
+          window.location.href = '/auth/google/start?email=' + encodeURIComponent(email) + '&next=' + encodeURIComponent({{ next | tojson }});
+        });
+      </script>
+      {% endif %}
+      {% elif demo_mode %}
       <p class="demo-badge">Consultation seule</p>
       <p class="login-text">Vous visitez une <strong>instance de démonstration</strong> : un ménage fictif complet remplace vos données. Entrez avec le login <strong>Ghest</strong> pour explorer librement l’application — <strong>rien de ce que vous y faites n’est enregistré</strong>.</p>
       <ul class="demo-list">

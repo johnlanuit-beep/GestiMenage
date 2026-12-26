@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <meta name="robots" content="noindex, nofollow">
+  <title>GestiMénage · Administration</title>
+  <script>try{if(localStorage.getItem('gestimenage-theme')==='dark')document.documentElement.dataset.theme='dark';}catch(e){}</script>
+  <link rel="stylesheet" href="/static/css/admin.css">
+</head>
+<body>
+  <header class="admin-top">
+    <div class="admin-brand">
+      <span class="admin-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32"><path d="M5 15.1 16 6l11 9.1v11H5z"/><path d="M12 26v-7h8v7M9 14h14"/></svg>
+      </span>
+      <span><strong>gesti<span>ménage</span></strong><small>ADMINISTRATION DE L’INSTALLATION</small></span>
+    </div>
+    <div class="admin-top-actions">
+      {% if societe_propre %}
+      <button type="button" class="admin-btn" id="entrerEspace">Ouvrir mon espace ménage <span aria-hidden="true">→</span></button>
+      {% endif %}
+      <span class="admin-user">{{ email }}</span>
+      <button type="button" class="admin-btn admin-btn-quiet" id="logoutAdmin">Se déconnecter</button>
+    </div>
+  </header>
+
+  <nav class="admin-tabs" id="adminTabs" aria-label="Sections de l’administration">
+    <button type="button" data-tab="overview" class="active">Tableau de bord</button>
+    <button type="button" data-tab="demandes">Demandes <span class="admin-count" id="countDemandes" hidden>0</span></button>
+    <button type="button" data-tab="espaces">Espaces</button>
+    <button type="button" data-tab="comptes">Comptes</button>
+    <button type="button" data-tab="tickets">Tickets <span class="admin-count" id="countTickets" hidden>0</span></button>
+    <button type="button" data-tab="facturation">Facturation</button>
+    <button type="button" data-tab="nouveautes">Nouveautés</button>
+  </nav>
+
+  <main class="admin-main">
+    <section class="admin-panel active" id="tab-overview">
+      <h1>Tableau de bord</h1>
+      <div class="admin-kpis" id="overviewKpis"></div>
+      <div class="admin-two">
+        <div class="admin-card"><h2>Demandes en attente</h2><div id="overviewDemandes"></div></div>
+        <div class="admin-card"><h2>Tickets à traiter</h2><div id="overviewTickets"></div></div>
+      </div>
+    </section>
+
+    <section class="admin-panel" id="tab-demandes">
+      <h1>Demandes d’espace</h1>
+      <p class="admin-note">Les demandes déposées depuis l’écran de connexion. Accepter une demande crée l’espace et le compte du gestionnaire : le mot de passe provisoire s’affiche une seule fois, à vous de le transmettre.</p>
+      <div id="demandesList" class="admin-list"></div>
+    </section>
+
+    <section class="admin-panel" id="tab-espaces">
+      <h1>Espaces clients</h1>
+      <p class="admin-note">Chaque espace possède sa propre base de données, ses sauvegardes et son mot de passe. Suspendre un espace ferme l’accès sans rien supprimer.</p>
+      <details class="admin-create">
+        <summary>Créer un espace</summary>
+        <form id="formEspace" class="admin-form" autocomplete="off">
+          <label><span>Clé technique</span><input name="cle" maxlength="32" placeholder="ex. dupont (facultatif : déduite du nom)" spellcheck="false"></label>
+          <label><span>Nom de l’espace</span><input name="nom" maxlength="120" placeholder="Famille Dupont" required></label>
+          <label><span>E-mail du gestionnaire</span><input name="email" type="email" maxlength="160" placeholder="dupont@exemple.be" required></label>
+          <label><span>Mot de passe (facultatif)</span><input name="password" type="password" minlength="12" maxlength="200" placeholder="Vide = mot de passe provisoire généré"></label>
+          <div class="admin-form-actions">
+            <button type="submit" class="admin-btn admin-btn-primary">Créer l’espace</button>
+            <span class="admin-status" id="formEspaceStatus"></span>
+          </div>
+        </form>
+      </details>
+      <div id="espacesList" class="admin-list"></div>
+    </section>
+
+    <section class="admin-panel" id="tab-comptes">
+      <h1>Comptes</h1>
+      <p class="admin-note">Un compte se connecte à l’espace auquel il est rattaché. Rôles : <strong>gestionnaire</strong> (son espace) et <strong>super-admin</strong> (cette administration).</p>
+      <details class="admin-create">
+        <summary>Créer un compte</summary>
+        <form id="formCompte" class="admin-form" autocomplete="off">
+          <label><span>Rôle</span><select name="role" id="compteRole">
+            <option value="gestionnaire">Gestionnaire d’un espace</option>
+            <option value="super-admin">Super-admin (administration)</option>
+          </select></label>
+          <label><span>Espace</span><select name="societe_cle" id="compteEspace"></select></label>
+          <label><span>E-mail</span><input name="email" type="email" maxlength="160" required></label>
+          <label><span>Mot de passe (facultatif)</span><input name="password" type="password" minlength="12" maxlength="200" placeholder="Vide = mot de passe provisoire généré"></label>
+          <div class="admin-form-actions">
+            <button type="submit" class="admin-btn admin-btn-primary">Créer le compte</button>
+            <span class="admin-status" id="formCompteStatus"></span>
+          </div>
+        </form>
+      </details>
+      <div id="comptesList" class="admin-list"></div>
+    </section>
+
+    <section class="admin-panel" id="tab-tickets">
+      <h1>Tickets d’assistance</h1>
+      <div class="admin-tickets-toolbar">
+        <select id="ticketsFiltre" aria-label="Filtre des tickets">
+          <option value="a_traiter">À traiter</option>
+          <option value="">Tous</option>
+          <option value="nouveau">Nouveaux</option>
+          <option value="en_cours">En cours</option>
+          <option value="en_attente_client">En attente du client</option>
+          <option value="resolu">Résolus</option>
+          <option value="clos">Clos</option>
+        </select>
+        <button type="button" class="admin-btn admin-btn-quiet" id="ticketsRefresh">Actualiser</button>
+      </div>
+      <div class="admin-ticket-layout">
+        <div id="ticketsList" class="admin-tickets-list"></div>
+        <div id="ticketDetail" class="admin-ticket-detail"></div>
+      </div>
+    </section>
+
+    <section class="admin-panel" id="tab-facturation">
+      <h1>Facturation</h1>
+      <div class="admin-kpis" id="facturationKpis"></div>
+      <div id="facturationList" class="admin-list"></div>
+    </section>
+
+    <section class="admin-panel" id="tab-nouveautes">
+      <h1>Journal des versions</h1>
+      <p class="admin-note">Le journal est livré avec le code (data/journal_versions.json) : c’est ce que voient les clients dans « Nouveautés ».</p>
+      <div id="adminNouveautes"></div>
+    </section>
+  </main>
+
+  <div class="admin-toast" id="adminToast" role="status" hidden></div>
+  <script src="/static/js/admin.js"></script>
+</body>
+</html>

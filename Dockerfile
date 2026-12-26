@@ -19,8 +19,16 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app.py marche.py demo_data.py ./
+# Multi-clients : annuaire (tenancy), tickets d’assistance, journal des versions
+# et centre d’aide ; leurs données (journal + aide client) sont livrées avec le code.
+COPY tenancy.py tickets.py versions.py aide.py ./
+COPY data ./data
+COPY docs/AIDE-CLIENT.md ./docs/AIDE-CLIENT.md
 COPY templates ./templates
 COPY static ./static
+# Outils d’exploitation utilisables dans le conteneur (migration multi-clients,
+# création d’un espace ou d’un administrateur, générateur de l’analyse).
+COPY tools ./tools
 
 # Données persistantes : base SQLite, caches (indice santé, marché) et sauvegardes.
 # Ce dossier est monté en volume : les données survivent aux mises à jour de l'image.

@@ -70,19 +70,19 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 <!-- AUTO:CONSTATS:START -->
 | Indicateur | Valeur |
 | --- | --- |
-| Écrans de l’application | 14 |
-| Routes HTTP / API | 144 |
+| Écrans de l’application | 17 |
+| Routes HTTP / API | 175 |
 | Tables SQL | 30 |
 | Colonnes SQL | 407 |
 | Natures par défaut | 26 (9 recettes, 17 dépenses) |
 | Modèles de courriers de location | 4 |
 | Variables de courriers | 20 |
-| Tests automatisés | 113 |
+| Tests automatisés | 128 |
 | Tolérance de retard de loyer | 5 jours ouvrables |
 | Ligne de paiement proposée avant l’échéance | 3 jours ouvrables |
 | Base par défaut de l’indice santé | 2013 |
 | Durée maximale d’un renting | 60 mois |
-| Lignes de code | `app.py` : 12384 · `static/js/app.js` : 11988 · `templates/index.html` : 1840 · `static/css/app.css` : 2105 · `tests/` : 7642 |
+| Lignes de code | `app.py` : 13291 · `static/js/app.js` : 12281 · `templates/index.html` : 1880 · `static/css/app.css` : 2166 · `tests/` : 8167 |
 <!-- AUTO:CONSTATS:END -->
 
 ## 2. Glossaire
@@ -214,6 +214,15 @@ Le glossaire ci-dessous est la référence des termes employés dans l’interfa
 | **Activité / loisir** | Abonnement, carte de fidélité, cours, stage ou activité d’un membre ou du ménage : catégorie, coût et fréquence, lieu, adresse, budget consacré et historique. | Loisirs & activités |
 | **Évènement de vie du foyer** | Fait marquant du ménage — arrivée, naissance, adoption, mariage, déménagement, départ, décès, séparation — avec son **ton** (heureux, neutre, triste), sa date et une note libre. | Mon ménage |
 | **Départ d’un membre** | Sortie d’un membre du foyer (départ volontaire, études / indépendance, mise en couple, séparation, décès) : date, motif et note. Le membre est archivé et un évènement de vie est consigné. | Mon ménage |
+| **Espace (locataire de l’installation)** | Jeu de données d’un client : sa base SQLite dédiée (`instance/clients/<clé>.sqlite3`), ses sauvegardes et son compte gestionnaire. Au-delà d’un espace, l’application est en mode **multi-clients**. | Administration |
+| **Annuaire** | Base `instance/annuaire.db` : espaces, comptes (e-mail unique, empreinte scrypt, rôle), demandes d’espace, sessions ouvertes, abonnements et versements. Elle ne contient aucune donnée budgétaire. | Administration |
+| **Super-admin** | Compte qui administre l’installation : espaces, comptes, demandes, abonnements, file d’assistance. Il peut aussi ouvrir son propre espace ménage. | Administration |
+| **Gestionnaire** | Compte rattaché à un espace : il accède à l’application cliente de son espace et à rien d’autre. | Connexion |
+| **Demande d’espace** | Message laissé depuis l’écran de connexion (e-mail, foyer, besoin). Il n’ouvre aucun accès : l’éditeur l’accepte (création de l’espace et du compte, mot de passe provisoire) ou la refuse. | Connexion |
+| **Ticket** | Demande d’assistance d’un client (référence `GM-AAAA-NNNN`) : nature, sujet, description, impact et urgence. La **priorité** (P1 à P4) est calculée par la matrice impact × urgence, plafonnée par la nature. | Support |
+| **Note interne** | Message d’un ticket visible de l’éditeur seul : il n’est jamais renvoyé au client. | Support |
+| **Centre d’aide** | Documentation client intégrée (`docs/AIDE-CLIENT.md`), présentée par fiches et par thèmes, avec recherche. | Aide |
+| **Nouveautés** | Journal des versions livré avec l’application (`data/journal_versions.json`) : nouveautés, améliorations et correctifs de chaque version. | Nouveautés |
 
 ## 3. Accès, sécurité et première configuration
 
@@ -274,6 +283,9 @@ L’application est une **page unique** : la barre latérale bascule entre les v
 | **Santé** | `view-sante` | SUIVI MÉDICAL DE LA FAMILLE · Santé · Praticiens de la famille et ligne du temps médicale de chaque membre — pathologies, traitements, hospitalisations et suivis. Seuls les membres humain… |
 | **Assurances** | `view-assurances` | CONTRATS DU FOYER & DES MEMBRES · Assurances · Vue d’ensemble « hélicoptère » : ce que le ménage paie, pour qui et sur quoi il est réellement assuré. Compagnies, courtiers et agences, pol… |
 | **Loisirs & activités** | `view-loisirs` | ABONNEMENTS & ACTIVITÉS DU FOYER · Loisirs & activités · Abonnements et loisirs du ménage ou d’un membre — sport, arts, cinéma, danse, activité extra-scolaire… : formule (abonnement, cart… |
+| **Aide** | `view-aide` | CENTRE D’AIDE · Aide · Chaque fiche répond à une question concrète : où trouver l’écran, ce qu’il montre, ce qu’il faut faire. |
+| **Nouveautés** | `view-nouveautes` | MISES À JOUR · Nouveautés · La ligne du temps des versions livrées : ce que vous avez gagné, ce qui s’est amélioré, ce qui a été corrigé. |
+| **Support** | `view-support` | SUPPORT · Support · Un bug, une demande de correction, une nouvelle fonctionnalité, une question : échangez directement avec l’éditeur et suivez le traitement jusqu’à la clôture. |
 | **Paramètres** | `view-parametres` | RÉGLAGES DE L’APPLICATION · Paramètres · Apparence de l’application, configuration des envois d’e-mails et gestion des courriers de location. |
 <!-- AUTO:VIEWS:END -->
 
@@ -1045,6 +1057,59 @@ Menu **Boîte à outils** de la barre supérieure : cinq outils s’ouvrent dans
 - **Pourcentage de variation** : de deux valeurs vers la variation et le multiplicateur, ou montant d’une part en pourcentage.
 - **Notes rapides** : bloc-notes conservé dans le navigateur (`gestimenage_notes_rapides`), copiable.
 - **Copie** : `navigator.clipboard` quand il est disponible, sinon repli sur `execCommand`, sinon sélection du texte et message honnête — l’application n’annonce jamais « Copié » sans confirmation.
+### 5.20 Multi-clients : espaces, annuaire et rôles
+
+L’installation sert **plusieurs clients** depuis la même instance : chacun dispose de **sa propre base**, de ses sauvegardes et de ses comptes. Le mode multi-clients s’active **de lui-même** dès qu’un annuaire existe (`instance/annuaire.db`) ; sans annuaire, l’application reste exactement le mono-ménage historique (un seul mot de passe, une seule base).
+
+- **Annuaire (`tenancy.py`)** : base SQLite distincte des bases clients. Tables `societes` (les espaces : clé, nom, statut actif/suspendu), `comptes` (e-mail **unique** insensible à la casse, empreinte **scrypt**, rôle `super-admin` ou `gestionnaire`, actif, dernier accès), `demandes`, `sessions` (jeton, compte, création, révocation), `abonnements` et `versements`.
+- **Clé d’espace** : `^[a-z0-9][a-z0-9_-]{0,32}$` (minuscules, chiffres, tiret et souligné). Elle nomme la base (`instance/clients/<clé>.sqlite3`) et le dossier de sauvegardes (`instance/backups/<clé>/`) ; elle est **immuable** et ne peut jamais être un chemin.
+- **Mots de passe** : 12 caractères minimum, longueur maximale 200, empreinte scrypt à sel aléatoire. L’API d’administration ne renvoie **jamais** d’empreinte.
+- **Sessions** : chaque ouverture de session crée un jeton dans l’annuaire (`session["auth_sid"]`). À chaque requête, l’application vérifie le jeton **et** la situation du compte et de l’espace : un espace suspendu, un compte désactivé ou un mot de passe réinitialisé **ferment** les sessions concernées (révocation en base, immédiate).
+- **Routage par requête** : le cookie de session porte la clé de l’espace (`tenant`). `_tenant_router`, exécuté avant la garde d’authentification, installe le contexte (`g.tenant`) ; `_active_db_path()` en déduit la base à ouvrir. La clé du cookie est **recontrôlée** à chaque requête : forcer une autre clé dans la session invalide la session (401) au lieu de donner accès à l’espace d’autrui.
+- **Séparation des mondes** : la console d’administration (`/admin`, `/api/admin/*`) est réservée au `super-admin` ; un gestionnaire y est **refusé** (403). Un super-admin sans espace sélectionné n’ouvre pas l’application cliente : il est dirigé vers l’administration, puis vers son propre espace ménage à la demande (`POST /api/admin/entrer-espace`).
+- **Demande d’espace** : depuis l’écran de connexion (`/login?demande=1`, `POST /auth/demande`) — e-mail, nom, foyer, besoin. Une seconde demande en attente pour la même adresse est refusée. Une demande n’ouvre **aucun** accès tant que l’éditeur ne l’a pas acceptée.
+- **Sauvegardes par espace** : `_backup_dir_path()` renvoie `instance/backups/<clé>/` en multi-clients ; la sauvegarde automatique parcourt **chaque espace actif** (chaque base a ses propres réglages) et l’alerte de sauvegarde de chaque client ne concerne que son dossier.
+- **Activation (migration)** : `tools/migrer_multiclient.py` crée l’annuaire, copie la base existante dans `instance/clients/<clé>.sqlite3`, reprend l’empreinte du mot de passe déjà en place pour un compte **super-admin** rattaché à cet espace, et **laisse l’original** en filet. Les commandes `tools/creer_admin.py` et `tools/creer_societe.py` complètent la création sans passer par l’interface.
+
+### 5.21 Administration de l’installation (console super-admin)
+
+Écran `/admin`, servi par `templates/admin.html`, `static/js/admin.js` et `static/css/admin.css`, en sept onglets.
+
+- **Tableau de bord** (`GET /api/admin/overview`) : nombre d’espaces actifs et suspendus, comptes, demandes en attente, tickets à traiter, recettes encaissées et revenu mensuel récurrent.
+- **Demandes** (`GET /api/admin/demandes`, `POST /api/admin/demandes/<id>/decision`) : accepter — la clé et le nom sont proposés, l’espace, sa base et son compte gestionnaire sont créés, un **mot de passe provisoire** est affiché une seule fois — ou refuser (motif facultatif). La demande passe alors `acceptee` ou `refusee`.
+- **Espaces** (`GET/POST /api/admin/espaces`, `…/statut`, `…/abonnement`, `…/versements`, `…/exporter`, `…/supprimer`) : création (clé, nom, compte gestionnaire, base initialisée et migrée), suspension/réactivation (la suspension **révoque** les sessions), abonnement (formule, montant, cycle, échéance), versements reçus, export d’une copie cohérente de la base, suppression **après recopie de la clé** pour confirmation. La suppression n’efface rien : la base, ses sauvegardes et son registre partent dans `instance/clients/archives/<clé>-<horodatage>/`.
+- **Comptes** (`GET/POST /api/admin/comptes`, `…/mot-de-passe`, `…/actif`, `…/sessions/revoquer`, `DELETE`) : création (gestionnaire rattaché à un espace, ou super-admin), réinitialisation du mot de passe (sessions fermées), activation/désactivation, révocation des sessions, suppression. Le super-admin connecté **ne peut pas se supprimer lui-même**.
+- **Tickets** (`GET /api/admin/tickets?filtre=…&societe=…`) : file d’assistance triée par priorité, avec les filtres « à traiter », statut et espace.
+- **Facturation** : synthèse par espace et par encaissement (montants, cycles, échéances).
+- **Nouveautés** : le journal des versions tel que le voient les clients.
+
+### 5.22 Support : tickets d’assistance
+
+Onglet latéral **Support** côté client, onglet **Tickets** côté administration. Le module `tickets.py` tient sa propre base (`instance/tickets.db`, ou `GESTIMENAGE_TICKETS`), **hors des bases clients** : la file de l’éditeur ne dépend d’aucun espace.
+
+- **Ouverture** (`POST /api/support/tickets`) : nature (incident, évolution, question, facturation, accès), sujet (4 caractères au moins), description (10 au moins), **impact** (tout le ménage, plusieurs personnes, moi seulement, aucun) et **urgence** (bloquant, contournable, confort). La **priorité est calculée**, jamais choisie : `PRIORITE = MATRICE_PRIORITE[impact][urgence]`, puis **plafonnée par la nature** (`PLAFOND_NATURE` : une évolution ne descend pas sous P4, une question ou une facturation sous P3). Le contexte technique (version, écran, navigateur) est joint automatiquement.
+- **Référence** : `GM-AAAA-NNNN`, compteur par année (`ticket_compteurs`), attribuée dans la même transaction que la création.
+- **Cycle de vie** : `nouveau` → `pris_en_compte` → `en_cours` → `en_attente_client` → `resolu` → `clos`. Les transitions autorisées diffèrent selon le côté : le **client** peut confirmer (`resolu` → `clos`), rouvrir (`resolu` ou `clos` → `en_cours`) et **ne peut pas** déclarer son ticket résolu (400) ; le **support** peut prendre en compte, passer en cours, demander une information au client, résoudre, clore et rouvrir. Quand le client répond à un ticket « en attente de vous », celui-ci repasse **en cours** automatiquement.
+- **Fil et notes internes** : chaque message porte un indicateur `interne` ; `messages(ticket_id, role)` **filtre** les notes internes pour le client — elles ne sont pas seulement masquées à l’affichage, elles ne sortent pas de l’API.
+- **Isolation** : un ticket appartient à un espace ; toute lecture, réponse ou changement de statut par un autre espace répond **404**. Le compteur de non-lus (`vu_client_le`, `vu_support_le`) alimente le badge du menu latéral et le compteur de l’onglet Tickets.
+- **Évènements** : chaque étape (création, réponse, changement de statut) est consignée dans `ticket_evenements`.
+
+### 5.23 Centre d’aide
+
+Onglet latéral **Aide** (`GET /api/aide`, module `aide.py`). Le contenu vient de `docs/AIDE-CLIENT.md`, converti à la demande en HTML et découpé en **fiches** (`sections`) regroupées par **thèmes** (`groupes`).
+
+- Fiches : recherche plein texte sur le titre et le corps, sommaire cliquable, contenu lisible sans quitter l’application.
+- Le fichier est **la source unique** : corriger l’aide, c’est corriger ce Markdown. Si le fichier manque, l’API répond `disponible: false` avec un message invité, jamais une erreur.
+- Le contenu traite : premiers pas, le budget au quotidien, le foyer et le patrimoine, protection et santé, projets et loisirs, suivi intelligent, sauvegarde et sécurité, support et nouveautés, questions fréquentes.
+
+### 5.24 Nouveautés (journal des versions)
+
+Onglet latéral **Nouveautés** (`GET /api/nouveautes`, module `versions.py`), alimenté par `data/journal_versions.json` livré avec le code.
+
+- Chaque version porte sa date, son type (`initiale`, `evolution`, `correctif`) et trois listes : nouveautés, améliorations, correctifs.
+- Le tri est **numérique** sur la version (1.10.0 avant 1.9.0), la version courante est signalée « installée ».
+- Le lecteur ne lève **jamais** : un journal absent ou illisible donne `disponible: false` et un message, le reste de l’application n’est pas affecté.
+- `versions.verifier()` contrôle la cohérence du fichier (versions uniques, dates valides, types connus) : le test de documentation l’exige vide.
 
 ## 6. Règles de gestion transverses
 
@@ -1211,6 +1276,7 @@ Toutes les routes renvoient du JSON, sauf `/` et `/login` (HTML) et les redirect
 | `GET` | `/login` | `login_page` | Écran de connexion, de première configuration ou d’entrée en démo |
 | `POST` | `/auth/setup` | `auth_setup` | Première configuration : code de sécurité du serveur + mot de passe (12 caractères min.). |
 | `POST` | `/auth/login` | `auth_login` | Connexion par mot de passe |
+| `POST` | `/auth/demande` | `auth_demande` | Demande d’espace déposée depuis l’écran de connexion. |
 | `POST` | `/auth/demo` | `auth_demo` | Connexion de démonstration (« Ghest ») : consultation seule de la base fictive, sans mot de passe. |
 | `POST` | `/auth/logout` | `auth_logout` | Déconnexion |
 | `GET` | `/auth/google/start` | `auth_google_start` | Départ du flux Google : état + PKCE (S256), stockés dans la session. |
@@ -1440,6 +1506,51 @@ Toutes les routes renvoient du JSON, sauf `/` et `/login` (HTML) et les redirect
 | `GET` | `/api/backup/<name>/download` | `backup_download_named` | Télécharge une copie déjà présente dans le dossier de sauvegarde du serveur. |
 | `DELETE` | `/api/backup/<name>` | `backup_delete` | Retire une copie du dossier de sauvegarde (la base courante n’est pas modifiée). |
 | `POST` | `/api/backup/restore` | `backup_restore` | Restaure la base depuis un fichier envoyé du poste ou une copie présente sur le serveur. |
+
+#### Support et tickets
+
+| Méthode | Chemin | Fonction | Rôle |
+| --- | --- | --- | --- |
+| `GET` | `/api/support/tickets` | `support_tickets` | Liste les tickets de l’espace courant, avec compteurs et métadonnées (natures, impacts, urgences, transitions) |
+| `POST` | `/api/support/tickets` | `support_ticket_create` | Ouvre un ticket d’assistance (priorité calculée selon nature, impact et urgence) |
+| `GET` | `/api/support/tickets/<int:ticket_id>` | `support_ticket_detail` | Fil d’un ticket de l’espace courant (les notes internes sont masquées) |
+| `POST` | `/api/support/tickets/<int:ticket_id>/messages` | `support_ticket_message` | Ajoute une réponse du client au ticket |
+| `POST` | `/api/support/tickets/<int:ticket_id>/statut` | `support_ticket_statut` | Fait évoluer le ticket selon les transitions autorisées au client (confirmer, rouvrir) |
+
+#### Centre d’aide et journal des versions
+
+| Méthode | Chemin | Fonction | Rôle |
+| --- | --- | --- | --- |
+| `GET` | `/api/nouveautes` | `nouveautes` | Journal des versions livrées (donnée d’éditeur, livrée avec le code). |
+| `GET` | `/api/aide` | `aide_centre` | Centre d’aide du client : fiches, sommaire et texte de recherche. |
+
+#### Administration des espaces
+
+| Méthode | Chemin | Fonction | Rôle |
+| --- | --- | --- | --- |
+| `GET` | `/admin` | `admin_page` | Écran d’administration de l’éditeur (super-admin uniquement). |
+| `POST` | `/api/admin/entrer-espace` | `admin_entrer_espace` | Le super-administrateur ouvre SON espace ménage (celui de son compte). |
+| `GET` | `/api/admin/overview` | `admin_overview` | Tableau de bord de l’installation : espaces, comptes, demandes, tickets, facturation |
+| `GET` | `/api/admin/espaces` | `admin_espaces` | Liste les espaces clients avec abonnement, facturation et statistiques d’usage |
+| `POST` | `/api/admin/espaces` | `admin_espace_creer` | Crée un espace client : base SQLite dédiée, sauvegardes et compte gestionnaire |
+| `POST` | `/api/admin/espaces/<cle>/statut` | `admin_espace_statut` | Active ou suspend un espace (la suspension ferme toutes ses sessions) |
+| `POST` | `/api/admin/espaces/<cle>/abonnement` | `admin_espace_abonnement` | Enregistre l’abonnement d’un espace (formule, montant, cycle, échéance) |
+| `POST` | `/api/admin/espaces/<cle>/versements` | `admin_espace_versement` | Enregistre un versement reçu pour un espace |
+| `DELETE` | `/api/admin/espaces/<cle>/versements/<int:versement_id>` | `admin_espace_versement_supprimer` | Supprime un versement enregistré |
+| `GET` | `/api/admin/espaces/<cle>/exporter` | `admin_espace_exporter` | Télécharge la base d’un espace (copie cohérente) — à faire AVANT toute suppression. |
+| `POST` | `/api/admin/espaces/<cle>/supprimer` | `admin_espace_supprimer` | Retire un espace : la base et ses sauvegardes sont archivées, pas effacées. |
+| `GET` | `/api/admin/demandes` | `admin_demandes` | Liste les demandes d’espace reçues depuis l’écran de connexion |
+| `POST` | `/api/admin/demandes/<int:demande_id>/decision` | `admin_demande_decision` | Accepte (création de l’espace et du compte) ou refuse une demande |
+| `GET` | `/api/admin/comptes` | `admin_comptes` | Liste les comptes de l’annuaire (sans empreinte de mot de passe) |
+| `POST` | `/api/admin/comptes` | `admin_compte_creer` | Crée un compte (gestionnaire rattaché à un espace ou super-admin) |
+| `POST` | `/api/admin/comptes/<int:compte_id>/mot-de-passe` | `admin_compte_mot_de_passe` | Réinitialise un mot de passe et ferme les sessions du compte |
+| `POST` | `/api/admin/comptes/<int:compte_id>/actif` | `admin_compte_actif` | Active ou désactive un compte |
+| `POST` | `/api/admin/comptes/<int:compte_id>/sessions/revoquer` | `admin_compte_sessions` | Révoque toutes les sessions d’un compte |
+| `DELETE` | `/api/admin/comptes/<int:compte_id>` | `admin_compte_supprimer` | Supprime un compte (le super-admin connecté ne peut pas se supprimer) |
+| `GET` | `/api/admin/tickets` | `admin_tickets` | File d’assistance de l’éditeur (filtres à traiter, statut, espace ; tri par priorité) |
+| `GET` | `/api/admin/tickets/<int:ticket_id>` | `admin_ticket_detail` | Détail d’un ticket, avec le contexte technique et les notes internes |
+| `POST` | `/api/admin/tickets/<int:ticket_id>/messages` | `admin_ticket_message` | Répond au client ou ajoute une note interne (invisible du client) |
+| `POST` | `/api/admin/tickets/<int:ticket_id>/statut` | `admin_ticket_statut` | Fait évoluer le ticket selon les transitions du support |
 <!-- AUTO:ROUTES:END -->
 
 ### 8.2 Conventions de réponse
@@ -1466,6 +1577,10 @@ Toutes les routes renvoient du JSON, sauf `/` et `/login` (HTML) et les redirect
 | Transport | HTTPS recommandé (proxy inversé ou VPN) ; cookies sécurisés derrière HTTPS |
 | Mode démo | Base fictive dédiée ouverte en SQLite `mode=ro`, garde HTTP refusant toute méthode autre que `GET` (hors `/auth/demo` et `/auth/logout`), session invitée uniquement, aucune route password/Google |
 | Portraits (photos) | Image recadrée à 480 px dans le navigateur avant envoi ; le serveur n’accepte qu’une image en data URL (PNG, JPEG, WebP, GIF, SVG) de 900 000 caractères maximum ; aucune autre donnée n’est interprétée comme une image |
+| Multi-clients : comptes | Empreinte **scrypt** (sel aléatoire) dans l’annuaire ; mot de passe de 12 caractères au moins ; e-mail unique insensible à la casse ; aucune empreinte renvoyée par l’API |
+| Multi-clients : sessions | Jeton **révocable** enregistré dans l’annuaire, contrôlé à chaque requête avec le statut du compte et de l’espace ; suspension, désactivation, réinitialisation et changement de mot de passe révoquent les sessions |
+| Multi-clients : isolement | Une base SQLite par espace (`instance/clients/<clé>.sqlite3`), clé de cookie **recontrôlée** à chaque requête ; la clé d’espace ne peut pas contenir de chemin ; console `/admin` et `/api/admin/*` réservées au `super-admin` (403 sinon) |
+| Multi-clients : suppression | La suppression d’un espace **archive** la base et ses sauvegardes au lieu de les effacer et exige la recopie de la clé ; le super-admin connecté ne peut pas supprimer son propre compte |
 
 ## 10. Déploiement et exploitation
 
@@ -1493,6 +1608,9 @@ Ouvrir http://127.0.0.1:5055. En production locale ou NAS : serveur WSGI **Waitr
 | `GESTIMENAGE_DEMO_DB` | Chemin de la base de démonstration (défaut `instance/demo/gestimenage-demo.sqlite3`) ; `GESTIMENAGE_DB` est ignoré en mode démo |
 | `GESTIMENAGE_PROD_URL` | URL de l’instance de production, proposée en lien discret sur l’écran de connexion de la démo (vide = aucun lien) |
 | `GESTIMENAGE_DEMO_URL` | URL publique de la démo, proposée en lien « Découvrir GestiMénage » sur l’écran de connexion de l’instance réelle (vide = aucun lien ; ignorée en mode démo) |
+| `GESTIMENAGE_ANNUAIRE` | Chemin de l’annuaire multi-clients (défaut `instance/annuaire.db`) ; sa présence active le mode multi-clients |
+| `GESTIMENAGE_TICKETS` | Chemin de la base des tickets d’assistance (défaut `instance/tickets.db` dans le dossier des données) |
+| `GESTIMENAGE_BACKUP_DIR` | Dossier des copies du serveur ; en multi-clients, chaque espace y a son sous-dossier (`<clé>/`) |
 
 ### 10.3 Données, caches et sauvegardes
 
@@ -1504,6 +1622,12 @@ Ouvrir http://127.0.0.1:5055. En production locale ou NAS : serveur WSGI **Waitr
 - Les fichiers `instance/gestimenage.avant-*.bak` sont des sauvegardes antérieures.
 - `instance/backups/` : copies créées par la fonctionnalité **Sauvegarde** (Paramètres, § 5.11.8) — `GESTIMENAGE_BACKUP_DIR` permet de les loger ailleurs. Comme le dossier est dans `instance/`, il est monté sur le NAS (`./instance:/app/instance`) et conservé avec les données ; la rétention (nombre de copies) s’applique à chaque nouvelle sauvegarde.
 - Une sauvegarde consiste à copier le dossier `instance/` (application arrêtée ou copie cohérente de SQLite). La suppression de `secret_key` déconnecte tous les appareils.
+- `instance/annuaire.db` : **annuaire multi-clients** (espaces, comptes, demandes, sessions, abonnements, versements). Sa présence suffit à passer en mode multi-clients ; le supprimer ramène l’application au mono-ménage (la base `instance/gestimenage.sqlite3` reste intacte).
+- `instance/clients/<clé>.sqlite3` : **une base par espace client** — c’est le fichier que l’espace ouvre à chaque requête. `instance/clients/archives/<clé>-<horodatage>/` reçoit la base et les sauvegardes d’un espace supprimé.
+- `instance/backups/<clé>/` : copies du serveur **de cet espace** (rétention, sauvegarde automatique et alerte propres à chaque espace).
+- `instance/tickets.db` : file d’assistance (tickets, messages, notes internes, évènements) — commune à l’installation, hors des bases clients.
+- `data/journal_versions.json` : journal des versions affiché dans **Nouveautés** (livré avec le code).
+- `docs/AIDE-CLIENT.md` : contenu du **Centre d’aide** (converti en HTML à la demande).
 
 ### 10.4 Supervision
 
@@ -1519,7 +1643,7 @@ Les tests unitaires et d’intégration sont dans `tests/test_app.py` (Flask `te
 .venv\Scripts\python -m unittest discover -s tests -v
 ```
 
-Le catalogue complet des tests figure en **Annexe C**. Les tests de ce dépôt couvrent notamment : import Excel, ventilation et natures, périodes du tableau de bord, transferts internes (effet sur les totaux, débit/crédit des comptes, modification et suppression), comptes des opérations (désignation, compte par défaut, synchronisation du solde), natures d’opération (doublons, synonymes, forçage, retrait), jour pivot et mois en cours, opérations à valider (mois suivant, mois à venir, validation), récurrences (génération, conflits, auto-run, validation, préparation du mois suivant, cadence mensuelle ou ponctuelle), opérations (édition, compte, suppression, opérations futures), membres et comptes, patrimoine et estimation, locations (bail, indexation, paiement, statuts, prorata, tolérance, courriers, archives), emprunts et renting, sécurités (session, CSRF, OAuth, rate limiting).
+Le catalogue complet des tests figure en **Annexe C**. Les tests de ce dépôt couvrent notamment : import Excel, ventilation et natures, périodes du tableau de bord, transferts internes (effet sur les totaux, débit/crédit des comptes, modification et suppression), comptes des opérations (désignation, compte par défaut, synchronisation du solde), natures d’opération (doublons, synonymes, forçage, retrait), jour pivot et mois en cours, opérations à valider (mois suivant, mois à venir, validation), récurrences (génération, conflits, auto-run, validation, préparation du mois suivant, cadence mensuelle ou ponctuelle), opérations (édition, compte, suppression, opérations futures), membres et comptes, patrimoine et estimation, locations (bail, indexation, paiement, statuts, prorata, tolérance, courriers, archives), emprunts et renting, sécurités (session, CSRF, OAuth, rate limiting). `tests/test_multiclient.py` installe un annuaire temporaire et couvre le multi-clients : création d’espaces et de comptes, connexion par l’annuaire, isolation des bases entre deux espaces, clé de cookie forcée, espace suspendu, séparation administration / espace client, demande d’espace puis acceptation, réinitialisation et désactivation de compte, abonnement et versements, tickets client ↔ éditeur (priorité calculée, plafond de nature, note interne invisible du client, transitions), aide, nouveautés et sauvegardes par espace.
 
 ## 12. Maintenance de ce document
 
@@ -1589,7 +1713,15 @@ Le générateur PDF utilise `reportlab` (voir `requirements-docs.txt`), nécessa
 | 2026-12-24 | **Option Santé : praticiens et ligne du temps médicale** | Nouvel écran **Santé** (option latérale activée par défaut, réglable dans Paramètres › Options des sections). **Annuaire des praticiens de la famille** (`health_practitioners`) : médecin traitant, généraliste, spécialiste, pédiatre, kinésithérapeute, dentiste… avec spécialité, lieu, téléphone, e-mail, adresse, notes. **Ligne du temps médicale par membre** (`health_records`) : type (pathologie, maladie, traitement, hospitalisation, chirurgie, vaccination, allergie, suivi, autre), intitulé, dates de début et de fin, statut (en cours / terminé), praticien, diagnostic, traitement suivi, notes ; suivis en cours d’abord. **Fiche médicale du membre** : synthèse pathologies et antécédents, traitements suivis, allergies, praticiens impliqués. Accès direct depuis le bouton **Santé** de chaque membre. Les animaux ne sont pas concernés. |
 | 2026-12-25 | **Vue d’ensemble par défaut sur le mois en cours et assistant budget** | La Vue d’ensemble s’ouvre sur le **mois en cours** (jour pivot compris) au lieu de l’année. Nouvelle tuile **Avis & conseil** alimentée par `GET /api/dashboard` (`advice`) : répartition des recettes et des dépenses introduites, tendances mois − 1, mois − 2 et année, observations classées par ton (`positive`, `watch`, `info`), et sur la période **Année** des statistiques de budget (mois suivis, mois manquants, moyenne, mois difficiles, meilleur et pire mois, trois principales natures de dépense, montants non classés, opérations à valider). Aucune donnée modifiée. |
 | 2026-12-25 | **Alertes système calculées et boîte à outils** | Cloche **Alertes** dans la barre supérieure (`GET /api/alerts`) : loyers non enregistrés, absence de compte des opérations, liquidité faible, dette élevée ou mensualités lourdes, déficit du dernier mois renseigné, opérations à valider, dépenses « À classer », échéances d’emprunt non enregistrées, polices d’assurance échues, montant sur compte non saisi. Alertes **calculées à la demande**, jamais stockées : elles disparaissent d’elles-mêmes dès que la situation est réglée (pas de « marquer comme lu »), chacune avec gravité (urgent, attention, information) et lien vers l’écran concerné. **Boîte à outils** dans la barre supérieure : calculatrice, calcul de dates, projection d’épargne, pourcentage de variation et notes rapides, en **fenêtres flottantes** mémorisées, sans aucun appel réseau. |
-| 2026-12-26 | **Sauvegarde et restauration de la base (Paramètres)** | Nouvelle section **Sauvegarde de la base de données** dans les Paramètres. **Copie sur le poste de travail** (téléchargement d’une copie cohérente `gestimenage-AAAA-MM-JJ-HHMMSS.sqlite3`, `GET /api/backup/download`). **Copies sur le serveur** dans `instance/backups/` (`POST /api/backup`, `GET /api/backup`, `DELETE /api/backup/<nom>`, `GET /api/backup/<nom>/download`), chacune relue et contrôlée après création. **Sauvegarde automatique** avec fréquence au choix (jour, semaine, mois) et nombre de copies conservées (1–30) : vérifiée au fil des requêtes, au plus toutes les 5 minutes, sans tâche planifiée. **Restauration** depuis un fichier du poste ou une copie du serveur (`POST /api/backup/restore`) : contrôle d’intégrité et des tables, copie de sécurité `avant-restauration` créée d’abord, remplacement atomique de la base, migrations réappliquées ; un fichier invalide est refusé sans toucher à la base. **Alerte système** `sauvegarde` en cas d’échec, de retard ou d’absence de copie. Réglages `backup` dans `/api/settings` (`auto`, `frequency`, `keep`). Tout est désactivé en mode démo. |## Annexe A — Variables des courriers de location
+| 2026-12-26 | **Sauvegarde et restauration de la base (Paramètres)** | Nouvelle section **Sauvegarde de la base de données** dans les Paramètres. **Copie sur le poste de travail** (téléchargement d’une copie cohérente `gestimenage-AAAA-MM-JJ-HHMMSS.sqlite3`, `GET /api/backup/download`). **Copies sur le serveur** dans `instance/backups/` (`POST /api/backup`, `GET /api/backup`, `DELETE /api/backup/<nom>`, `GET /api/backup/<nom>/download`), chacune relue et contrôlée après création. **Sauvegarde automatique** avec fréquence au choix (jour, semaine, mois) et nombre de copies conservées (1–30) : vérifiée au fil des requêtes, au plus toutes les 5 minutes, sans tâche planifiée. **Restauration** depuis un fichier du poste ou une copie du serveur (`POST /api/backup/restore`) : contrôle d’intégrité et des tables, copie de sécurité `avant-restauration` créée d’abord, remplacement atomique de la base, migrations réappliquées ; un fichier invalide est refusé sans toucher à la base. **Alerte système** `sauvegarde` en cas d’échec, de retard ou d’absence de copie. Réglages `backup` dans `/api/settings` (`auto`, `frequency`, `keep`). Tout est désactivé en mode démo. |
+| 2026-12-26 | **Multi-clients : un espace et une base par client** | L’installation peut servir plusieurs clients. Un **annuaire** (`instance/annuaire.db`) tient les espaces, les comptes (rôles `super-admin` et `gestionnaire`), les demandes, les sessions révocables, les abonnements et les versements ; chaque espace ouvre **sa propre base** (`instance/clients/<clé>.sqlite3`) et son propre dossier de sauvegardes. Le mode s’active dès que l’annuaire existe : sans annuaire, l’application reste le mono-ménage historique. La clé de l’espace est portée par la session et **recontrôlée à chaque requête** ; un espace suspendu, un compte désactivé ou un mot de passe réinitialisé ferment les sessions. Un **gestionnaire** n’accède qu’à son espace ; l’administration lui est refusée. Depuis l’écran de connexion, un visiteur peut **demander un espace** (aucun accès n’est créé avant l’acceptation). |
+| 2026-12-26 | **Administration de l’installation (console super-admin)** | Écran `/admin` en sept onglets : tableau de bord, demandes, espaces, comptes, tickets, facturation, nouveautés. Création d’un espace (clé, nom, compte gestionnaire, mot de passe provisoire), suspension/réactivation avec révocation des sessions, abonnement et versements, export d’une copie de la base, **suppression archivée** après recopie de la clé. Gestion des comptes : création, réinitialisation du mot de passe, activation, révocation des sessions, suppression (le super-admin connecté ne peut pas se supprimer). Le super-admin ouvre son propre espace ménage d’un clic. |
+| 2026-12-26 | **Support : tickets d’assistance client ↔ éditeur** | Onglet **Support** côté client, onglet **Tickets** côté administration : ouverture d’un ticket (nature, sujet, description, impact, urgence) avec **priorité calculée** (matrice impact × urgence, plafond par nature) et référence `GM-AAAA-NNNN`, fil de messages, **notes internes** invisibles du client (filtrées par l’API), transitions de statut propres à chaque rôle, relance automatique quand le client répond à un ticket « en attente de vous », compteurs de non-lus. Un ticket n’est lisible que par son espace (404 sinon). |
+| 2026-12-26 | **Centre d’aide intégré** | Onglet **Aide** : le fichier `docs/AIDE-CLIENT.md` est converti en HTML et présenté en fiches regroupées par thèmes, avec sommaire et recherche. Le Markdown est la source unique du contenu. |
+| 2026-12-26 | **Nouveautés : journal des versions** | Onglet **Nouveautés** : `data/journal_versions.json` livré avec le code, trié par version **numérique** décroissante, avec type de version et listes nouveautés / améliorations / correctifs. Le journal est contrôlé par un test de cohérence et ne peut jamais empêcher l’application de démarrer. |
+| 2026-12-26 | Menu latéral : groupe **Aide & Support** | Cinquième groupe du menu de gauche, en fin de liste avant **Paramètres** : Aide, Nouveautés, Support (badge de tickets non lus). |
+
+## Annexe A — Variables des courriers de location
 
 Variables reconnues dans les modèles de courriers (substitution automatique lors de la génération) :
 
@@ -1631,7 +1763,7 @@ Les natures ci-dessous sont proposées par défaut ; l’interface les complète
 ## Annexe C — Catalogue des tests
 
 <!-- AUTO:TESTS:START -->
-Total : **113 tests** (`BudgetAppTests` · `AuthTests` · `DocumentationTests` · `DemoModeTests` · `ToolboxCalculatorTests`).
+Total : **128 tests** (`BudgetAppTests` · `AuthTests` · `DocumentationTests` · `DemoModeTests` · `ToolboxCalculatorTests` · `MultiClientTests`).
 
 | Classe | Test |
 | --- | --- |
@@ -1748,4 +1880,19 @@ Total : **113 tests** (`BudgetAppTests` · `AuthTests` · `DocumentationTests` �
 | `ToolboxCalculatorTests` | `test_signes_decimale_et_erreurs` |
 | `ToolboxCalculatorTests` | `test_conversion_des_saisies` |
 | `ToolboxCalculatorTests` | `test_boite_a_outils_presente_et_sans_reseau` |
+| `MultiClientTests` | `test_annuaire_creation_compte_et_session` |
+| `MultiClientTests` | `test_connexion_refusee_mauvais_mot_de_passe_ou_compte_inconnu` |
+| `MultiClientTests` | `test_espace_suspendu_refuse_la_connexion_et_les_sessions` |
+| `MultiClientTests` | `test_isolation_des_bases_entre_deux_espaces` |
+| `MultiClientTests` | `test_la_session_ne_donne_pas_acces_a_un_autre_espace` |
+| `MultiClientTests` | `test_sauvegardes_par_espace` |
+| `MultiClientTests` | `test_super_admin_voit_administration_et_pas_l_inverse` |
+| `MultiClientTests` | `test_admin_cree_un_espace_et_son_compte` |
+| `MultiClientTests` | `test_gestion_comptes_depuis_l_administration` |
+| `MultiClientTests` | `test_demande_d_espace_depuis_l_ecran_de_connexion` |
+| `MultiClientTests` | `test_facturation_abonnement_et_versements` |
+| `MultiClientTests` | `test_ticket_client_echange_avec_l_editeur_et_isolation` |
+| `MultiClientTests` | `test_nouveautes_et_aide_sont_servies` |
+| `MultiClientTests` | `test_outil_de_migration_reprend_le_mot_de_passe_et_garde_l_original` |
+| `MultiClientTests` | `test_interface_contenu_aide_nouveautes_support` |
 <!-- AUTO:TESTS:END -->

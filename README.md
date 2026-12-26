@@ -39,7 +39,7 @@ faux maximum par quart d’heure et par adresse).
 - **Clé de session** : générée au premier démarrage dans `instance/secret_key` (ou fournie par
   `GESTIMENAGE_SECRET_KEY`). La supprimer déconnecte tous les appareils.
 
-Variables d’environnement utiles : `GESTIMENAGE_AUTH=off` (désactive la connexion — réservé au développement),
+Variables d’environnement utiles : `GESTIMENAGE_ANNUAIRE` (chemin de l’annuaire multi-clients), `GESTIMENAGE_TICKETS` (base des tickets), `GESTIMENAGE_AUTH=off` (désactive la connexion — réservé au développement),
 `GESTIMENAGE_SECURE_COOKIES=1` (cookie `Secure` derrière un proxy HTTPS), `GESTIMENAGE_BASE_URL`,
 `GESTIMENAGE_SETUP_CODE`, `GESTIMENAGE_SECRET_KEY`.
 
@@ -351,9 +351,86 @@ L’écran **Santé** (menu latéral, option activée par défaut dans Paramètr
 
 ## Menu latéral et options des sections
 
-Le menu latéral est organisé en **quatre familles** : **BUDGET DU FOYER** (Vue d’ensemble, Opérations, Récurrences), **FOYER & PATRIMOINE** (Mon ménage, Comptes, Patrimoine, Locations & rentes, Emprunts), **PROTECTION & SANTÉ** (Assurances, Santé) et **PROJETS & LOISIRS** (Projets, Voyages, Loisirs & activités). **Paramètres** est placé **au fond de la colonne**, séparé du reste par un **trait linéaire**.
+Le menu latéral est organisé en **cinq familles** : **BUDGET DU FOYER** (Vue d’ensemble, Opérations, Récurrences), **FOYER & PATRIMOINE** (Mon ménage, Comptes, Patrimoine, Locations & rentes, Emprunts), **PROTECTION & SANTÉ** (Assurances, Santé), **PROJETS & LOISIRS** (Projets, Voyages, Loisirs & activités) et **AIDE & SUPPORT** (Aide, Nouveautés, Support). **Paramètres** est placé **au fond de la colonne**, séparé du reste par un **trait linéaire**.
 
 Le panneau **Navigation › Options des sections** active ou masque les sections facultatives : **Emprunts** (activé), **Assurances** (activé), **Projets** (activé), **Voyages** (désactivé par défaut), **Loisirs & activités** (activé) et **Santé** (activé par défaut). Une section désactivée disparaît du menu ; ses données sont conservées et réapparaissent dès que l’option est réactivée. Si la vue affichée est masquée, l’application revient à la Vue d’ensemble ; le titre d’une famille dont toutes les sections sont masquées disparaît.
+
+## Multi-clients : un espace et une base par client
+
+GestiMénage peut servir **plusieurs clients depuis la même installation**. Chaque client a **son espace**,
+**sa base de données** et **son compte** ; rien ne se mélange.
+
+### Ce que contient le dossier `instance/`
+
+| Chemin | Rôle |
+| --- | --- |
+| `instance/annuaire.db` | **Annuaire** : espaces, comptes (empreinte scrypt), demandes, sessions, abonnements, versements. C’est sa seule présence qui **active** le multi-clients. |
+| `instance/clients/<clé>.sqlite3` | **La base d’un espace** (les données budgétaires du client). |
+| `instance/backups/<clé>/` | **Ses sauvegardes** (rétention et automatisation propres à chaque espace). |
+| `instance/tickets.db` | La file d’**assistance** client ↔ éditeur. |
+| `instance/clients/archives/<clé>-<horodatage>/` | Un espace supprimé : sa base et ses sauvegardes sont **rangées** là, jamais effacées. |
+
+Sans `annuaire.db`, l’application reste exactement le **mono-ménage** historique (une base, un mot de passe).
+
+### Rôles
+
+- **gestionnaire** : accède à l’application cliente de **son espace** uniquement.
+- **super-admin** (l’éditeur) : accède à la **console d’administration** `/admin` (demandes, espaces, comptes,
+  tickets, facturation, nouveautés) et peut ouvrir **son propre espace ménage** (bouton « Ouvrir mon espace
+  ménage »).
+
+La séparation est stricte : un gestionnaire qui demande `/admin` ou `/api/admin/…` reçoit un refus (403) ; un
+super-admin sans espace sélectionné est dirigé vers l’administration. La clé de l’espace est portée par la
+session et **recontrôlée à chaque requête** : la modifier dans le cookie invalide la session au lieu d’ouvrir
+l’espace d’un autre. Un **espace suspendu**, un **compte désactivé** ou un **mot de passe réinitialisé**
+ferment immédiatement les sessions concernées.
+
+### Demande d’espace
+
+Depuis l’écran de connexion, le lien **« Demander un espace »** envoie une demande (e-mail, nom, foyer, besoin).
+Elle n’ouvre **aucun accès** : dans l’administration, on l’**accepte** (l’espace, sa base et le compte sont créés,
+un **mot de passe provisoire** est affiché une seule fois) ou on la refuse.
+
+### Passer le ménage existant en multi-clients
+
+```powershell
+# 1) simulation : montre le plan sans rien écrire
+.venv\Scripts\python tools\migrer_multiclient.py --email john.lanuit@gmail.com --cle lanuit --nom "Mon ménage" --simulation
+# 2) migration réelle
+.venv\Scripts\python tools\migrer_multiclient.py --email john.lanuit@gmail.com --cle lanuit --nom "Mon ménage"
+```
+
+Le script crée l’annuaire, **copie** la base dans `instance/clients/lanuit.sqlite3`, reprend l’**empreinte du mot
+de passe existant** pour un compte super-admin rattaché à cet espace, et range les sauvegardes déjà présentes dans
+`instance/backups/lanuit/`. **La base d’origine n’est ni modifiée ni supprimée** : pour revenir en arrière, il
+suffit de supprimer `instance/annuaire.db`.
+
+Créations en ligne de commande (sans passer par l’interface) :
+
+```powershell
+.venv\Scripts\python tools\creer_admin.py --email moi@exemple.be --provisoire
+.venv\Scripts\python tools\creer_societe.py --nom "Famille Dupont" --email dupont@exemple.be --provisoire
+```
+
+### Sauvegardes en multi-clients
+
+Chaque espace a **son dossier** `instance/backups/<clé>/` : sa rétention, sa fréquence automatique et son alerte
+système. La sauvegarde automatique parcourt **tous les espaces actifs**. En administration, `GET
+/api/admin/espaces/<clé>/exporter` télécharge une copie cohérente de la base d’un client.
+
+## Support, aide et nouveautés (menu « AIDE & SUPPORT »)
+
+- **Aide** : centre d’aide intégré, construit à partir de `docs/AIDE-CLIENT.md` (fiches réunies par thème,
+  sommaire, recherche). Pour corriger l’aide, on modifie ce Markdown.
+- **Nouveautés** : journal des versions `data/journal_versions.json` (version, date, type, nouveautés /
+  améliorations / correctifs), trié par version numérique décroissante.
+- **Support** : tickets d’assistance client ↔ éditeur. On choisit une **nature** (incident, évolution, question,
+  facturation, accès), un **sujet**, une **description**, l’**impact** et l’**urgence** : la **priorité est
+  calculée** (matrice impact × urgence, plafonnée par la nature : une évolution n’est jamais prioritaire). Chaque
+  ticket reçoit une référence `GM-AAAA-NNNN`. Le fil comporte les messages du client et de l’éditeur, plus des
+  **notes internes** que le client ne voit jamais ; les changements de statut suivent des transitions propres à
+  chaque rôle (le client peut confirmer une résolution ou rouvrir, pas déclarer son ticket résolu). Un ticket
+  n’est visible que de l’espace qui l’a ouvert.
 
 ## Documentation fonctionnelle (analyse, glossaire, aide en ligne)
 
