@@ -24,8 +24,9 @@ Un module est un paquet Python sous `plugins/<id>/` qui fournit :
 - `init_schema(db)` : création idempotente de ses tables, préfixées par
   l'identifiant du module (`vacances_voyages`, `vacances_depenses`) et
   portant toutes un `household_id` ;
-- `create_blueprint(context)` : un Blueprint Flask avec ses pages et son
-  API.
+- `create_blueprint(context)` : un Blueprint Flask avec son API, son
+  fragment de vue et ses ressources statiques ;
+- `integration` : le contrat d'affichage intégré au shell (voir ci-dessous).
 
 Le `context` (`plugins.ModuleContext`) expose uniquement les services du
 cœur nécessaires : connexion à la base du foyer actif, activation du
@@ -37,6 +38,60 @@ existante ; le montant reste compté une seule fois.
 Un module qui échoue à s'importer, dont le manifeste est incohérent ou
 dont la version du cœur est incompatible est signalé dans les journaux et
 dans Paramètres > Modules, sans empêcher le cœur de démarrer.
+
+## Intégration au shell (pas de pages supplémentaires)
+
+Direction validée par John le 26 décembre 2026 au soir, après essai de la
+première version : un module se charge **dans** GestiMénage, il n'ouvre
+pas une nouvelle page. Il hérite des mêmes patterns graphiques que le
+reste de l'application.
+
+Le manifeste déclare :
+
+```python
+"integration": {
+    "mode": "integrated",              # seul mode autorisé
+    "route": "module/<id>",            # lien profond #module/<id>
+    "group": "projets",                # famille du menu latéral
+    "label": "Voyages",
+    "icon": "globe",
+    "fragment": "/api/modules/<id>/view",
+    "script": "/modules/<id>/static/<id>.js",
+}
+```
+
+Le cœur, de son côté :
+
+1. construit l'entrée de menu depuis le manifeste, uniquement si le
+   module est activé pour le foyer, dans la famille déclarée, avec
+   l'état actif visuel et l'ouverture de la famille ;
+2. insère le **fragment HTML** du module dans l'hôte générique
+   `#moduleViewHost`, au centre du shell : barre latérale gauche,
+   barre supérieure, fil d'Ariane, thème clair/sombre et palettes
+   restent ceux de l'application, sans rechargement de page ;
+3. charge le script du module à la demande, une seule fois, puis
+   appelle `mount(root, context)` ; le module s'enregistre avec
+   `window.GestiModules.register(id, { mount })` et peut retourner une
+   fonction de démontage, appelée quand on quitte la vue ;
+4. fournit au module les services d'interface du cœur : `api`,
+   `money`, `escapeHtml`, `fmtDate`, `showToast`, `readOnly` et
+   `navigate(sous-route)` pour ses liens profonds internes ;
+5. gère l'historique : `#module/<id>`, `#module/<id>/trip/42`,
+   `#module/<id>/new`, bouton retour du navigateur et liens profonds
+   restent cohérents, comme pour les vues du cœur.
+
+Le module, de son côté :
+
+- ne fournit **jamais** de page autonome : ni `<html>`, ni en-tête, ni
+  feuille de style propre, ni navigation parallèle ;
+- rend son fragment avec les classes du design system (`page-heading`,
+  `eyebrow`, `loan-summary`, `rental-card`, `panel`, `button`,
+  `form-grid`, `field`, `modal`, badges et jauges `module-*` définis
+  dans `static/css/app.css` avec les tokens sémantiques) ;
+- monte ses événements dans le fragment, sans toucher au shell, et
+  nettoie ses écouteurs au démontage ;
+- redirige ses anciennes URL de page, si elles ont existé, vers le
+  lien profond intégré (`/vacances/42` → `/#module/vacances/trip/42`).
 
 ## Activation par foyer
 
@@ -50,7 +105,7 @@ En mode démo, un module marqué `demo_enabled` est consultable en lecture
 seule : la garde du cœur refuse toute écriture et SQLite est ouvert en
 lecture seule.
 
-## Option Voyages refondue (module 0.2.0)
+## Option Voyages refondue et intégrée (module 0.3.0)
 
 Direction validée par John le 26 décembre 2026 : refondre le plugin
 avec l'ancien développement Voyages en **une seule option cohérente**,
@@ -78,8 +133,15 @@ plutôt que deux écrans qui se complètent.
   ne peut être rattachée qu'à un seul voyage, et le dépensé historique
   n'est jamais additionné au dépensé des opérations.
 - Tuile « Prochain voyage » sur la Vue d'ensemble quand l'option est
-  active. En démo, les fiches historiques sont affichées en virtuel,
-  sans écriture, en lecture seule.
+  active, lien vers la vue intégrée `#module/vacances`. En démo, les
+  fiches historiques sont affichées en virtuel, sans écriture, en
+  lecture seule.
+- Vue intégrée au shell : liste, fiche, création en modale et
+  rattachement d'opérations se font dans l'application, barre latérale
+  visible et entrée Voyages active, avec les cartes, badges, jauges,
+  formulaires et boutons du design system. Les anciennes URL
+  `/vacances` et `/vacances/<id>` redirigent vers les liens profonds
+  intégrés ; les gabarits de page autonome ont été supprimés.
 - Tables `vacances_voyages` et `vacances_depenses`, isolées par
   `household_id` en plus de la séparation des bases par foyer.
 
@@ -89,17 +151,18 @@ plutôt que deux écrans qui se complètent.
 - Pas de répartition entre participants, documents, checklist ni rappels.
 - Pas de création d'opération depuis le module : on rattache l'existant.
 - Pas de plugins tiers, pas de marketplace, pas de signature de code.
-- L'écran du module est une page autonome dans le style du projet, pas
-  encore une vue intégrée à l'application monopage.
 - L'ancien écran Voyages reste dans le code mais n'est plus affiché :
   sa suppression complète viendra après validation de la refonte.
 
 ## Ajouter un module
 
-1. Créer `plugins/<id>/` avec manifeste, schéma préfixé et Blueprint.
+1. Créer `plugins/<id>/` avec manifeste (dont `integration`), schéma
+   préfixé, Blueprint, fragment de vue et script qui s'enregistre via
+   `window.GestiModules.register`.
 2. Ajouter l'identifiant à la liste blanche `ALLOWED_MODULES`.
 3. Ajouter le paquet à l'image Docker si nécessaire (déjà couvert par
    `COPY plugins ./plugins`).
 4. Écrire les tests de contrat : activation/désactivation, isolation
-   entre foyers, mode démo, parcours principal.
+   entre foyers, mode démo, parcours principal, fragment intégré sans
+   page autonome et redirections des anciennes URL.
 5. Documenter le module ici et dans le journal des versions.

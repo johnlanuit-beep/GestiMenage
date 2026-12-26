@@ -18,7 +18,7 @@ from __future__ import annotations
 MANIFEST = {
     "id": "vacances",
     "label": "Voyages",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "core_requires": ">=1.6.0,<2.0.0",
     "description": (
         "Option Voyages activable par foyer : contrôler et gérer les "
@@ -29,7 +29,19 @@ MANIFEST = {
     ),
     "default_enabled": False,
     "demo_enabled": True,
-    "menu": {"label": "Voyages", "href": "/vacances", "group": "projets"},
+    "menu": {"label": "Voyages", "href": "#module/vacances", "group": "projets"},
+    # Vue intégrée au shell GestiMénage : le cœur insère le fragment du
+    # module dans sa zone de contenu et charge son script à la demande.
+    # Aucune page autonome, aucun en-tête propre au module.
+    "integration": {
+        "mode": "integrated",
+        "route": "module/vacances",
+        "group": "projets",
+        "label": "Voyages",
+        "icon": "globe",
+        "fragment": "/api/modules/vacances/view",
+        "script": "/modules/vacances/static/vacances.js",
+    },
     "settings": {"activation": "par foyer, dans Paramètres > Modules"},
 }
 

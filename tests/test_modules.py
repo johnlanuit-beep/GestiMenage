@@ -63,6 +63,12 @@ class ModuleVacancesTests(unittest.TestCase):
         self.assertEqual(manifests[0]["id"], "vacances")
         self.assertEqual(manifests[0]["label"], "Voyages")
         self.assertEqual(manifests[0]["menu"]["label"], "Voyages")
+        self.assertEqual(manifests[0]["menu"]["href"], "#module/vacances")
+        integration = manifests[0]["integration"]
+        self.assertEqual(integration["mode"], "integrated")
+        self.assertEqual(integration["route"], "module/vacances")
+        self.assertEqual(integration["fragment"], "/api/modules/vacances/view")
+        self.assertEqual(integration["script"], "/modules/vacances/static/vacances.js")
         self.assertTrue(manifests[0]["loaded"])
         self.assertTrue(plugins._core_compatible(">=1.6.0,<2.0.0"))
         self.assertFalse(plugins._core_compatible(">=99.0.0"))
@@ -78,12 +84,31 @@ class ModuleVacancesTests(unittest.TestCase):
         blocked = self.client.get("/api/modules/vacances/trips")
         self.assertEqual(blocked.status_code, 403)
         self.assertTrue(blocked.get_json()["module_disabled"])
-        self.assertEqual(self.client.get("/vacances").status_code, 403)
+        legacy = self.client.get("/vacances")
+        self.assertEqual(legacy.status_code, 302)
+        self.assertTrue(legacy.headers["Location"].endswith("/#module/vacances"))
+        self.assertEqual(self.client.get("/api/modules/vacances/view").status_code, 403)
 
         settings = self._enable(True)
         self.assertTrue(settings["modules"][0]["enabled"])
         self.assertEqual(self.client.get("/api/modules/vacances/trips").status_code, 200)
-        self.assertEqual(self.client.get("/vacances").status_code, 200)
+        fragment = self.client.get("/api/modules/vacances/view")
+        self.assertEqual(fragment.status_code, 200)
+        html = fragment.get_data(as_text=True)
+        self.assertIn('data-module-view="vacances"', html)
+        self.assertIn('class="page-heading"', html)
+        self.assertNotIn("<html", html)
+        self.assertNotIn("<header", html)
+        self.assertNotIn("<style", html)
+        script = self.client.get("/modules/vacances/static/vacances.js")
+        self.assertEqual(script.status_code, 200)
+        self.assertIn("GestiModules.register", script.get_data(as_text=True))
+        script.close()
+        legacy = self.client.get("/vacances/42")
+        self.assertEqual(legacy.status_code, 302)
+        self.assertTrue(
+            legacy.headers["Location"].endswith("/#module/vacances/trip/42")
+        )
 
         unknown = self.client.put(
             "/api/settings", json={"modules_enabled": {"inconnu": True}}
@@ -170,8 +195,8 @@ class ModuleVacancesTests(unittest.TestCase):
 
     def test_refonte_anciennes_donnees_visibles_puis_masquees_sans_perte(self):
         history = self._create_history_trip()
-        # Plugin désactivé : option fermée, données historiques intactes.
-        self.assertEqual(self.client.get("/vacances").status_code, 403)
+        # Plugin désactivé : fragment fermé, données historiques intactes.
+        self.assertEqual(self.client.get("/api/modules/vacances/view").status_code, 403)
         self.assertEqual(len(self.client.get("/api/trips").get_json()), 1)
 
         self._enable(True)
@@ -193,7 +218,7 @@ class ModuleVacancesTests(unittest.TestCase):
 
         # Désactivation : option masquée, rien n'est perdu.
         self._enable(False)
-        self.assertEqual(self.client.get("/vacances").status_code, 403)
+        self.assertEqual(self.client.get("/api/modules/vacances/view").status_code, 403)
         self.assertEqual(
             self.client.get("/api/modules/vacances/trips").status_code, 403
         )
@@ -238,12 +263,29 @@ class ModuleVacancesTests(unittest.TestCase):
         self.assertEqual(payload["summary"]["all"]["count"], 2)
         self.assertEqual(payload["summary"]["upcoming"]["budget"], 1200)
 
+    def test_shell_integre_sans_page_autonome(self):
+        shell = self.client.get("/").get_data(as_text=True)
+        self.assertIn('id="view-module"', shell)
+        self.assertIn('id="moduleViewHost"', shell)
+        self.assertIn('href="#module/vacances"', shell)
+        self.assertNotIn('href="/vacances"', shell)
+        self.assertNotIn('id="navModuleVacances"', shell)
+        root = Path(__file__).resolve().parent.parent
+        self.assertFalse(
+            (root / "plugins/vacances/templates/vacances/base.html").exists()
+        )
+        app_js = (root / "static/js/app.js").read_text(encoding="utf-8")
+        self.assertIn("window.GestiModules", app_js)
+        self.assertIn("showModuleView", app_js)
+        self.assertIn("routeFromHash", app_js)
+        self.assertNotIn("window.location.href = '/vacances'", app_js)
+
     def test_mode_demo_consultable_mais_lecture_seule(self):
         budget_app.app.config.update(DEMO_MODE=True)
         try:
             settings = self.client.get("/api/settings").get_json()
             self.assertTrue(settings["modules"][0]["enabled"])
-            self.assertEqual(self.client.get("/vacances").status_code, 200)
+            self.assertEqual(self.client.get("/api/modules/vacances/view").status_code, 200)
             created = self.client.post(
                 "/api/modules/vacances/trips", json={"title": "Interdit"}
             )

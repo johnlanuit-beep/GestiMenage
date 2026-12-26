@@ -9626,6 +9626,7 @@ def _modules_payload(db: sqlite3.Connection) -> list[dict]:
             "description": manifest.get("description", ""),
             "default_enabled": bool(manifest.get("default_enabled", False)),
             "menu": manifest.get("menu", {}),
+            "integration": manifest.get("integration", {}),
             "loaded": loaded,
             "enabled": enabled,
             "error": entry.get("error") or manifest.get("error", ""),

@@ -2181,5 +2181,39 @@ html[data-theme="dark"] .aide-toc,html[data-theme="dark"] .aide-content,html[dat
 .nav-group.is-collapsed .nav-caption{padding:7px 11px 7px 12px}
 @media(prefers-reduced-motion:reduce){.nav-chevron{transition:none}}
 
-/* Modules internes : entrée de menu en lien (page du module). */
-a.nav-item{text-decoration:none}
+/* === Modules internes intégrés au shell ===
+   Une vue de module vit dans .page-content, comme les vues du cœur :
+   mêmes cartes, badges, jauges, boutons et formulaires, mêmes tokens
+   sémantiques, donc mêmes thèmes et palettes. Aucun style de page. */
+.module-view{min-width:0}
+.module-view .panel{padding:18px 20px;margin-bottom:15px}
+.module-view .page-heading .button{white-space:nowrap}
+.module-summary{margin-bottom:14px}
+.module-toolbar{margin-bottom:14px}
+.module-trip-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.module-trip-card{display:flex;flex-direction:column}
+.module-trip-card.is-clickable{cursor:pointer;transition:border-color .16s,box-shadow .16s}
+.module-trip-card.is-clickable:hover,.module-trip-card.is-clickable:focus-visible{border-color:var(--green);outline:none}
+.module-badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;background:var(--green-soft);color:var(--green);font-size:7.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.module-badge.is-current{background:var(--gold-soft,#fdf3dd);color:var(--gold)}
+.module-badge.is-past{background:var(--canvas);color:var(--muted);border:1px solid var(--line)}
+.module-amounts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:4px 0 12px}
+.module-amounts span{display:block;color:var(--muted);font-size:8px;font-weight:700;letter-spacing:.7px}
+.module-amounts strong{display:block;margin-top:3px;color:var(--ink);font-family:Manrope,sans-serif;font-size:16px;font-weight:800;font-variant-numeric:tabular-nums}
+.module-progress{height:9px;border-radius:999px;background:var(--green-soft);overflow:hidden}
+.module-progress i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--green),var(--l-42a780));transition:width .35s ease}
+.module-progress i.over{background:linear-gradient(90deg,var(--coral),#ee9a8a)}
+.module-card-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;color:var(--muted);font-size:9px}
+.module-card-open{color:var(--green);font-weight:700;white-space:nowrap}
+.module-history-line{margin:6px 0 0;color:var(--muted);font-size:9.5px}
+.module-progress-panel{padding:16px 18px;margin-bottom:15px}
+.module-period-value{font-size:16px!important}
+.module-empty-inline{padding:18px 10px}
+.module-panel-subtitle{margin-bottom:14px}
+.module-link-grid{grid-template-columns:minmax(0,1fr)}
+.module-small-button{min-height:28px;font-size:9px}
+.module-vacances-modal .modal-head>div{min-width:0}
+.module-vacances-modal .section-kicker{display:block;margin-bottom:3px}
+@media(max-width:1100px){.module-trip-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){.module-amounts{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.module-amounts strong{font-size:13px}}
+@media(prefers-reduced-motion:reduce){.module-progress i{transition:none}}

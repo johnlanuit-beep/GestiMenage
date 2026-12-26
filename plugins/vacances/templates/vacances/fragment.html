@@ -1,0 +1,64 @@
+{# Fragment de l'option Voyages, inséré par le cœur dans le shell
+   GestiMénage (barre latérale, barre supérieure et patterns graphiques de
+   l'application). Ce n'est pas une page : aucun <html>, aucun en-tête,
+   aucun style propre au module. Le script du module monte la vue ici. #}
+<div class="module-view module-vacances" data-module-view="vacances">
+  <div data-vacances-root>
+    <div class="page-heading">
+      <div>
+        <p class="eyebrow">PROJETS &amp; LOISIRS · OPTION VOYAGES</p>
+        <h1>Voyages passés et à venir</h1>
+        <p class="page-subtitle">Contrôlez et gérez vos voyages passés, en cours et à venir : budget prévisionnel et dépenses réelles rattachées à vos opérations, sans ressaisie ni double comptage. Les voyages déjà en base sont repris ici, avec leur statut et leur projet lié.</p>
+      </div>
+      <button type="button" class="button button-primary" data-vacances-new>
+        <span class="plus">+</span>Ajouter un voyage
+      </button>
+    </div>
+    <section class="panel property-empty">
+      <div class="empty-state">
+        <div class="empty-illustration">✈️</div>
+        <strong>Chargement des voyages…</strong>
+        <span>La vue Voyages se charge dans GestiMénage.</span>
+      </div>
+    </section>
+  </div>
+
+  <dialog class="modal modal-wide module-vacances-modal" data-vacances-dialog aria-labelledby="vacancesDialogTitle">
+    <form data-vacances-form novalidate>
+      <div class="modal-head">
+        <div>
+          <span class="section-kicker">OPTION VOYAGES</span>
+          <h2 id="vacancesDialogTitle">Nouveau voyage</h2>
+        </div>
+        <button type="button" class="icon-button" data-vacances-close aria-label="Fermer">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <label class="field field-wide"><span>Nom du voyage</span>
+            <input name="title" required maxlength="160" placeholder="Ex. Semaine en Bretagne">
+          </label>
+          <label class="field"><span>Destination</span>
+            <input name="destination" maxlength="160" placeholder="Ex. Saint-Malo">
+          </label>
+          <label class="field"><span>Budget prévisionnel (€)</span>
+            <input name="budget" type="number" step="0.01" min="0" value="0">
+          </label>
+          <label class="field"><span>Départ</span>
+            <input name="start_date" type="date">
+          </label>
+          <label class="field"><span>Retour</span>
+            <input name="end_date" type="date">
+          </label>
+          <label class="field field-wide"><span>Participants</span>
+            <input name="participants" maxlength="300" placeholder="Ex. John, Vanessa, Nathan">
+          </label>
+        </div>
+        <p class="form-error" data-vacances-form-error role="alert"></p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="button button-quiet" data-vacances-close>Annuler</button>
+        <button type="submit" class="button button-primary">Créer le voyage</button>
+      </div>
+    </form>
+  </dialog>
+</div>
