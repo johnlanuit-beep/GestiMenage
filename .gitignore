@@ -10,3 +10,6 @@ instance-demo/
 Files/
 _*
 *.log
+# Paquet des modules internes : ses __init__.py font partie du code
+!plugins/__init__.py
+!plugins/vacances/__init__.py

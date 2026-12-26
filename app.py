@@ -35,6 +35,7 @@ import courrier_pdf
 import tenancy
 import tickets
 import versions
+import plugins
 
 
 def _env_flag(name: str, default: str = "") -> bool:
@@ -1407,6 +1408,10 @@ def init_db() -> None:
         if default_account_id is not None:
             db.execute("UPDATE transactions SET account_id=? WHERE account_id IS NULL", (default_account_id,))
             db.execute("UPDATE recurring SET account_id=? WHERE account_id IS NULL", (default_account_id,))
+        # Modules internes : chaque module crée ses tables préfixées dans la
+        # base du foyer. Un module en erreur est signalé, jamais bloquant.
+        for erreur in plugins.init_schemas(db):
+            print(f"[GestiMénage] Schéma de module non appliqué : {erreur}", flush=True)
         db.commit()
 
 
@@ -1704,6 +1709,7 @@ def bootstrap():
         rental_alerts = _rental_alerts_count(db)
         prepared = _prepared_period(db)
         categories = _operation_categories(db)
+        modules = _modules_payload(db)
     if year_now not in years:
         years.append(year_now)
     # L’année suivante est toujours proposée pour permettre d’anticiper des opérations.
@@ -1722,6 +1728,7 @@ def bootstrap():
         "current": {"year": year_now, "month": month_now},
         "pivot_day": pivot_day,
         "auth": _auth_session_payload(),
+        "modules": modules,
     })
 
 
@@ -9589,6 +9596,50 @@ def _sidebar_options(db: sqlite3.Connection) -> dict:
     return options
 
 
+def _modules_payload(db: sqlite3.Connection) -> list[dict]:
+    """Modules internes autorisés et leur activation pour ce foyer.
+
+    L'activation vit dans les réglages de la base du foyer : chaque espace
+    multi-clients a donc ses propres modules, et désactiver un module ne
+    supprime jamais ses données. En démo, un module marqué demo_enabled
+    est consultable en lecture seule.
+    """
+    raw = _get_setting(db, "modules_enabled", {}) or {}
+    if not isinstance(raw, dict):
+        raw = {}
+    registry = {
+        entry.get("id"): entry
+        for entry in app.extensions.get("gestimenage_modules", [])
+    }
+    payload = []
+    for manifest in plugins.manifests():
+        entry = registry.get(manifest["id"], {})
+        loaded = bool(entry.get("loaded", manifest.get("loaded")))
+        if _demo_mode() and manifest.get("demo_enabled"):
+            enabled = loaded
+        else:
+            enabled = loaded and bool(raw.get(manifest["id"], manifest.get("default_enabled", False)))
+        payload.append({
+            "id": manifest["id"],
+            "label": manifest.get("label", manifest["id"]),
+            "version": manifest.get("version", ""),
+            "description": manifest.get("description", ""),
+            "default_enabled": bool(manifest.get("default_enabled", False)),
+            "menu": manifest.get("menu", {}),
+            "loaded": loaded,
+            "enabled": enabled,
+            "error": entry.get("error") or manifest.get("error", ""),
+        })
+    return payload
+
+
+def _module_enabled(db: sqlite3.Connection, module_id: str) -> bool:
+    return any(
+        item["id"] == module_id and item["enabled"]
+        for item in _modules_payload(db)
+    )
+
+
 def _settings_payload(db: sqlite3.Connection) -> dict:
     theme = _get_setting(db, "theme", "light")
     if theme not in SETTINGS_THEMES:
@@ -9627,6 +9678,7 @@ def _settings_payload(db: sqlite3.Connection) -> dict:
             {"key": key, "label": meta["label"], "hint": meta["hint"], "default": meta["default"]}
             for key, meta in SIDEBAR_OPTIONS.items()
         ],
+        "modules": _modules_payload(db),
         "rental_letters": _rental_letter_templates(db),
         "rental_letter_defaults": _default_rental_letters(),
         "rental_letter_meta": RENTAL_LETTER_META,
@@ -9879,6 +9931,21 @@ def update_settings():
                     return jsonify(error="Choisissez une valeur oui / non pour chaque option."), 400
                 merged_options[key] = value
             _set_setting(db, "sidebar_options", merged_options)
+        if "modules_enabled" in data:
+            raw_modules = data.get("modules_enabled")
+            if not isinstance(raw_modules, dict):
+                return jsonify(error="Activation des modules invalide."), 400
+            known = {item["id"] for item in _modules_payload(db)}
+            current = _get_setting(db, "modules_enabled", {}) or {}
+            if not isinstance(current, dict):
+                current = {}
+            for key, value in raw_modules.items():
+                if key not in known:
+                    return jsonify(error="Module inconnu."), 400
+                if not isinstance(value, bool):
+                    return jsonify(error="Choisissez une valeur oui / non pour chaque module."), 400
+                current[key] = value
+            _set_setting(db, "modules_enabled", current)
         if "backup" in data:
             raw_backup = data.get("backup")
             if not isinstance(raw_backup, dict):
@@ -13498,6 +13565,44 @@ def _init_client_db(cle: str) -> None:
     with _tenant_context(cle):
         init_db()
 
+
+def _module_household_id() -> str:
+    """Identifiant du foyer actif pour les tables des modules."""
+    if _demo_mode():
+        return "demo"
+    return _active_tenant() or "default"
+
+
+def _module_expense_transactions(db: sqlite3.Connection) -> list[dict]:
+    """Service cœur (lecture seule) : dépenses du foyer rattachables."""
+    rows = db.execute(
+        "SELECT id, date, label, origin, member, ABS(amount) AS amount "
+        "FROM transactions WHERE kind = 'expense' ORDER BY date DESC, id DESC LIMIT 200"
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def _module_expense_transaction(db: sqlite3.Connection, transaction_id: int):
+    row = db.execute(
+        "SELECT id, date, label, origin, member, ABS(amount) AS amount "
+        "FROM transactions WHERE id = ? AND kind = 'expense'",
+        (transaction_id,),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+# Modules internes en liste blanche (voir plugins/__init__.py et docs/MODULES.md).
+# Un module qui échoue à se charger est signalé et n'empêche pas le démarrage.
+plugins.register_modules(app, plugins.ModuleContext(
+    connect_db=connect_db,
+    clean_text=clean_text,
+    module_enabled=_module_enabled,
+    household_id=_module_household_id,
+    demo_mode=_demo_mode,
+    csrf_token=_csrf_token,
+    list_expense_transactions=_module_expense_transactions,
+    get_expense_transaction=_module_expense_transaction,
+))
 
 init_db_all()
 if _demo_mode():

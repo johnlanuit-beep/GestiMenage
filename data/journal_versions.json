@@ -1,9 +1,23 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.6.0",
+  "version_actuelle": "1.7.0",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.7.0",
+      "date": "2026-12-26",
+      "type": "evolution",
+      "titre": "Modules internes : prototype Vacances",
+      "resume": "Premier module enfichable de GestiMénage, activable par foyer dans Paramètres > Modules : voyages, budget prévisionnel et dépenses réelles rattachées aux opérations du ménage.",
+      "nouveautes": [
+        "Panneau Paramètres > Modules : activation par foyer, données conservées quand un module est désactivé.",
+        "Module Vacances : liste et création de voyages, budget, participants, fiche avec dépensé et reste calculés depuis les opérations rattachées.",
+        "Tuile « Prochain voyage » sur la Vue d’ensemble quand le module est actif."
+      ],
+      "ameliorations": [],
+      "correctifs": []
+    },
     {
       "version": "1.6.0",
       "date": "2026-12-26",

@@ -23,6 +23,8 @@ COPY app.py marche.py demo_data.py ./
 # et centre d’aide ; leurs données (journal + aide client) sont livrées avec le code.
 COPY tenancy.py tickets.py versions.py aide.py courrier_pdf.py ./
 COPY data ./data
+# Modules internes enfichables (liste blanche dans plugins/__init__.py).
+COPY plugins ./plugins
 COPY docs/AIDE-CLIENT.md ./docs/AIDE-CLIENT.md
 COPY templates ./templates
 COPY static ./static

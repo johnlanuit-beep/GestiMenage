@@ -1,0 +1,64 @@
+{% extends "vacances/base.html" %}
+{% block title %}Vacances{% endblock %}
+{% block content %}
+<p class="eyebrow">MODULE VACANCES</p>
+<h1>Voyages du foyer</h1>
+<p class="subtitle">Budget prévisionnel par voyage et dépenses réelles rattachées à vos opérations, sans ressaisie.</p>
+
+<section class="panel">
+  <h2>Nouveau voyage</h2>
+  <form id="tripForm">
+    <div class="row">
+      <label>Nom du voyage<input name="title" required maxlength="160" placeholder="Ex. Semaine en Bretagne"></label>
+      <label>Destination<input name="destination" maxlength="160" placeholder="Ex. Saint-Malo"></label>
+      <label>Budget prévisionnel (€)<input name="budget" type="number" step="0.01" min="0" value="0"></label>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <label>Départ<input name="start_date" type="date"></label>
+      <label>Retour<input name="end_date" type="date"></label>
+      <label>Participants<input name="participants" maxlength="300" placeholder="Ex. John, Vanessa, Nathan"></label>
+    </div>
+    <p class="error" id="formError" role="alert"></p>
+    <button class="button" type="submit">Créer le voyage</button>
+  </form>
+</section>
+
+<div class="grid" id="tripGrid"></div>
+<p class="empty" id="tripEmpty" hidden>Aucun voyage pour le moment. Créez le premier ci-dessus.</p>
+{% endblock %}
+{% block scripts %}
+<script>
+  function tripCard(trip) {
+    const dates = [trip.start_date, trip.end_date].filter(Boolean).join(' → ') || 'Dates à définir';
+    return `<a class="card" href="/vacances/${trip.id}">
+      <h2>${esc(trip.title)}</h2>
+      <div class="meta">${esc(trip.destination || 'Destination à définir')} · ${esc(dates)}</div>
+      <div class="meta">${esc(trip.participants || '')}</div>
+      <div class="amounts">
+        <div><span>BUDGET</span><b>${euro(trip.budget)}</b></div>
+        <div><span>DÉPENSÉ</span><b>${euro(trip.spent)}</b></div>
+        <div><span>RESTE</span><b>${euro(trip.remaining)}</b></div>
+      </div>
+      <div class="bar"><i style="width:${trip.progress}%"></i></div>
+      <div class="meta" style="margin-top:8px">${trip.expenses_count} dépense(s) rattachée(s)</div>
+    </a>`;
+  }
+  async function loadTrips() {
+    const data = await api('/api/modules/vacances/trips');
+    document.getElementById('tripGrid').innerHTML = data.trips.map(tripCard).join('');
+    document.getElementById('tripEmpty').hidden = data.trips.length > 0;
+  }
+  document.getElementById('tripForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = new FormData(event.target);
+    const error = document.getElementById('formError');
+    error.textContent = '';
+    try {
+      await api('/api/modules/vacances/trips', {method:'POST', body: JSON.stringify(Object.fromEntries(form))});
+      event.target.reset();
+      await loadTrips();
+    } catch (err) { error.textContent = err.message; }
+  });
+  loadTrips().catch(err => { document.getElementById('formError').textContent = err.message; });
+</script>
+{% endblock %}

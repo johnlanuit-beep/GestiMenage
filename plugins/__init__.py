@@ -1,0 +1,155 @@
+"""Modules internes enfichables de GestiMénage.
+
+Le cœur ne charge que les modules présents dans la liste blanche
+``ALLOWED_MODULES``. Un module est un paquet Python livré avec
+l'application, jamais du code téléchargé ou fourni par un tiers.
+
+Contrat minimal d'un module :
+- ``MANIFEST`` : dict avec id, label, version, core_requires,
+  description, default_enabled, menu et settings ;
+- ``init_schema(db)`` : crée ses tables préfixées (idempotent) ;
+- ``create_blueprint(context)`` : retourne un Blueprint Flask.
+
+Le ``context`` expose uniquement les services du cœur dont le module a
+besoin (connexion à la base du foyer actif, activation, opérations en
+lecture). Un module n'écrit jamais directement dans les tables du cœur.
+"""
+
+from __future__ import annotations
+
+import importlib
+from dataclasses import dataclass
+from typing import Callable
+
+CORE_VERSION = "1.6.0"
+
+# Liste blanche : seuls ces modules peuvent être chargés, dans cet ordre.
+ALLOWED_MODULES = {
+    "vacances": "plugins.vacances",
+}
+
+
+@dataclass
+class ModuleContext:
+    """Services du cœur mis à disposition des modules."""
+
+    connect_db: Callable
+    clean_text: Callable
+    module_enabled: Callable
+    household_id: Callable
+    demo_mode: Callable
+    csrf_token: Callable
+    list_expense_transactions: Callable
+    get_expense_transaction: Callable
+
+
+def _version_tuple(value: str) -> tuple[int, ...]:
+    parts = []
+    for chunk in str(value or "").split("."):
+        digits = "".join(ch for ch in chunk if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    return tuple(parts) or (0,)
+
+
+def _core_compatible(requires: str) -> bool:
+    """Vérifie une exigence simple du type « >=1.6.0,<2.0.0 »."""
+    core = _version_tuple(CORE_VERSION)
+    for clause in str(requires or "").split(","):
+        clause = clause.strip()
+        if not clause:
+            continue
+        for operator in (">=", "<=", "==", ">", "<"):
+            if clause.startswith(operator):
+                wanted = _version_tuple(clause[len(operator):])
+                if operator == ">=" and not core >= wanted:
+                    return False
+                if operator == "<=" and not core <= wanted:
+                    return False
+                if operator == "==" and not core == wanted:
+                    return False
+                if operator == ">" and not core > wanted:
+                    return False
+                if operator == "<" and not core < wanted:
+                    return False
+                break
+        else:
+            return False
+    return True
+
+
+def _load_module(module_id: str):
+    path = ALLOWED_MODULES[module_id]
+    return importlib.import_module(path)
+
+
+def manifests() -> list[dict]:
+    """Manifestes des modules autorisés, sans les charger dans Flask."""
+    result = []
+    for module_id in ALLOWED_MODULES:
+        try:
+            module = _load_module(module_id)
+            manifest = dict(module.MANIFEST)
+            manifest["loaded"] = True
+            manifest["error"] = ""
+        except Exception as exc:  # un module cassé ne casse pas le cœur
+            manifest = {
+                "id": module_id,
+                "label": module_id,
+                "version": "",
+                "core_requires": "",
+                "description": "",
+                "default_enabled": False,
+                "menu": {},
+                "settings": {},
+                "loaded": False,
+                "error": str(exc),
+            }
+        result.append(manifest)
+    return result
+
+
+def init_schemas(db) -> list[str]:
+    """Crée les tables de chaque module autorisé ; retourne les erreurs."""
+    errors = []
+    for module_id in ALLOWED_MODULES:
+        try:
+            module = _load_module(module_id)
+            if not _core_compatible(module.MANIFEST.get("core_requires", "")):
+                errors.append(f"{module_id}: version du cœur incompatible")
+                continue
+            module.init_schema(db)
+        except Exception as exc:
+            errors.append(f"{module_id}: {exc}")
+    return errors
+
+
+def register_modules(app, context: ModuleContext) -> list[dict]:
+    """Charge les modules autorisés et enregistre leurs Blueprints.
+
+    Un échec d'import, de compatibilité ou d'enregistrement est consigné
+    dans ``app.extensions['gestimenage_modules']`` et n'empêche jamais
+    le cœur de démarrer.
+    """
+    registry = []
+    for module_id in ALLOWED_MODULES:
+        entry = {"id": module_id, "loaded": False, "error": ""}
+        try:
+            module = _load_module(module_id)
+            manifest = dict(module.MANIFEST)
+            entry.update(manifest)
+            if manifest.get("id") != module_id:
+                raise ValueError("Identifiant du manifeste différent de la liste blanche.")
+            if not _core_compatible(manifest.get("core_requires", "")):
+                raise ValueError(
+                    f"Module {module_id} incompatible avec le cœur {CORE_VERSION} "
+                    f"(requis : {manifest.get('core_requires')})."
+                )
+            blueprint = module.create_blueprint(context)
+            app.register_blueprint(blueprint)
+            entry["loaded"] = True
+        except Exception as exc:
+            entry["error"] = str(exc)
+            print(f"[GestiMénage] Module « {module_id} » non chargé : {exc}", flush=True)
+        registry.append(entry)
+    app.extensions["gestimenage_modules"] = registry
+    return registry

@@ -1,6 +1,6 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-const state = { year: new Date().getFullYear(), overviewPeriod: 'month', aide: null, aideSearch: '', aideSection: null, nouveautes: null, support: null, supportMeta: null, supportTicket: null, supportTicketId: null, supportNew: false, overviewMonth: new Date().getMonth() + 1, overviewQuarter: Math.floor(new Date().getMonth() / 3) + 1, overviewSemester: new Date().getMonth() < 6 ? 1 : 2, categories: {}, years: [], members: [], savingsAccounts: [], savingsOwner: 'common', savingsType: 'all', editingMemberId: null, editingSavingsId: null, properties: [], propertyMember: 'all', editingPropertyId: null, propertyMarket: null, propertyMarketStale: false, months: [], dashboard: null, monthSummary: null, summaryMonth: new Date().getMonth() + 1, summaryRequest: 0, transactions: [], txView: 'list', txGroupOpen: new Set(), recurring: [], editingRecurring: null, importFile: null, importSheets: [], selectedSheet: '', autoRunKey: null, monthKey: null, preparedPeriod: null, editingTransaction: null, openingPromptedFor: null, openingContext: null, rentalPropertyId: null, rental: null, rentalTab: 'current', rentalCreating: false, settings: null, settingsLoaded: false, pivotDay: 1, rentals: [], rentalSearch: '', rentalPayment: null, rentalLetter: null, rentalArchive: null, letterTemplateKey: 'relance', letterTemplateDrafts: {}, letterTemplateDefaults: {}, letterTemplateMeta: [], letterTemplatePlaceholders: [], loans: [], loanMember: 'all', loanSearch: '', editingLoanId: null, loanPayment: null, projects: [], projectMember: 'all', projectSearch: '', editingProjectId: null, projectStep: null, projectStopId: null, projectAutomateId: null, trips: [], tripScope: 'all', tripSearch: '', editingTripId: null, readOnly: false, pets: [], editingPetId: null, petPhoto: '', memberPhoto: '', healthPractitioners: [], healthRecords: [], healthMember: 'all', healthKind: '', healthSearch: '', editingPractitionerId: null, editingHealthRecordId: null, familyTreeOpen: false, householdEvents: [], editingHouseholdEventId: null, departureMemberId: null, insuranceCompanies: [], insurancePolicies: [], insuranceOverview: null, insuranceSearch: '', insuranceScope: 'all', insuranceType: '', editingCompanyId: null, editingPolicyId: null, historyPolicyId: null, editingHistoryId: null, leisures: [], leisureOverview: null, leisureSearch: '', leisureScope: 'all', leisureCategory: '', editingLeisureId: null, historyLeisureId: null, editingLeisureHistoryId: null, alerts: [], alertsCounts: {} };
+const state = { year: new Date().getFullYear(), overviewPeriod: 'month', aide: null, aideSearch: '', aideSection: null, nouveautes: null, support: null, supportMeta: null, supportTicket: null, supportTicketId: null, supportNew: false, overviewMonth: new Date().getMonth() + 1, overviewQuarter: Math.floor(new Date().getMonth() / 3) + 1, overviewSemester: new Date().getMonth() < 6 ? 1 : 2, categories: {}, years: [], members: [], savingsAccounts: [], savingsOwner: 'common', savingsType: 'all', editingMemberId: null, editingSavingsId: null, properties: [], propertyMember: 'all', editingPropertyId: null, propertyMarket: null, propertyMarketStale: false, months: [], dashboard: null, monthSummary: null, summaryMonth: new Date().getMonth() + 1, summaryRequest: 0, transactions: [], txView: 'list', txGroupOpen: new Set(), recurring: [], editingRecurring: null, importFile: null, importSheets: [], selectedSheet: '', autoRunKey: null, monthKey: null, preparedPeriod: null, editingTransaction: null, openingPromptedFor: null, openingContext: null, rentalPropertyId: null, rental: null, rentalTab: 'current', rentalCreating: false, settings: null, settingsLoaded: false, pivotDay: 1, rentals: [], rentalSearch: '', rentalPayment: null, rentalLetter: null, rentalArchive: null, letterTemplateKey: 'relance', letterTemplateDrafts: {}, letterTemplateDefaults: {}, letterTemplateMeta: [], letterTemplatePlaceholders: [], loans: [], loanMember: 'all', loanSearch: '', editingLoanId: null, loanPayment: null, projects: [], projectMember: 'all', projectSearch: '', editingProjectId: null, projectStep: null, projectStopId: null, projectAutomateId: null, trips: [], tripScope: 'all', tripSearch: '', editingTripId: null, readOnly: false, pets: [], editingPetId: null, petPhoto: '', memberPhoto: '', healthPractitioners: [], healthRecords: [], healthMember: 'all', healthKind: '', healthSearch: '', editingPractitionerId: null, editingHealthRecordId: null, familyTreeOpen: false, householdEvents: [], editingHouseholdEventId: null, departureMemberId: null, insuranceCompanies: [], insurancePolicies: [], insuranceOverview: null, insuranceSearch: '', insuranceScope: 'all', insuranceType: '', editingCompanyId: null, editingPolicyId: null, historyPolicyId: null, editingHistoryId: null, leisures: [], leisureOverview: null, leisureSearch: '', leisureScope: 'all', leisureCategory: '', editingLeisureId: null, historyLeisureId: null, editingLeisureHistoryId: null, alerts: [], alertsCounts: {}, modules: [] };
 const HOME_PROPERTY_TYPES = ['Maison', 'Villa', 'Appartement', 'Immeuble'];
 const HOUSEHOLD_LINKS = ['Conjoint(e)', 'Cohabitant(e)', 'Fils', 'Fille', 'Autre enfant', 'Parent', 'Autre'];
 const ESTIMATE_FIELDS = new Set(['property_type', 'state', 'surface_m2', 'facades', 'floor_number', 'land_status', 'land_length', 'land_width', 'land_depth', 'land_area_m2', 'occupancy', 'lease_type', 'rent_amount', 'purchase_value', 'purchase_year', 'current_value', 'standing', 'peb', 'equipped_kitchen', 'garage', 'garage_area_m2', 'cellar', 'cellar_area_m2', 'parking_area_m2', 'pool', 'pool_type', 'solar_panels', 'annexes', 'address', 'commune_name', 'nis_code', 'latitude', 'longitude']);
@@ -218,6 +218,79 @@ async function saveSidebarOptions() {
   } catch (error) {
     if (status) status.textContent = '';
     showToast(error.message, true);
+  }
+}
+
+
+// Modules internes (plugins) : activation par foyer, menu et tuile d'accueil.
+function applyModules(modules) {
+  state.modules = Array.isArray(modules) ? modules : [];
+  const vacances = state.modules.find(item => item.id === 'vacances');
+  const nav = $('#navModuleVacances');
+  if (nav) nav.hidden = !(vacances && vacances.enabled);
+  const panel = $('#moduleVacancesPanel');
+  if (panel && !(vacances && vacances.enabled)) panel.hidden = true;
+  if (vacances && vacances.enabled) loadModuleVacancesTile();
+}
+
+function renderModules(modules) {
+  const list = $('#modulesList');
+  if (!list) return;
+  const entries = Array.isArray(modules) ? modules : [];
+  list.innerHTML = entries.map(entry => `<label class="option-toggle">
+    <input type="checkbox" data-module-option="${escapeHtml(entry.id)}" ${entry.enabled ? 'checked' : ''} ${entry.loaded ? '' : 'disabled'}>
+    <span class="option-toggle-body"><strong>${escapeHtml(entry.label)}${entry.version ? ` <small>v${escapeHtml(entry.version)}</small>` : ''}</strong><small>${escapeHtml(entry.error || entry.description || '')}</small></span>
+    <span class="switch" aria-hidden="true"></span>
+  </label>`).join('');
+  const badge = $('#modulesBadge');
+  if (badge) {
+    const enabled = entries.filter(entry => entry.enabled).length;
+    badge.textContent = `${enabled} / ${entries.length} ACTIF${enabled > 1 ? 'S' : ''}`;
+  }
+}
+
+async function saveModules() {
+  const status = $('#modulesStatus');
+  const checkboxes = $$('#modulesList [data-module-option]');
+  if (!checkboxes.length) return;
+  const payload = {};
+  checkboxes.forEach(box => { payload[box.dataset.moduleOption] = box.checked; });
+  if (state.readOnly) {
+    if (status) status.textContent = 'Mode démo : les modules sont consultables, sans être enregistrés.';
+    showToast('Mode démo — activation des modules non enregistrée.');
+    return;
+  }
+  if (status) status.textContent = 'Enregistrement…';
+  try {
+    const data = await api('/api/settings', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modules_enabled: payload }),
+    });
+    state.settings = data;
+    applyModules(data.modules);
+    renderModules(data.modules);
+    if (status) status.textContent = 'Modules enregistrés : le menu est mis à jour.';
+    showToast('Modules du foyer enregistrés.');
+  } catch (error) {
+    if (status) status.textContent = '';
+    showToast(error.message, true);
+  }
+}
+
+async function loadModuleVacancesTile() {
+  const panel = $('#moduleVacancesPanel');
+  const text = $('#moduleVacancesText');
+  if (!panel || !text) return;
+  try {
+    const data = await api('/api/modules/vacances/summary');
+    if (!data.enabled) { panel.hidden = true; return; }
+    const trip = data.next_trip;
+    text.textContent = trip
+      ? `${trip.title}${trip.destination ? ` · ${trip.destination}` : ''}${trip.start_date ? ` · départ ${fmtDate(trip.start_date)}` : ''} — budget ${money(trip.budget)}, dépensé ${money(trip.spent)}, reste ${money(trip.remaining)}.`
+      : 'Aucun voyage à venir. Ouvrez le module pour préparer le prochain.';
+    panel.hidden = false;
+  } catch (error) {
+    panel.hidden = true;
   }
 }
 
@@ -468,7 +541,7 @@ function memberOptions(selected = '') {
 
 async function init() {
   const [data, settings] = await Promise.all([api('/api/bootstrap'), api('/api/settings').catch(() => null)]);
-  if (settings) { state.settings = settings; state.settingsLoaded = true; applyTheme(settings.theme, false); applyPalette(settings.palette || 'emeraude', false, settings.palette_custom); applySidebarOptions(settings.sidebar_options); }
+  if (settings) { state.settings = settings; state.settingsLoaded = true; applyTheme(settings.theme, false); applyPalette(settings.palette || 'emeraude', false, settings.palette_custom); applySidebarOptions(settings.sidebar_options); applyModules(data.modules || settings.modules); }
   state.pivotDay = Number(data.pivot_day ?? settings?.pivot_day ?? 1) || 1;
   renderAuthAccount(data.auth);
   updateLocationsBadge(data.rental_alerts || 0);
@@ -730,6 +803,7 @@ function bindEvents() {
   bindTopToolsEvents();
   bindSupportEvents();
   $('#saveSidebarOptions')?.addEventListener('click', saveSidebarOptions);
+  $('#saveModules')?.addEventListener('click', saveModules);
   $('#projectStopForm')?.addEventListener('submit', saveProjectStop);
   $('#projectAutomateForm')?.addEventListener('submit', runProjectAutomate);
   bindFrenchCalendar();
@@ -7461,6 +7535,8 @@ function renderSettings(data, options = {}) {
   applyPalette(data.palette || 'emeraude', false, data.palette_custom);
   applySidebarOptions(data.sidebar_options);
   renderSidebarOptions(data.sidebar_options, data.sidebar_options_meta);
+  applyModules(data.modules);
+  renderModules(data.modules);
   const select = $('#emailProvider');
   const providers = Array.isArray(data.email_providers) ? data.email_providers : [];
   if (select) {

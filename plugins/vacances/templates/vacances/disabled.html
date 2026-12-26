@@ -1,0 +1,13 @@
+{% extends "vacances/base.html" %}
+{% block title %}Vacances{% endblock %}
+{% block content %}
+<p class="eyebrow">MODULE VACANCES</p>
+{% if not_found %}
+<h1>Voyage introuvable</h1>
+<p class="subtitle">Ce voyage n'existe pas dans ce foyer, ou il a été supprimé.</p>
+{% else %}
+<h1>Module non activé</h1>
+<p class="subtitle">Le module Vacances n'est pas activé pour ce foyer. Activez-le dans <strong>Paramètres &gt; Modules</strong> ; vos données de voyage éventuelles sont conservées et réapparaîtront à la réactivation.</p>
+{% endif %}
+<p><a href="/">← Retour à GestiMénage</a></p>
+{% endblock %}
