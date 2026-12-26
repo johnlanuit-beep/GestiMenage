@@ -2214,6 +2214,22 @@ html[data-theme="dark"] .aide-toc,html[data-theme="dark"] .aide-content,html[dat
 .module-small-button{min-height:28px;font-size:9px}
 .module-vacances-modal .modal-head>div{min-width:0}
 .module-vacances-modal .section-kicker{display:block;margin-bottom:3px}
+.module-heading-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.module-status-field{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:9px;font-weight:700}
+.module-status-field select{min-height:32px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--paper);color:var(--ink);font-size:10px;font-weight:600}
+.module-info-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.module-info-grid span{display:block;color:var(--muted);font-size:8px;font-weight:700;letter-spacing:.7px;text-transform:uppercase}
+.module-info-grid strong{display:block;margin-top:3px;color:var(--ink);font-size:12px}
+.module-comments{margin:14px 0 0;color:var(--muted);font-size:11px;line-height:1.6;white-space:pre-wrap}
+.module-inline-form{margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+.module-row-actions{white-space:nowrap}
+.module-row-actions .button{margin-left:6px}
+.module-force-field{display:flex;align-items:center;gap:10px;margin-top:12px;color:var(--muted);font-size:10px;line-height:1.5;cursor:pointer}
+.module-force-field input{width:16px;height:16px;accent-color:var(--green);flex:0 0 auto}
+.module-check-field span{display:flex;align-items:center;gap:8px;font-size:10px}
+.module-check-field input{width:16px;height:16px;accent-color:var(--green)}
+.module-summary-detail{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:900px){.module-info-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.module-summary-detail{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:1100px){.module-trip-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){.module-amounts{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.module-amounts strong{font-size:13px}}
 @media(prefers-reduced-motion:reduce){.module-progress i{transition:none}}

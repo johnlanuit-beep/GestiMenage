@@ -50,6 +50,10 @@ class ModuleContext:
     # complètent une section existante sans écrire dans ses tables.
     list_trip_history: Callable = lambda db: {"section_enabled": False, "trips": []}
     create_trip_history: Callable = None
+    # Lecture seule facultative pour rattacher un financement à une
+    # opération ou un compte existant, jamais obligatoire.
+    list_transactions: Callable = lambda db: []
+    list_accounts: Callable = lambda db: []
 
 
 def _version_tuple(value: str) -> tuple[int, ...]:

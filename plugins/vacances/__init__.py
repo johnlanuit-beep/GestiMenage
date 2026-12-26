@@ -18,7 +18,7 @@ from __future__ import annotations
 MANIFEST = {
     "id": "vacances",
     "label": "Voyages",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "core_requires": ">=1.6.0,<2.0.0",
     "description": (
         "Option Voyages activable par foyer : contrôler et gérer les "
@@ -60,6 +60,14 @@ def init_schema(db) -> None:
             participants TEXT NOT NULL DEFAULT '',
             budget REAL NOT NULL DEFAULT 0,
             notes TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT '',
+            force_balance INTEGER NOT NULL DEFAULT 0,
+            agency TEXT NOT NULL DEFAULT '',
+            company TEXT NOT NULL DEFAULT '',
+            departure_airport TEXT NOT NULL DEFAULT '',
+            arrival_airport TEXT NOT NULL DEFAULT '',
+            booking_reference TEXT NOT NULL DEFAULT '',
+            comments TEXT NOT NULL DEFAULT '',
             core_trip_id INTEGER,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -76,6 +84,48 @@ def init_schema(db) -> None:
         );
         CREATE INDEX IF NOT EXISTS ix_vacances_depenses_voyage
             ON vacances_depenses(household_id, voyage_id);
+        CREATE TABLE IF NOT EXISTS vacances_financements (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            household_id TEXT NOT NULL DEFAULT 'default',
+            voyage_id INTEGER NOT NULL REFERENCES vacances_voyages(id) ON DELETE CASCADE,
+            source_type TEXT NOT NULL DEFAULT 'autre',
+            label TEXT NOT NULL DEFAULT '',
+            amount REAL NOT NULL DEFAULT 0,
+            transaction_id INTEGER,
+            account_id INTEGER,
+            account_label TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS ix_vacances_financements_voyage
+            ON vacances_financements(household_id, voyage_id);
+        CREATE TABLE IF NOT EXISTS vacances_etapes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            household_id TEXT NOT NULL DEFAULT 'default',
+            voyage_id INTEGER NOT NULL REFERENCES vacances_voyages(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            place TEXT NOT NULL DEFAULT '',
+            start_date TEXT NOT NULL DEFAULT '',
+            end_date TEXT NOT NULL DEFAULT '',
+            budget REAL NOT NULL DEFAULT 0,
+            notes TEXT NOT NULL DEFAULT '',
+            position INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS ix_vacances_etapes_voyage
+            ON vacances_etapes(household_id, voyage_id, position, start_date);
+        CREATE TABLE IF NOT EXISTS vacances_souvenirs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            household_id TEXT NOT NULL DEFAULT 'default',
+            voyage_id INTEGER NOT NULL REFERENCES vacances_voyages(id) ON DELETE CASCADE,
+            label TEXT NOT NULL DEFAULT '',
+            reference TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS ix_vacances_souvenirs_voyage
+            ON vacances_souvenirs(household_id, voyage_id);
         """
     )
     # Migration douce des bases créées par le prototype 0.1.0 : association
@@ -89,6 +139,33 @@ def init_schema(db) -> None:
     if "core_trip_id" not in columns:
         db.execute(
             "ALTER TABLE vacances_voyages ADD COLUMN core_trip_id INTEGER"
+        )
+    # Migration douce du dossier voyage (0.4.0) pour les bases déjà
+    # déployées : colonnes ajoutées sans perte, valeurs par défaut neutres.
+    voyage_columns = {
+        row[1] for row in db.execute("PRAGMA table_info(vacances_voyages)")
+    }
+    for column, definition in {
+        "status": "TEXT NOT NULL DEFAULT ''",
+        "force_balance": "INTEGER NOT NULL DEFAULT 0",
+        "agency": "TEXT NOT NULL DEFAULT ''",
+        "company": "TEXT NOT NULL DEFAULT ''",
+        "departure_airport": "TEXT NOT NULL DEFAULT ''",
+        "arrival_airport": "TEXT NOT NULL DEFAULT ''",
+        "booking_reference": "TEXT NOT NULL DEFAULT ''",
+        "comments": "TEXT NOT NULL DEFAULT ''",
+    }.items():
+        if column not in voyage_columns:
+            db.execute(
+                f"ALTER TABLE vacances_voyages ADD COLUMN {column} {definition}"
+            )
+    depense_columns = {
+        row[1] for row in db.execute("PRAGMA table_info(vacances_depenses)")
+    }
+    if "etape_id" not in depense_columns:
+        db.execute(
+            "ALTER TABLE vacances_depenses ADD COLUMN etape_id INTEGER "
+            "REFERENCES vacances_etapes(id) ON DELETE SET NULL"
         )
     db.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS ix_vacances_voyages_core_trip "

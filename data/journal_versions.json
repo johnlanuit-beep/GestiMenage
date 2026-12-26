@@ -1,9 +1,25 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.8.0",
+  "version_actuelle": "1.9.0",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.9.0",
+      "date": "2026-12-26",
+      "type": "evolution",
+      "titre": "Voyages : dossier complet, financement ouvert et équilibre forcé",
+      "resume": "Chaque voyage devient un dossier : statut modifiable, sources de financement libres même hors base, équilibre forcé indicatif pour les voyages anciens, étapes avec budgets, infos pratiques et souvenirs.",
+      "nouveautes": [
+        "Statut éditable depuis la carte et la fiche : Idée, Planifié, Réservé, En cours, Terminé, Annulé ; modification complète et suppression d'un voyage.",
+        "Financement ouvert : une ou plusieurs sources libres (voyage gagné, emprunt, épargne, compte commun non renseigné…), montant apporté, rattachement facultatif à une opération ou un compte existant, écart financement moins dépenses.",
+        "Forcer l'équilibre : pour un voyage trop ancien pour rattacher des dépenses, le dépensé indicatif égale le budget estimé, badge « Équilibré, indicatif », désactivable sans perte.",
+        "Étapes et escales facultatives avec budget propre et dépenses rattachées à l'étape ou au voyage.",
+        "Infos pratiques (agence, compagnie, aéroports, n° de réservation, commentaires) et souvenirs en liens ou références d'albums photos."
+      ],
+      "ameliorations": [],
+      "correctifs": []
+    },
     {
       "version": "1.8.0",
       "date": "2026-12-26",
