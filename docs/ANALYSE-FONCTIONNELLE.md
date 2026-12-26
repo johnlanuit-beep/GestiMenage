@@ -71,18 +71,18 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Indicateur | Valeur |
 | --- | --- |
 | Écrans de l’application | 17 |
-| Routes HTTP / API | 175 |
+| Routes HTTP / API | 181 |
 | Tables SQL | 30 |
 | Colonnes SQL | 407 |
 | Natures par défaut | 26 (9 recettes, 17 dépenses) |
 | Modèles de courriers de location | 4 |
 | Variables de courriers | 20 |
-| Tests automatisés | 128 |
+| Tests automatisés | 132 |
 | Tolérance de retard de loyer | 5 jours ouvrables |
 | Ligne de paiement proposée avant l’échéance | 3 jours ouvrables |
 | Base par défaut de l’indice santé | 2013 |
 | Durée maximale d’un renting | 60 mois |
-| Lignes de code | `app.py` : 13291 · `static/js/app.js` : 12281 · `templates/index.html` : 1880 · `static/css/app.css` : 2166 · `tests/` : 8181 |
+| Lignes de code | `app.py` : 13510 · `static/js/app.js` : 12281 · `templates/index.html` : 1880 · `static/css/app.css` : 2166 · `tests/` : 8355 |
 <!-- AUTO:CONSTATS:END -->
 
 ## 2. Glossaire
@@ -223,6 +223,9 @@ Le glossaire ci-dessous est la référence des termes employés dans l’interfa
 | **Note interne** | Message d’un ticket visible de l’éditeur seul : il n’est jamais renvoyé au client. | Support |
 | **Centre d’aide** | Documentation client intégrée (`docs/AIDE-CLIENT.md`), présentée par fiches et par thèmes, avec recherche. | Aide |
 | **Nouveautés** | Journal des versions livré avec l’application (`data/journal_versions.json`) : nouveautés, améliorations et correctifs de chaque version. | Nouveautés |
+| **Période tarifaire** | Montant (et cycle, et formule) en vigueur à partir d’une date d’effet, jusqu’à la suivante. Modifier le montant d’un abonnement en cours **ajoute** une période : les échéances passées gardent leur montant. | Facturation |
+| **Échéancier** | Échéances attendues d’un abonnement, générées depuis sa date de début selon son cycle ; chacune porte le tarif en vigueur à SA date, la part payée et son état (payée, partielle, en retard, à échoir). | Facturation |
+| **Relance** | Message adressé à un client dont l’abonnement reste impayé : **amiable**, **rappel ferme** ou **mise en demeure**, en e-mail ou en lettre PDF. Chaque envoi est noté au journal de l’espace. | Facturation |
 
 ## 3. Accès, sécurité et première configuration
 
@@ -1080,7 +1083,7 @@ L’installation sert **plusieurs clients** depuis la même instance : chacun di
 - **Espaces** (`GET/POST /api/admin/espaces`, `…/statut`, `…/abonnement`, `…/versements`, `…/exporter`, `…/supprimer`) : création (clé, nom, compte gestionnaire, base initialisée et migrée), suspension/réactivation (la suspension **révoque** les sessions), abonnement (formule, montant, cycle, échéance), versements reçus, export d’une copie cohérente de la base, suppression **après recopie de la clé** pour confirmation. La suppression n’efface rien : la base, ses sauvegardes et son registre partent dans `instance/clients/archives/<clé>-<horodatage>/`.
 - **Comptes** (`GET/POST /api/admin/comptes`, `…/mot-de-passe`, `…/actif`, `…/sessions/revoquer`, `DELETE`) : création (gestionnaire rattaché à un espace, ou super-admin), réinitialisation du mot de passe (sessions fermées), activation/désactivation, révocation des sessions, suppression. Le super-admin connecté **ne peut pas se supprimer lui-même**.
 - **Tickets** (`GET /api/admin/tickets?filtre=…&societe=…`) : file d’assistance triée par priorité, avec les filtres « à traiter », statut et espace.
-- **Facturation** : synthèse par espace et par encaissement (montants, cycles, échéances).
+- **Facturation** : une **tuile par espace** — abonnement saisi en une fois, échéancier, paiements et relances (voir § 5.25).
 - **Nouveautés** : le journal des versions tel que le voient les clients.
 
 ### 5.22 Support : tickets d’assistance
@@ -1110,6 +1113,22 @@ Onglet latéral **Nouveautés** (`GET /api/nouveautes`, module `versions.py`), a
 - Le tri est **numérique** sur la version (1.10.0 avant 1.9.0), la version courante est signalée « installée ».
 - Le lecteur ne lève **jamais** : un journal absent ou illisible donne `disponible: false` et un message, le reste de l’application n’est pas affecté.
 - `versions.verifier()` contrôle la cohérence du fichier (versions uniques, dates valides, types connus) : le test de documentation l’exige vide.
+
+### 5.25 Facturation : abonnement, échéancier, paiements et relances
+
+Onglet **Facturation** de l’administration : un tableau de bord en haut (abonnements, revenu mensuel, encaissé, en retard), les **réglages de l’expéditeur**, puis **une tuile par espace**.
+
+- **Abonnement saisi en une fois** (`POST /api/admin/espaces/<clé>/abonnement`) : formule, montant, cycle (**mensuel, trimestriel, semestriel, annuel**), début, prochaine échéance, statut (`actif`, `impaye`, `suspendu`), mode de paiement (`virement`, `prelevement`, `especes`, `autre`), communication / référence et notes. Plus de suite de fenêtres de saisie : tout se règle dans un formulaire et s’enregistre d’un geste.
+- **Modifier un abonnement en cours (montant)** : un champ **date d’effet** accompagne le formulaire. Changer le montant, le cycle ou la formule **n’écrase rien** : une **période tarifaire** est ouverte à cette date (`abonnement_tarifs`), et l’historique des tarifs s’affiche sous le formulaire. Les échéances antérieures gardent donc leur montant, et le retard déjà constaté ne bouge pas. Un enregistrement sans changement de tarif n’ajoute aucune ligne. Une date d’effet antérieure au tarif en cours est ramenée à ce tarif (un tarif ne peut pas remplacer son prédécesseur avant sa date).
+- **Échéancier** (`tenancy.echeancier`) : les échéances sont générées depuis la date de début, à la cadence du cycle, jusqu’à aujourd’hui — ou jusqu’à la **prochaine échéance** déclarée si celle-ci est future. Chaque ligne reçoit le **tarif en vigueur à sa date** (`tarif_a`) et la part des paiements qui lui revient : **un paiement solde d’abord la dette la plus ancienne**. États : *Payée*, *Partiellement payée*, *En retard* (avec le nombre de jours), *À échoir*, *Sans montant*.
+- **Paiements** (`POST /api/admin/espaces/<clé>/versements`, `DELETE …/versements/<id>`) : date, montant, moyen, référence et note, saisis en une fois ; un paiement ne peut pas être daté dans le futur. La liste affiche date, montant, moyen, référence et note ; la suppression recalcule aussitôt l’échéancier.
+- **Situation** : dû à ce jour, payé, en retard, première échéance impayée (ou prochaine échéance), avance éventuelle.
+- **Relances** (`GET /api/admin/espaces/<clé>/relance`, `POST …/relances`) : dès qu’une échéance est en retard, trois niveaux sont proposés — **relance amiable**, **rappel ferme**, **mise en demeure** — avec un **niveau suggéré** qui monte d’un cran à chaque relance déjà adressée depuis la première échéance impayée (plafonné à 3). Le texte est **calculé** depuis l’échéancier réel (jamais saisi à la main) : montant dû, échéances en retard avec leurs jours, mode de paiement et référence, IBAN de l’éditeur, date limite de règlement (`DELAI_RELANCE_JOURS` : 15, 10 puis 8 jours). Il reste modifiable avant envoi ; l’objet et le destinataire (le compte principal de l’espace) sont préremplis.
+- **Envoi** : **lettre PDF** (`?format=pdf`, module `courrier_pdf.py` — A4 Helvetica, sans dépendance externe : en-tête expéditeur, texte, pied de page paginé), **e-mail** via le `mailto:` de l’interface ou **envoi direct** par le serveur SMTP de l’éditeur. Si aucun serveur n’est configuré, l’envoi direct est refusé avec un message explicite et **rien n’est noté** au journal.
+- **Journal des relances** (`relances`) : date, niveau, support (e-mail ou courrier), destinataire, objet, texte conservé et montant réclamé. L’onglet affiche les relances déjà adressées à l’espace.
+- **Réglages de l’éditeur** (`GET/PUT /api/admin/parametres`, `POST …/parametres/email/test`) : nom, e-mail, téléphone, IBAN et mention de bas de lettre de l’expéditeur, plus le serveur SMTP (serveur, port, nom affiché, adresse d’expédition, mot de passe d’application). Le mot de passe **n’est jamais renvoyé** (`password_set` seulement) et reste inchangé si le champ est laissé vide. Le port décide du chiffrement : 587 = STARTTLS, 465 = SSL direct.
+- **Vue d’ensemble** : `facturation_resume()` alimente le tableau de bord — nombre d’abonnements, **revenu mensuel** (montants actifs ramenés au mois selon le cycle), **encaissé** (somme des paiements) et **en retard** (somme des échéances impayées de tous les espaces).
+- **Accès** : toutes ces routes sont réservées au **super-admin** ; un gestionnaire reçoit un refus (403).
 
 ## 6. Règles de gestion transverses
 
@@ -1534,9 +1553,15 @@ Toutes les routes renvoient du JSON, sauf `/` et `/login` (HTML) et les redirect
 | `GET` | `/api/admin/espaces` | `admin_espaces` | Liste les espaces clients avec abonnement, facturation et statistiques d’usage |
 | `POST` | `/api/admin/espaces` | `admin_espace_creer` | Crée un espace client : base SQLite dédiée, sauvegardes et compte gestionnaire |
 | `POST` | `/api/admin/espaces/<cle>/statut` | `admin_espace_statut` | Active ou suspend un espace (la suspension ferme toutes ses sessions) |
-| `POST` | `/api/admin/espaces/<cle>/abonnement` | `admin_espace_abonnement` | Enregistre l’abonnement d’un espace (formule, montant, cycle, échéance) |
-| `POST` | `/api/admin/espaces/<cle>/versements` | `admin_espace_versement` | Enregistre un versement reçu pour un espace |
+| `GET` | `/api/admin/espaces/<cle>/facturation` | `admin_espace_facturation` | Tuile d’abonnement : abonnement, tarifs, échéancier, paiements et relances. |
+| `POST` | `/api/admin/espaces/<cle>/abonnement` | `admin_espace_abonnement` | Enregistre l’abonnement en une fois ; un montant modifié ouvre une période tarifaire. |
+| `POST` | `/api/admin/espaces/<cle>/versements` | `admin_espace_versement` | Enregistre un paiement (date, montant, moyen, référence, note) en une fois. |
 | `DELETE` | `/api/admin/espaces/<cle>/versements/<int:versement_id>` | `admin_espace_versement_supprimer` | Supprime un versement enregistré |
+| `GET` | `/api/admin/espaces/<cle>/relance` | `admin_espace_relance` | Aperçu de la relance (JSON) — ou la lettre en PDF avec ?format=pdf. |
+| `POST` | `/api/admin/espaces/<cle>/relances` | `admin_espace_relance_envoyer` | Enregistre la relance au journal (et l’envoie par e-mail si demandé). |
+| `GET` | `/api/admin/parametres` | `admin_parametres` | Réglages de l’éditeur : coordonnées de l’expéditeur et serveur d’envoi des relances. |
+| `PUT` | `/api/admin/parametres` | `admin_parametres_enregistrer` | Enregistre les coordonnées de l’expéditeur et le serveur SMTP des relances |
+| `POST` | `/api/admin/parametres/email/test` | `admin_parametres_email_test` | Envoie un e-mail de test avec le serveur configuré pour les relances. |
 | `GET` | `/api/admin/espaces/<cle>/exporter` | `admin_espace_exporter` | Télécharge la base d’un espace (copie cohérente) — à faire AVANT toute suppression. |
 | `POST` | `/api/admin/espaces/<cle>/supprimer` | `admin_espace_supprimer` | Retire un espace : la base et ses sauvegardes sont archivées, pas effacées. |
 | `GET` | `/api/admin/demandes` | `admin_demandes` | Liste les demandes d’espace reçues depuis l’écran de connexion |
@@ -1643,7 +1668,7 @@ Les tests unitaires et d’intégration sont dans `tests/test_app.py` (Flask `te
 .venv\Scripts\python -m unittest discover -s tests -v
 ```
 
-Le catalogue complet des tests figure en **Annexe C**. Les tests de ce dépôt couvrent notamment : import Excel, ventilation et natures, périodes du tableau de bord, transferts internes (effet sur les totaux, débit/crédit des comptes, modification et suppression), comptes des opérations (désignation, compte par défaut, synchronisation du solde), natures d’opération (doublons, synonymes, forçage, retrait), jour pivot et mois en cours, opérations à valider (mois suivant, mois à venir, validation), récurrences (génération, conflits, auto-run, validation, préparation du mois suivant, cadence mensuelle ou ponctuelle), opérations (édition, compte, suppression, opérations futures), membres et comptes, patrimoine et estimation, locations (bail, indexation, paiement, statuts, prorata, tolérance, courriers, archives), emprunts et renting, sécurités (session, CSRF, OAuth, rate limiting). `tests/test_multiclient.py` installe un annuaire temporaire et couvre le multi-clients : création d’espaces et de comptes, connexion par l’annuaire, isolation des bases entre deux espaces, clé de cookie forcée, espace suspendu, séparation administration / espace client, demande d’espace puis acceptation, réinitialisation et désactivation de compte, abonnement et versements, tickets client ↔ éditeur (priorité calculée, plafond de nature, note interne invisible du client, transitions), aide, nouveautés et sauvegardes par espace.
+Le catalogue complet des tests figure en **Annexe C**. Les tests de ce dépôt couvrent notamment : import Excel, ventilation et natures, périodes du tableau de bord, transferts internes (effet sur les totaux, débit/crédit des comptes, modification et suppression), comptes des opérations (désignation, compte par défaut, synchronisation du solde), natures d’opération (doublons, synonymes, forçage, retrait), jour pivot et mois en cours, opérations à valider (mois suivant, mois à venir, validation), récurrences (génération, conflits, auto-run, validation, préparation du mois suivant, cadence mensuelle ou ponctuelle), opérations (édition, compte, suppression, opérations futures), membres et comptes, patrimoine et estimation, locations (bail, indexation, paiement, statuts, prorata, tolérance, courriers, archives), emprunts et renting, sécurités (session, CSRF, OAuth, rate limiting). `tests/test_multiclient.py` installe un annuaire temporaire et couvre le multi-clients création d’espaces et de comptes, connexion par l’annuaire, isolation des bases entre deux espaces, clé de cookie forcée, espace suspendu, séparation administration / espace client, demande d’espace puis acceptation, réinitialisation et désactivation de compte, abonnement et versements, tickets client ↔ éditeur (priorité calculée, plafond de nature, note interne invisible du client, transitions), aide, nouveautés et sauvegardes par espace, ainsi que la **facturation** : échéancier et retard, affectation des paiements, périodes tarifaires lors d’un changement de montant, relances (texte, lettre PDF contrôlée objet par objet, journal, refus d’envoi sans SMTP) et accès réservé au super-admin.
 
 ## 12. Maintenance de ce document
 
@@ -1720,6 +1745,8 @@ Le générateur PDF utilise `reportlab` (voir `requirements-docs.txt`), nécessa
 | 2026-12-26 | **Centre d’aide intégré** | Onglet **Aide** : le fichier `docs/AIDE-CLIENT.md` est converti en HTML et présenté en fiches regroupées par thèmes, avec sommaire et recherche. Le Markdown est la source unique du contenu. |
 | 2026-12-26 | **Nouveautés : journal des versions** | Onglet **Nouveautés** : `data/journal_versions.json` livré avec le code, trié par version **numérique** décroissante, avec type de version et listes nouveautés / améliorations / correctifs. Le journal est contrôlé par un test de cohérence et ne peut jamais empêcher l’application de démarrer. |
 | 2026-12-26 | Menu latéral : groupe **Aide & Support** | Cinquième groupe du menu de gauche, en fin de liste avant **Paramètres** : Aide, Nouveautés, Support (badge de tickets non lus). |
+| 2026-12-26 | **Facturation : tuile Abonnement complète, échéancier et historique des paiements** | L’onglet **Facturation** de l’administration présente une **tuile par espace client** : abonnement saisi **en une fois** (formule, montant, cycle mensuel / trimestriel / semestriel / annuel, début, prochaine échéance, statut, mode de paiement, communication, notes), **échéancier** calculé depuis le début de l’abonnement, et **historique des paiements** (date, montant, moyen, référence, note). **Modifier le montant d’un abonnement en cours** ouvre une nouvelle **période tarifaire** à la date d’effet choisie : les échéances passées gardent leur montant et le retard déjà constaté n’est pas réécrit. Les paiements sont affectés à la dette la plus ancienne, ce qui donne le dû, le retard et la prochaine échéance. Le revenu mensuel tient compte du cycle. |
+| 2026-12-26 | **Relances : e-mail type ou lettre PDF, et journal des relances** | Dès qu’une échéance est en retard, trois niveaux sont proposés — **relance amiable**, **rappel ferme**, **mise en demeure** — avec un niveau suggéré qui monte à chaque relance adressée. Le texte est **calculé** depuis l’échéancier (montant dû, échéances et jours de retard, mode de paiement, IBAN, date limite) et reste modifiable. Envoi par **lettre PDF** (A4, sans dépendance externe), par la messagerie du poste (`mailto:`) ou **directement par SMTP** avec les coordonnées de l’expéditeur saisies dans l’administration (le mot de passe SMTP n’est jamais renvoyé). Chaque relance est notée au journal de l’espace (date, niveau, support, destinataire, montant). |
 
 ## Annexe A — Variables des courriers de location
 
@@ -1763,7 +1790,7 @@ Les natures ci-dessous sont proposées par défaut ; l’interface les complète
 ## Annexe C — Catalogue des tests
 
 <!-- AUTO:TESTS:START -->
-Total : **128 tests** (`BudgetAppTests` · `AuthTests` · `DocumentationTests` · `DemoModeTests` · `ToolboxCalculatorTests` · `MultiClientTests`).
+Total : **132 tests** (`BudgetAppTests` · `AuthTests` · `DocumentationTests` · `DemoModeTests` · `ToolboxCalculatorTests` · `MultiClientTests`).
 
 | Classe | Test |
 | --- | --- |
@@ -1894,5 +1921,9 @@ Total : **128 tests** (`BudgetAppTests` · `AuthTests` · `DocumentationTests` �
 | `MultiClientTests` | `test_ticket_client_echange_avec_l_editeur_et_isolation` |
 | `MultiClientTests` | `test_nouveautes_et_aide_sont_servies` |
 | `MultiClientTests` | `test_outil_de_migration_reprend_le_mot_de_passe_et_garde_l_original` |
+| `MultiClientTests` | `test_echeancier_retard_et_paiement_affecte_au_plus_ancien` |
+| `MultiClientTests` | `test_modifier_le_montant_cree_une_periode_tarifaire` |
+| `MultiClientTests` | `test_relance_email_pdf_et_journal` |
+| `MultiClientTests` | `test_facturation_reservee_au_super_admin` |
 | `MultiClientTests` | `test_interface_contenu_aide_nouveautes_support` |
 <!-- AUTO:TESTS:END -->

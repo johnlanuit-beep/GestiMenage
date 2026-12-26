@@ -31,6 +31,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 import marche
 import aide
+import courrier_pdf
 import tenancy
 import tickets
 import versions
@@ -9042,37 +9043,109 @@ def admin_espace_statut(cle: str):
     return jsonify({"espace": societe_dict})
 
 
+def _facturation_meta() -> dict:
+    """Listes fermées proposées par l’interface (cycles, moyens, statuts, niveaux)."""
+    return {
+        "cycles": tenancy.CYCLES_FACTURATION,
+        "moyens": tenancy.MOYENS_PAIEMENT,
+        "statuts": tenancy.STATUTS_ABONNEMENT,
+        "niveaux": [{"niveau": niveau, "libelle": libelle}
+                    for niveau, libelle in sorted(tenancy.NIVEAUX_RELANCE.items())],
+    }
+
+
+def _facturation_payload(cle: str) -> dict:
+    """Tout l’état de facturation d’un espace, prêt pour la tuile d’administration."""
+    societe_dict = tenancy.societe(cle) or {}
+    etat = tenancy.situation(cle)
+    comptes = tenancy.compte_par_societe(cle)
+    gestionnaires = [item["email"] for item in comptes if item.get("role") == tenancy.ROLE_GESTIONNAIRE]
+    return {
+        "espace": {
+            **societe_dict,
+            "comptes": [item["email"] for item in comptes],
+            "compte_principal": (gestionnaires[0] if gestionnaires
+                                 else (comptes[0]["email"] if comptes else "")),
+            "taille": tenancy.taille_base(cle),
+        },
+        **etat,
+        "meta": _facturation_meta(),
+    }
+
+
+def _parametres_facturation() -> dict:
+    """Réglages de l’éditeur : coordonnées de l’expéditeur et serveur d’envoi."""
+    emetteur = tenancy.parametre("emetteur", {}) or {}
+    config = tenancy.parametre("email", {}) or {}
+    return {
+        "emetteur": {
+            "nom": emetteur.get("nom", ""),
+            "email": emetteur.get("email", ""),
+            "telephone": emetteur.get("telephone", ""),
+            "iban": emetteur.get("iban", ""),
+            "mention": emetteur.get("mention", ""),
+        },
+        "email": {
+            "smtp_server": config.get("smtp_server", ""),
+            "smtp_port": config.get("smtp_port", 587),
+            "sender_name": config.get("sender_name", ""),
+            "username": config.get("username", ""),
+            "password_set": bool(config.get("password")),
+        },
+    }
+
+
+@app.get("/api/admin/espaces/<cle>/facturation")
+def admin_espace_facturation(cle: str):
+    """Tuile d’abonnement : abonnement, tarifs, échéancier, paiements et relances."""
+    refus = _admin_refus()
+    if refus:
+        return refus
+    if not tenancy.societe(cle):
+        return jsonify(error="Espace introuvable."), 404
+    return jsonify(_facturation_payload(cle))
+
+
 @app.post("/api/admin/espaces/<cle>/abonnement")
 def admin_espace_abonnement(cle: str):
+    """Enregistre l’abonnement en une fois ; un montant modifié ouvre une période tarifaire."""
     refus = _admin_refus()
     if refus:
         return refus
     data = request.get_json(silent=True) or {}
     try:
-        abonnement = tenancy.abonnement_enregistrer(
+        tenancy.abonnement_enregistrer(
             cle, formule=clean_text(data.get("formule"), 120), montant=data.get("montant") or 0,
             cycle=clean_text(data.get("cycle"), 20) or "mensuel",
             debut=clean_text(data.get("debut"), 10),
             prochaine_echeance=clean_text(data.get("prochaine_echeance"), 10),
             statut=clean_text(data.get("statut"), 20) or "actif",
-            notes=clean_text(data.get("notes"), 400))
+            mode_paiement=clean_text(data.get("mode_paiement"), 20),
+            communication=clean_text(data.get("communication"), 120),
+            notes=clean_text(data.get("notes"), 400),
+            date_effet=clean_text(data.get("date_effet"), 10))
     except tenancy.ErreurAnnuaire as exc:
         return jsonify(error=str(exc)), 400
-    return jsonify({"abonnement": abonnement})
+    return jsonify(_facturation_payload(cle))
 
 
 @app.post("/api/admin/espaces/<cle>/versements")
 def admin_espace_versement(cle: str):
+    """Enregistre un paiement (date, montant, moyen, référence, note) en une fois."""
     refus = _admin_refus()
     if refus:
         return refus
     data = request.get_json(silent=True) or {}
     try:
-        versement = tenancy.versement_ajouter(cle, clean_text(data.get("date"), 10),
-                                              data.get("montant") or 0, clean_text(data.get("note"), 300))
+        versement = tenancy.versement_ajouter(
+            cle, clean_text(data.get("date"), 10), data.get("montant") or 0,
+            clean_text(data.get("note"), 300), moyen=clean_text(data.get("moyen"), 20),
+            reference=clean_text(data.get("reference"), 120))
     except tenancy.ErreurAnnuaire as exc:
         return jsonify(error=str(exc)), 400
-    return jsonify({"versement": versement, "versements": tenancy.versements(cle)[:8]}), 201
+    payload = _facturation_payload(cle)
+    payload["versement"] = versement
+    return jsonify(payload), 201
 
 
 @app.delete("/api/admin/espaces/<cle>/versements/<int:versement_id>")
@@ -9084,7 +9157,153 @@ def admin_espace_versement_supprimer(cle: str, versement_id: int):
     if not cible or cible.get("societe_cle") != cle:
         return jsonify(error="Versement introuvable."), 404
     tenancy.versement_supprimer(versement_id)
-    return jsonify({"versements": tenancy.versements(cle)[:8]})
+    return jsonify(_facturation_payload(cle))
+
+
+@app.get("/api/admin/espaces/<cle>/relance")
+def admin_espace_relance(cle: str):
+    """Aperçu de la relance (JSON) — ou la lettre en PDF avec ?format=pdf."""
+    refus = _admin_refus()
+    if refus:
+        return refus
+    if not tenancy.societe(cle):
+        return jsonify(error="Espace introuvable."), 404
+    try:
+        niveau = int(request.args.get("niveau") or 1)
+    except (TypeError, ValueError):
+        niveau = 1
+    try:
+        relance = tenancy.relance_texte(cle, niveau)
+    except tenancy.ErreurAnnuaire as exc:
+        return jsonify(error=str(exc)), 400
+    if clean_text(request.args.get("format"), 10) == "pdf":
+        emetteur = relance.get("emetteur") or {}
+        entete = " · ".join(element for element in (
+            emetteur.get("nom"), emetteur.get("email"), emetteur.get("telephone")) if element)
+        pied = " · ".join(element for element in (
+            emetteur.get("nom"), emetteur.get("mention")) if element)
+        contenu = courrier_pdf.lettre_pdf(relance["lettre"], entete=entete, pied=pied)
+        return send_file(io.BytesIO(contenu), mimetype="application/pdf", as_attachment=True,
+                         download_name=relance["fichier"])
+    return jsonify({"relance": relance, "meta": _facturation_meta()})
+
+
+@app.post("/api/admin/espaces/<cle>/relances")
+def admin_espace_relance_envoyer(cle: str):
+    """Enregistre la relance au journal (et l’envoie par e-mail si demandé)."""
+    refus = _admin_refus()
+    if refus:
+        return refus
+    if not tenancy.societe(cle):
+        return jsonify(error="Espace introuvable."), 404
+    data = request.get_json(silent=True) or {}
+    try:
+        niveau = int(data.get("niveau") or 1)
+    except (TypeError, ValueError):
+        niveau = 1
+    support = "courrier" if clean_text(data.get("support"), 20) == "courrier" else "email"
+    try:
+        relance = tenancy.relance_texte(cle, niveau)
+    except tenancy.ErreurAnnuaire as exc:
+        return jsonify(error=str(exc)), 400
+    objet = clean_text(data.get("objet"), 200) or relance["objet"]
+    texte_relance = str(data.get("texte") or "").strip()[:8000] or relance["texte"]
+    destinataire = clean_text(data.get("destinataire"), 160) or relance["destinataire"]
+    envoye = False
+    message = "Relance enregistrée au journal de l’espace."
+    if data.get("envoyer"):
+        if support != "email":
+            return jsonify(error="L’envoi direct ne vaut que pour l’e-mail : "
+                                 "pour un courrier, téléchargez la lettre PDF et joignez-la."), 400
+        config = tenancy.parametre("email", {}) or {}
+        try:
+            _smtp_send_email(config, destinataire, objet, texte_relance)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        except smtplib.SMTPAuthenticationError:
+            return jsonify(error="Échec d’authentification SMTP : vérifiez l’adresse et le mot de passe "
+                                 "(mot de passe d’application pour Gmail)."), 400
+        except (smtplib.SMTPException, OSError, ssl.SSLError) as exc:
+            return jsonify(error=f"Envoi impossible : {exc}"), 400
+        envoye = True
+        message = f"Relance envoyée par e-mail à {destinataire}."
+    tenancy.relance_enregistrer(cle, niveau=niveau, support=support, destinataire=destinataire,
+                                objet=objet, texte=texte_relance, montant_du=relance["montant_du"],
+                                envoye=envoye)
+    payload = _facturation_payload(cle)
+    payload["message"] = message
+    payload["envoye"] = envoye
+    return jsonify(payload), 201
+
+
+@app.get("/api/admin/parametres")
+def admin_parametres():
+    """Réglages de l’éditeur : coordonnées de l’expéditeur et serveur d’envoi des relances."""
+    refus = _admin_refus()
+    if refus:
+        return refus
+    return jsonify(_parametres_facturation())
+
+
+@app.put("/api/admin/parametres")
+def admin_parametres_enregistrer():
+    refus = _admin_refus()
+    if refus:
+        return refus
+    data = request.get_json(silent=True) or {}
+    if isinstance(data.get("emetteur"), dict):
+        brut = data["emetteur"]
+        tenancy.parametre_enregistrer("emetteur", {
+            "nom": clean_text(brut.get("nom"), 120),
+            "email": clean_text(brut.get("email"), 160),
+            "telephone": clean_text(brut.get("telephone"), 60),
+            "iban": clean_text(brut.get("iban"), 60),
+            "mention": clean_text(brut.get("mention"), 200),
+        })
+    if isinstance(data.get("email"), dict):
+        brut = data["email"]
+        precedent = tenancy.parametre("email", {}) or {}
+        try:
+            port = int(brut.get("smtp_port") or 587)
+        except (TypeError, ValueError):
+            return jsonify(error="Le port SMTP doit être un nombre entier."), 400
+        if not 1 <= port <= 65535:
+            return jsonify(error="Le port SMTP doit être compris entre 1 et 65535."), 400
+        username = clean_text(brut.get("username"), 160)
+        if username and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", username):
+            return jsonify(error="L’adresse d’expédition n’est pas valide."), 400
+        mot_de_passe = brut.get("password")
+        if mot_de_passe in (None, ""):
+            mot_de_passe = precedent.get("password") or ""
+        else:
+            mot_de_passe = str(mot_de_passe)[:200]
+        tenancy.parametre_enregistrer("email", {
+            "smtp_server": clean_text(brut.get("smtp_server"), 160),
+            "smtp_port": port,
+            "sender_name": clean_text(brut.get("sender_name"), 120) or username,
+            "username": username,
+            "password": mot_de_passe,
+        })
+    return jsonify(_parametres_facturation())
+
+
+@app.post("/api/admin/parametres/email/test")
+def admin_parametres_email_test():
+    """Envoie un e-mail de test avec le serveur configuré pour les relances."""
+    refus = _admin_refus()
+    if refus:
+        return refus
+    data = request.get_json(silent=True) or {}
+    config = tenancy.parametre("email", {}) or {}
+    try:
+        cible = _smtp_send_test(config, clean_text(data.get("recipient"), 160))
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except smtplib.SMTPAuthenticationError:
+        return jsonify(error="Échec d’authentification SMTP : vérifiez l’adresse et le mot de passe."), 400
+    except (smtplib.SMTPException, OSError, ssl.SSLError) as exc:
+        return jsonify(error=f"Connexion SMTP impossible : {exc}"), 400
+    return jsonify(message=f"E-mail de test envoyé à {cible}.")
 
 
 @app.get("/api/admin/espaces/<cle>/exporter")

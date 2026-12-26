@@ -154,7 +154,7 @@ function renderEspaces() {
         <a class="admin-btn admin-btn-small" href="/api/admin/espaces/${encodeURIComponent(e.cle)}/exporter" title="Télécharger la base avant toute intervention">Exporter</a>
         <button type="button" class="admin-btn admin-btn-small" data-espace-statut="${esc(e.cle)}" data-actif="${actif ? '0' : '1'}">${actif ? 'Suspendre' : 'Réactiver'}</button>
         <button type="button" class="admin-btn admin-btn-small" data-espace-sessions="${esc(e.cle)}">Déconnecter</button>
-        <button type="button" class="admin-btn admin-btn-small" data-espace-abonnement="${esc(e.cle)}">Abonnement</button>
+        <button type="button" class="admin-btn admin-btn-small" data-espace-abonnement="${esc(e.cle)}">Facturation</button>
         <button type="button" class="admin-btn admin-btn-small admin-btn-danger" data-espace-supprimer="${esc(e.cle)}">Supprimer</button>
       </div>
     </article>`;
@@ -189,22 +189,14 @@ async function revoquerSessionsEspace(cle) {
   } catch (error) { toast(error.message, true); }
 }
 
-async function editerAbonnement(cle) {
-  const espace = (state.espaces || []).find(e => e.cle === cle) || {};
-  const abo = espace.abonnement || {};
-  const formule = prompt(`Formule d’abonnement pour « ${cle} » (vide pour effacer) :`, abo.formule || '');
-  if (formule === null) return;
-  const montantTexte = prompt('Montant (€) :', abo.montant ?? 0);
-  if (montantTexte === null) return;
-  const cycle = prompt('Cycle : mensuel ou annuel', abo.cycle || 'mensuel');
-  if (cycle === null) return;
-  const echeance = prompt('Prochaine échéance (AAAA-MM-JJ, facultatif) :', abo.prochaine_echeance || '');
-  if (echeance === null) return;
-  try {
-    await api(`/api/admin/espaces/${encodeURIComponent(cle)}/abonnement`, { method: 'POST', json: { formule, montant: montantTexte, cycle, prochaine_echeance: echeance, statut: abo.statut || 'actif' } });
-    toast('Abonnement enregistré.');
-    await loadEspaces();
-  } catch (error) { toast(error.message, true); }
+function ouvrirFacturation(cle) {
+  // L’abonnement se règle dans la tuile Facturation de l’espace : on y va
+  // directement plutôt que d’ouvrir une suite de fenêtres de saisie.
+  showTab('facturation');
+  setTimeout(() => {
+    const cible = document.querySelector(`[data-tuile="${cle}"]`);
+    if (cible) cible.scrollIntoView({behavior: 'smooth', block: 'start'});
+  }, 350);
 }
 
 async function supprimerEspace(cle) {
@@ -321,46 +313,252 @@ function renderTicketDetail(ticket, meta) {
     </div>`;
 }
 
-/* ---- Facturation ---- */
+/* ---- Facturation : tuile abonnement, échéances, paiements et relances ---- */
+function optionsFacturation(table, valeur, vide) {
+  let contenu = '';
+  if (vide !== undefined && vide !== null) {
+    contenu += `<option value=""${valeur ? '' : ' selected'}>${esc(vide)}</option>`;
+  }
+  contenu += Object.entries(table || {})
+    .map(([cle, libelle]) => `<option value="${esc(cle)}"${String(valeur || '') === cle ? ' selected' : ''}>${esc(libelle)}</option>`)
+    .join('');
+  return contenu;
+}
+
+function libelleNiveau(niveau) {
+  const trouve = (state.facturationMeta.niveaux || []).find(n => Number(n.niveau) === Number(niveau));
+  return trouve ? trouve.libelle : `Relance ${niveau}`;
+}
+
 async function loadFacturation() {
   try {
     const data = await api('/api/admin/espaces');
     const fact = data.facturation || {};
     $('#facturationKpis').innerHTML = `
       <div class="admin-kpi"><small>Abonnements</small><strong>${fact.abonnements ?? 0}</strong><em>espaces facturés</em></div>
-      <div class="admin-kpi"><small>Revenu mensuel</small><strong>${money(fact.mrr ?? 0)}</strong><em>somme des abonnements actifs</em></div>
-      <div class="admin-kpi"><small>Encaissé</small><strong>${money(fact.encaisse ?? 0)}</strong><em>versements enregistrés</em></div>`;
-    const espaces = state.espaces = data.espaces || [];
-    $('#facturationList').innerHTML = espaces.map(e => {
-      const abo = e.abonnement || {};
-      const versements = (e.versements || []).map(v => `<li>${dateFmt(v.date)} · ${money(v.montant)}${v.note ? ' · ' + esc(v.note) : ''}
-        <button type="button" class="admin-btn admin-btn-small admin-btn-danger" data-versement-supprimer="${v.id}" data-versement-espace="${esc(e.cle)}">×</button></li>`).join('');
-      return `<article class="admin-item">
-        <div class="admin-item-main"><strong>${esc(e.nom)} <code>${esc(e.cle)}</code></strong>
-          <small>${abo.formule ? esc(abo.formule) + ' · ' + money(abo.montant) + ' / ' + esc(abo.cycle) : 'Aucun abonnement défini'}${abo.prochaine_echeance ? ' · prochaine échéance ' + dateFmt(abo.prochaine_echeance) : ''}</small>
-          ${versements ? `<ul class="admin-versements">${versements}</ul>` : ''}
-        </div>
-        <div class="admin-item-actions">
-          <button type="button" class="admin-btn admin-btn-small" data-espace-abonnement="${esc(e.cle)}">Abonnement</button>
-          <button type="button" class="admin-btn admin-btn-small" data-versement-ajouter="${esc(e.cle)}">Enregistrer un versement</button>
-        </div>
-      </article>`;
-    }).join('') || '<p class="admin-empty">Aucun espace.</p>';
+      <div class="admin-kpi"><small>Revenu mensuel</small><strong>${money(fact.mrr ?? 0)}</strong><em>abonnements actifs, ramenés au mois</em></div>
+      <div class="admin-kpi"><small>Encaissé</small><strong>${money(fact.encaisse ?? 0)}</strong><em>paiements enregistrés</em></div>
+      <div class="admin-kpi"><small>En retard</small><strong>${money(fact.en_retard ?? 0)}</strong><em>échéances impayées</em></div>`;
+    state.espaces = data.espaces || [];
+    const params = await api('/api/admin/parametres');
+    state.facturationParams = params;
+    remplirFacturationParams(params);
+    const details = await Promise.all(state.espaces.map(espace =>
+      api(`/api/admin/espaces/${encodeURIComponent(espace.cle)}/facturation`).catch(() => null)));
+    state.facturation = {};
+    state.espaces.forEach((espace, index) => { if (details[index]) state.facturation[espace.cle] = details[index]; });
+    const premier = details.find(Boolean);
+    if (premier) state.facturationMeta = premier.meta || state.facturationMeta;
+    renderFacturation();
   } catch (error) { toast(error.message, true); }
 }
 
-async function ajouterVersement(cle) {
-  const date = prompt('Date du versement (AAAA-MM-JJ) :', new Date().toISOString().slice(0, 10));
-  if (date === null) return;
-  const montant = prompt('Montant (€) :', '');
-  if (montant === null) return;
-  const note = prompt('Note (facultatif) :', '');
-  if (note === null) return;
+function renderFacturation() {
+  const box = $('#facturationList');
+  const espaces = state.espaces || [];
+  if (!espaces.length) { box.innerHTML = '<p class="admin-empty">Aucun espace à facturer.</p>'; return; }
+  box.innerHTML = espaces.map(espace => {
+    const fiche = state.facturation[espace.cle];
+    if (!fiche) {
+      return `<article class="admin-tuile"><div class="admin-item-main"><strong>${esc(espace.nom)}</strong>
+        <small>Facturation indisponible pour cet espace.</small></div></article>`;
+    }
+    return tuileFacturation(fiche);
+  }).join('');
+}
+
+function tuileFacturation(f) {
+  const cle = f.espace.cle;
+  const abo = f.abonnement || {};
+  const totaux = f.totaux || {};
+  const meta = f.meta || state.facturationMeta || {};
+  const cycles = meta.cycles || {};
+  const etat = totaux.a_jour
+    ? '<span class="admin-chip ok">À jour</span>'
+    : `<span class="admin-chip late">${totaux.nb_retard} échéance${totaux.nb_retard > 1 ? 's' : ''} en retard · ${money(totaux.retard)}</span>`;
+
+  const echeances = (f.echeancier || []).map(ligne => `<tr class="echeance-${esc(ligne.statut)}">
+      <td>${dateFmt(ligne.date)}</td>
+      <td>${money(ligne.montant)}</td>
+      <td>${money(ligne.paye)}</td>
+      <td><span class="admin-echeance ${esc(ligne.statut)}">${esc(ligne.libelle)}</span>${ligne.jours_retard ? ` <small>${ligne.jours_retard} j</small>` : ''}</td>
+    </tr>`).join('');
+  const tableauEcheances = echeances
+    ? `<div class="admin-table-wrap"><table class="admin-table">
+        <thead><tr><th>Échéance</th><th>Montant</th><th>Payé</th><th>État</th></tr></thead>
+        <tbody>${echeances}</tbody></table></div>`
+    : '<p class="admin-empty">Définissez un début d’abonnement et un montant pour obtenir l’échéancier.</p>';
+
+  const tarifs = (f.tarifs || []).length > 1
+    ? `<p class="admin-note">Historique des tarifs</p><ul class="admin-tarifs">${f.tarifs.map(t =>
+        `<li>${dateFmt(t.date_effet)} · ${money(t.montant)} / ${esc(cycles[t.cycle] || t.cycle)}${t.formule ? ' · ' + esc(t.formule) : ''}</li>`).join('')}</ul>`
+    : '';
+
+  const paiements = (f.versements || []).map(v => `<li>
+      <span class="admin-paiement-date">${dateFmt(v.date)}</span>
+      <strong>${money(v.montant)}</strong>
+      ${v.moyen ? `<span class="admin-tag info">${esc((meta.moyens || {})[v.moyen] || v.moyen)}</span>` : ''}
+      ${v.reference ? `<code>${esc(v.reference)}</code>` : ''}
+      ${v.note ? `<small>${esc(v.note)}</small>` : ''}
+      <button type="button" class="admin-btn admin-btn-small admin-btn-danger" data-versement-supprimer="${v.id}" data-versement-espace="${esc(cle)}" title="Supprimer ce paiement">×</button>
+    </li>`).join('');
+
+  const relances = (f.relances || []).map(r => `<li>${dateFmt(r.date)} · ${esc(libelleNiveau(r.niveau))} · ${r.support === 'courrier' ? 'courrier' : 'e-mail'}${r.envoye ? ' · envoyée' : ''} · ${money(r.montant_du)}
+      ${r.destinataire ? `<small>${esc(r.destinataire)}</small>` : ''}</li>`).join('');
+
+  const niveauSuggere = Number(totaux.niveau_suggere || 1);
+  const boutonsRelance = (meta.niveaux || []).map(item => `<button type="button" class="admin-btn admin-btn-small${item.niveau === niveauSuggere ? ' admin-btn-primary' : ''}"
+      data-relance-niveau="${item.niveau}" data-relance-espace="${esc(cle)}">${esc(item.libelle)}</button>`).join('');
+
+  return `<article class="admin-tuile" data-tuile="${esc(cle)}">
+    <header class="admin-tuile-head">
+      <div class="admin-item-main">
+        <strong>${esc(f.espace.nom)} <code>${esc(cle)}</code></strong>
+        <small>${esc(f.espace.compte_principal || 'aucun compte')} · espace ${esc(f.espace.statut || '')} · base ${Math.round((f.espace.taille || 0) / 1024)} Ko</small>
+      </div>
+      <div class="admin-tuile-etat">${etat}</div>
+    </header>
+
+    <section class="admin-tuile-card">
+      <h3>Abonnement</h3>
+      <form class="admin-form admin-form-tight" data-form-abonnement="${esc(cle)}" autocomplete="off">
+        <label><span>Formule</span><input name="formule" maxlength="120" value="${esc(abo.formule || '')}" placeholder="Famille, Pro, Gestionnaire…"></label>
+        <label><span>Montant (€)</span><input name="montant" type="number" step="0.01" min="0" value="${Number(abo.montant || 0)}"></label>
+        <label><span>Cycle</span><select name="cycle">${optionsFacturation(cycles, abo.cycle || 'mensuel', null)}</select></label>
+        <label><span>Début</span><input name="debut" type="date" value="${esc(abo.debut || '')}"></label>
+        <label><span>Prochaine échéance</span><input name="prochaine_echeance" type="date" value="${esc(abo.prochaine_echeance || '')}"></label>
+        <label><span>Statut</span><select name="statut">${optionsFacturation(meta.statuts || {}, abo.statut || 'actif', null)}</select></label>
+        <label><span>Mode de paiement</span><select name="mode_paiement">${optionsFacturation(meta.moyens || {}, abo.mode_paiement || '', '— non précisé —')}</select></label>
+        <label><span>Communication / référence</span><input name="communication" maxlength="120" value="${esc(abo.communication || '')}" placeholder="GM-0001"></label>
+        <label><span>Date d’effet d’un nouveau montant</span><input name="date_effet" type="date" value=""></label>
+        <label class="admin-field-wide"><span>Notes</span><input name="notes" maxlength="400" value="${esc(abo.notes || '')}"></label>
+        <div class="admin-form-actions">
+          <button type="submit" class="admin-btn admin-btn-primary admin-btn-small">Enregistrer l’abonnement</button>
+          <span class="admin-status" data-abonnement-status="${esc(cle)}"></span>
+        </div>
+      </form>
+      <p class="admin-note">Changer le montant ou le cycle ouvre une nouvelle période tarifaire à partir de la date d’effet (aujourd’hui si vide) : les échéances passées gardent leur montant.</p>
+      ${tarifs}
+    </section>
+
+    <div class="admin-tuile-grid">
+      <section class="admin-tuile-card">
+        <h3>Situation</h3>
+        <div class="admin-mini-kpis">
+          <div><small>Dû à ce jour</small><strong>${money(totaux.du || 0)}</strong></div>
+          <div><small>Payé</small><strong>${money(totaux.paye || 0)}</strong></div>
+          <div><small>En retard</small><strong>${money(totaux.retard || 0)}</strong></div>
+          <div><small>${totaux.retard > 0 ? 'Première échéance impayée' : 'Prochaine échéance'}</small><strong>${totaux.prochaine ? dateFmt(totaux.prochaine) : '—'}</strong></div>
+        </div>
+        ${totaux.credit ? `<p class="admin-note">Avance enregistrée : ${money(totaux.credit)}.</p>` : ''}
+        ${tableauEcheances}
+      </section>
+
+      <section class="admin-tuile-card">
+        <h3>Paiements</h3>
+        <form class="admin-form admin-form-tight" data-form-versement="${esc(cle)}" autocomplete="off">
+          <label><span>Date</span><input name="date" type="date" value="${new Date().toISOString().slice(0, 10)}" required></label>
+          <label><span>Montant (€)</span><input name="montant" type="number" step="0.01" min="0.01" value="${Number(abo.montant || 0)}" required></label>
+          <label><span>Moyen</span><select name="moyen">${optionsFacturation(meta.moyens || {}, abo.mode_paiement || '', '— non précisé —')}</select></label>
+          <label><span>Référence</span><input name="reference" maxlength="120" placeholder="Virement du 05/12"></label>
+          <label class="admin-field-wide"><span>Note</span><input name="note" maxlength="300"></label>
+          <div class="admin-form-actions">
+            <button type="submit" class="admin-btn admin-btn-primary admin-btn-small">Enregistrer le paiement</button>
+            <span class="admin-status" data-versement-status="${esc(cle)}"></span>
+          </div>
+        </form>
+        ${paiements ? `<ul class="admin-paiements">${paiements}</ul>` : '<p class="admin-empty">Aucun paiement enregistré.</p>'}
+      </section>
+    </div>
+
+    <section class="admin-tuile-card">
+      <h3>Relances</h3>
+      ${totaux.retard > 0 ? `
+        <p class="admin-note">${totaux.nb_retard} échéance${totaux.nb_retard > 1 ? 's' : ''} impayée${totaux.nb_retard > 1 ? 's' : ''} pour ${money(totaux.retard)}.
+          Niveau proposé : <strong>${esc(libelleNiveau(niveauSuggere))}</strong>. Choisissez un niveau pour rédiger la relance.</p>
+        <div class="admin-relance-niveaux">${boutonsRelance}</div>
+        <div id="relance-bloc-${esc(cle)}" class="admin-relance-bloc"></div>`
+      : '<p class="admin-empty">Aucune échéance en retard : il n’y a pas de relance à préparer.</p>'}
+      ${relances ? `<p class="admin-note">Relances déjà adressées</p><ul class="admin-relances">${relances}</ul>` : ''}
+    </section>
+  </article>`;
+}
+
+async function chargerRelance(cle, niveau) {
   try {
-    await api(`/api/admin/espaces/${encodeURIComponent(cle)}/versements`, { method: 'POST', json: { date, montant, note } });
-    toast('Versement enregistré.');
-    await loadFacturation();
+    const data = await api(`/api/admin/espaces/${encodeURIComponent(cle)}/relance?niveau=${niveau}`);
+    state.relance = state.relance || {};
+    state.relance[cle] = { niveau, relance: data.relance };
+    renderRelanceBloc(cle);
   } catch (error) { toast(error.message, true); }
+}
+
+function renderRelanceBloc(cle) {
+  const bloc = document.getElementById(`relance-bloc-${cle}`);
+  const enCours = (state.relance || {})[cle];
+  if (!bloc || !enCours) return;
+  const relance = enCours.relance;
+  const corps = encodeURIComponent(relance.texte || '');
+  const objet = encodeURIComponent(relance.objet || '');
+  const lienPdf = `/api/admin/espaces/${encodeURIComponent(cle)}/relance?format=pdf&niveau=${enCours.niveau}`;
+  const lienMail = `mailto:${encodeURIComponent(relance.destinataire || '')}?subject=${objet}&body=${corps}`;
+  bloc.innerHTML = `
+    <h4>${esc(relance.niveau_libelle)} — ${money(relance.montant_du)} · ${relance.jours_retard} jours de retard</h4>
+    <label class="admin-relance-champ"><span>Destinataire</span>
+      <input type="email" id="relanceDestinataire-${esc(cle)}" value="${esc(relance.destinataire || '')}" placeholder="client@exemple.be"></label>
+    <label class="admin-relance-champ"><span>Objet</span>
+      <input type="text" id="relanceObjet-${esc(cle)}" maxlength="200" value="${esc(relance.objet || '')}"></label>
+    <label class="admin-relance-champ"><span>Texte (modifiable)</span>
+      <textarea id="relanceTexte-${esc(cle)}" rows="14">${esc(relance.texte || '')}</textarea></label>
+    <div class="admin-relance-actions">
+      <a class="admin-btn admin-btn-small" href="${lienPdf}" target="_blank" rel="noopener">Lettre PDF</a>
+      <a class="admin-btn admin-btn-small" href="${lienMail}">Ouvrir dans ma messagerie</a>
+      <button type="button" class="admin-btn admin-btn-primary admin-btn-small" data-relance-envoyer="${esc(cle)}">Envoyer par e-mail</button>
+      <button type="button" class="admin-btn admin-btn-small" data-relance-noter="${esc(cle)}">Noter comme envoyée</button>
+      <button type="button" class="admin-btn admin-btn-small admin-btn-quiet" data-relance-fermer="${esc(cle)}">Fermer</button>
+      <span class="admin-status" id="relanceStatus-${esc(cle)}"></span>
+    </div>
+    <p class="admin-note">L’envoi direct utilise le serveur SMTP saisi plus haut ; la lettre PDF est à joindre vous-même à un courrier.</p>`;
+}
+
+async function enregistrerRelance(cle, envoyer) {
+  const enCours = (state.relance || {})[cle];
+  if (!enCours) return;
+  const status = document.getElementById(`relanceStatus-${cle}`);
+  const destinataire = document.getElementById(`relanceDestinataire-${cle}`)?.value || '';
+  const objet = document.getElementById(`relanceObjet-${cle}`)?.value || '';
+  const texte = document.getElementById(`relanceTexte-${cle}`)?.value || '';
+  if (envoyer && !destinataire) { toast('Indiquez l’adresse du destinataire.', true); return; }
+  if (status) status.textContent = envoyer ? 'Envoi…' : 'Enregistrement…';
+  try {
+    const data = await api(`/api/admin/espaces/${encodeURIComponent(cle)}/relances`, {
+      method: 'POST',
+      json: { niveau: enCours.niveau, support: envoyer ? 'email' : 'courrier', destinataire, objet, texte, envoyer: Boolean(envoyer) },
+    });
+    toast(data.message || 'Relance enregistrée.');
+    delete state.relance[cle];
+    await loadFacturation();
+  } catch (error) {
+    if (status) status.textContent = '';
+    toast(error.message, true);
+  }
+}
+
+function remplirFacturationParams(params) {
+  const form = $('#formFacturationParams');
+  if (!form || !params) return;
+  const emetteur = params.emetteur || {};
+  const email = params.email || {};
+  ['nom', 'email', 'telephone', 'iban', 'mention'].forEach(champ => {
+    const input = form.querySelector(`[name="${champ}"]`);
+    if (input) input.value = emetteur[champ] || '';
+  });
+  ['smtp_server', 'smtp_port', 'sender_name', 'username'].forEach(champ => {
+    const input = form.querySelector(`[name="${champ}"]`);
+    if (input) input.value = email[champ] ?? '';
+  });
+  const mdp = form.querySelector('[name="password"]');
+  if (mdp) { mdp.value = ''; mdp.placeholder = email.password_set ? 'Mot de passe enregistré (vide = inchangé)' : 'Mot de passe d’application'; }
 }
 
 /* ---- Nouveautés ---- */
@@ -405,7 +603,7 @@ function bindEvents() {
     const sessions = event.target.closest('[data-espace-sessions]');
     if (sessions) { revoquerSessionsEspace(sessions.dataset.espaceSessions); return; }
     const abo = event.target.closest('[data-espace-abonnement]');
-    if (abo) { editerAbonnement(abo.dataset.espaceAbonnement); return; }
+    if (abo) { ouvrirFacturation(abo.dataset.espaceAbonnement); return; }
     const supprimer = event.target.closest('[data-espace-supprimer]');
     if (supprimer) { supprimerEspace(supprimer.dataset.espaceSupprimer); return; }
     const mdp = event.target.closest('[data-compte-mdp]');
@@ -485,6 +683,101 @@ function bindEvents() {
       if (data.mot_de_passe) alert(`Compte créé pour ${data.compte.email}.\n\nMot de passe provisoire :\n\n${data.mot_de_passe}`);
       await loadComptes();
     } catch (error) { if (status) status.textContent = ''; toast(error.message, true); }
+  });
+
+  /* ---- Facturation : abonnement, paiements, relances ---- */
+  document.addEventListener('submit', async event => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    if (form.id === 'formFacturationParams') {
+      event.preventDefault();
+      const status = $('#formFacturationParamsStatus');
+      if (status) status.textContent = 'Enregistrement…';
+      const brut = Object.fromEntries(new FormData(form));
+      const payload = {
+        emetteur: { nom: brut.nom, email: brut.email, telephone: brut.telephone, iban: brut.iban, mention: brut.mention },
+        email: { smtp_server: brut.smtp_server, smtp_port: brut.smtp_port, sender_name: brut.sender_name, username: brut.username, password: brut.password },
+      };
+      try {
+        const data = await api('/api/admin/parametres', { method: 'PUT', json: payload });
+        state.facturationParams = data;
+        remplirFacturationParams(data);
+        if (status) status.textContent = 'Enregistré.';
+        toast('Réglages des relances enregistrés.');
+      } catch (error) { if (status) status.textContent = ''; toast(error.message, true); }
+      return;
+    }
+    const abonnement = form.dataset.formAbonnement;
+    if (abonnement) {
+      event.preventDefault();
+      const status = form.querySelector('[data-abonnement-status]');
+      if (status) status.textContent = 'Enregistrement…';
+      const brut = Object.fromEntries(new FormData(form));
+      try {
+        const data = await api(`/api/admin/espaces/${encodeURIComponent(abonnement)}/abonnement`, {
+          method: 'POST',
+          json: {
+            formule: brut.formule, montant: brut.montant, cycle: brut.cycle, debut: brut.debut,
+            prochaine_echeance: brut.prochaine_echeance, statut: brut.statut,
+            mode_paiement: brut.mode_paiement, communication: brut.communication,
+            notes: brut.notes, date_effet: brut.date_effet,
+          },
+        });
+        state.facturation[abonnement] = data;
+        state.facturationMeta = data.meta || state.facturationMeta;
+        renderFacturation();
+        toast('Abonnement enregistré.');
+      } catch (error) {
+        if (status) status.textContent = '';
+        toast(error.message, true);
+      }
+      return;
+    }
+    const versement = form.dataset.formVersement;
+    if (versement) {
+      event.preventDefault();
+      const status = form.querySelector('[data-versement-status]');
+      if (status) status.textContent = 'Enregistrement…';
+      const brut = Object.fromEntries(new FormData(form));
+      try {
+        const data = await api(`/api/admin/espaces/${encodeURIComponent(versement)}/versements`, {
+          method: 'POST',
+          json: { date: brut.date, montant: brut.montant, moyen: brut.moyen, reference: brut.reference, note: brut.note },
+        });
+        state.facturation[versement] = data;
+        renderFacturation();
+        toast('Paiement enregistré.');
+      } catch (error) {
+        if (status) status.textContent = '';
+        toast(error.message, true);
+      }
+    }
+  });
+
+  document.addEventListener('click', event => {
+    const niveau = event.target.closest('[data-relance-niveau]');
+    if (niveau) { chargerRelance(niveau.dataset.relanceEspace, Number(niveau.dataset.relanceNiveau)); return; }
+    const envoyer = event.target.closest('[data-relance-envoyer]');
+    if (envoyer) { enregistrerRelance(envoyer.dataset.relanceEnvoyer, true); return; }
+    const noter = event.target.closest('[data-relance-noter]');
+    if (noter) { enregistrerRelance(noter.dataset.relanceNoter, false); return; }
+    const fermer = event.target.closest('[data-relance-fermer]');
+    if (fermer) {
+      delete (state.relance || {})[fermer.dataset.relanceFermer];
+      const bloc = document.getElementById(`relance-bloc-${fermer.dataset.relanceFermer}`);
+      if (bloc) bloc.innerHTML = '';
+      return;
+    }
+    if (event.target.id === 'testFacturationEmail') {
+      const cible = state.facturationParams?.email?.username || '';
+      api('/api/admin/parametres/email/test', { method: 'POST', json: { recipient: cible } })
+        .then(data => toast(data.message || 'E-mail de test envoyé.'))
+        .catch(error => toast(error.message, true));
+    }
+  });
+  document.addEventListener('change', event => {
+    const champ = event.target.closest('[data-parametre]');
+    if (champ) { /* réservé : aucun réglage n’est enregistré au fil de la frappe */ }
   });
 }
 

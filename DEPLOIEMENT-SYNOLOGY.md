@@ -555,6 +555,17 @@ ménage s’ouvre depuis l’administration (bouton « Ouvrir mon espace ménage
 il survit aux mises à jour de l’image. **Ne le supprimez pas** pendant une mise à jour — sa suppression ramènerait
 l’installation au mono-ménage.
 
+### Facturation des clients (abonnements et relances)
+
+Abonnements, périodes tarifaires, paiements et journal des relances sont dans **`instance/annuaire.db`** (avec les
+espaces et les comptes) ; les réglages de l’expéditeur et du serveur SMTP aussi. Rien de plus à monter : ils
+suivent le volume `./instance:/app/instance` et survivent aux mises à jour de l’image.
+
+Les **lettres de relance** sont fabriquées à la volée (aucun fichier écrit sur le NAS) ; l’**envoi direct** des
+e-mails passe par le serveur SMTP saisi dans Administration › Facturation › « Expéditeur des relances ». Si le NAS
+ne peut pas joindre ce serveur (port 587 ou 465 bloqué), l’envoi direct échoue avec un message explicite : le
+bouton « Ouvrir dans ma messagerie » et la lettre PDF restent utilisables.
+
 ### Sauvegardes
 
 `instance/backups/<clé>/` **par espace** (rétention et automatisation propres à chaque client) : la sauvegarde

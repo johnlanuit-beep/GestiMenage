@@ -88,3 +88,50 @@ html[data-theme="dark"] .admin-btn-primary{color:#04231c}
 .admin-version ul{margin:6px 0 0;padding-left:18px;color:var(--muted);font-size:12px;line-height:1.6}
 .admin-version p{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
 .admin-secret{margin:10px 0 0;padding:10px 12px;border:1px solid var(--green);border-radius:10px;background:var(--green-soft);font-family:ui-monospace,Consolas,monospace;font-size:12px;word-break:break-all}
+
+/* === Facturation : tuile abonnement, échéancier, paiements, relances === */
+.admin-facturation-list{display:flex;flex-direction:column;gap:16px;margin-top:14px}
+.admin-tuile{border:1px solid var(--line);border-radius:14px;background:var(--card);padding:16px 18px;box-shadow:var(--shadow)}
+.admin-tuile-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+.admin-tuile-etat{display:flex;align-items:center;gap:8px}
+.admin-chip{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.01em}
+.admin-chip.ok{background:var(--green-soft);color:var(--green-dark)}
+.admin-chip.late{background:var(--coral-soft);color:var(--coral)}
+.admin-tuile-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.admin-tuile-card{margin-top:14px;padding:14px 15px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.admin-tuile-grid .admin-tuile-card{margin-top:0}
+.admin-tuile-card h3{margin:0 0 10px;font-size:12.5px;font-weight:800;letter-spacing:.02em;text-transform:uppercase;color:var(--muted)}
+.admin-form-tight{grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.admin-form-tight label span{font-weight:600}
+.admin-field-wide{grid-column:1 / -1}
+.admin-mini-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:12px}
+.admin-mini-kpis>div{padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.admin-mini-kpis small{display:block;color:var(--muted);font-size:10.5px;font-weight:600}
+.admin-mini-kpis strong{display:block;margin-top:3px;font-size:14px;font-weight:800}
+.admin-table-wrap{max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.admin-table{width:100%;border-collapse:collapse;font-size:11.5px}
+.admin-table th{padding:8px 10px;text-align:left;color:var(--muted);font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;position:sticky;top:0;background:var(--card);border-bottom:1px solid var(--line)}
+.admin-table td{padding:7px 10px;border-bottom:1px solid var(--line)}
+.admin-table tr:last-child td{border-bottom:0}
+.admin-table tr.echeance-retard td{background:var(--coral-soft)}
+.admin-table tr.echeance-paye td{color:var(--muted)}
+.admin-echeance{display:inline-block;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700}
+.admin-echeance.paye{background:var(--green-soft);color:var(--green-dark)}
+.admin-echeance.partiel{background:var(--gold-soft);color:var(--gold)}
+.admin-echeance.retard{background:var(--coral-soft);color:var(--coral)}
+.admin-echeance.attente{background:var(--blue-soft);color:var(--blue)}
+.admin-echeance.aucun{background:var(--bg);color:var(--muted)}
+.admin-tarifs,.admin-paiements,.admin-relances{margin:8px 0 0;padding-left:18px;font-size:11.5px;color:var(--muted);line-height:1.7}
+.admin-paiements li,.admin-relances li{list-style:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;border-bottom:1px dashed var(--line)}
+.admin-paiements li:last-child,.admin-relances li:last-child{border-bottom:0}
+.admin-paiements code{padding:1px 6px;border-radius:6px;background:var(--bg);color:var(--ink);font-size:11px}
+.admin-paiement-date{min-width:96px;color:var(--ink);font-weight:600}
+.admin-relance-niveaux{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+.admin-relance-bloc{margin-top:12px;padding:13px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.admin-relance-bloc h4{margin:0 0 10px;font-size:12.5px;font-weight:800}
+.admin-relance-champ{display:block;margin-bottom:9px;font-size:11.5px;font-weight:700}
+.admin-relance-champ span{display:block;margin-bottom:4px}
+.admin-relance-champ input,.admin-relance-champ textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font-size:12.5px}
+.admin-relance-champ textarea{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;line-height:1.55;resize:vertical}
+.admin-relance-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.admin-relance-actions a{text-decoration:none}

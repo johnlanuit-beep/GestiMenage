@@ -115,8 +115,30 @@
 
     <section class="admin-panel" id="tab-facturation">
       <h1>Facturation</h1>
+      <p class="admin-note">Chaque espace a sa tuile : abonnement complet en une fois, échéancier, paiements et relances. Changer le montant d’un abonnement en cours crée une nouvelle période tarifaire : les échéances passées gardent leur montant.</p>
       <div class="admin-kpis" id="facturationKpis"></div>
-      <div id="facturationList" class="admin-list"></div>
+      <details class="admin-create" id="facturationParamsBox">
+        <summary>Expéditeur des relances (coordonnées du courrier et envoi des e-mails)</summary>
+        <form id="formFacturationParams" class="admin-form" autocomplete="off">
+          <label><span>Nom de l’expéditeur</span><input name="nom" maxlength="120" placeholder="LJInformatic"></label>
+          <label><span>E-mail de contact</span><input name="email" type="email" maxlength="160" placeholder="info@exemple.be"></label>
+          <label><span>Téléphone</span><input name="telephone" maxlength="60" placeholder="+32 470 00 00 00"></label>
+          <label><span>Compte bancaire (IBAN)</span><input name="iban" maxlength="60" placeholder="BE00 0000 0000 0000"></label>
+          <label><span>Mention de bas de lettre</span><input name="mention" maxlength="200" placeholder="TVA BE0000.000.000"></label>
+          <label><span>Serveur SMTP</span><input name="smtp_server" maxlength="160" placeholder="smtp.gmail.com"></label>
+          <label><span>Port SMTP</span><input name="smtp_port" type="number" min="1" max="65535" placeholder="587 (STARTTLS) ou 465 (SSL)"></label>
+          <label><span>Nom affiché comme expéditeur</span><input name="sender_name" maxlength="120" placeholder="LJInformatic"></label>
+          <label><span>Adresse d’expédition (compte SMTP)</span><input name="username" type="email" maxlength="160" placeholder="info@exemple.be"></label>
+          <label><span>Mot de passe d’application</span><input name="password" type="password" maxlength="200" placeholder="Mot de passe d’application"></label>
+          <div class="admin-form-actions">
+            <button type="submit" class="admin-btn admin-btn-primary">Enregistrer</button>
+            <button type="button" class="admin-btn" id="testFacturationEmail">Envoyer un e-mail de test</button>
+            <span class="admin-status" id="formFacturationParamsStatus"></span>
+          </div>
+        </form>
+        <p class="admin-note">Le port décide du chiffrement : 587 = STARTTLS, 465 = SSL direct. Pour Gmail, créez un mot de passe d’application.</p>
+      </details>
+      <div id="facturationList" class="admin-facturation-list"></div>
     </section>
 
     <section class="admin-panel" id="tab-nouveautes">

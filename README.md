@@ -418,6 +418,32 @@ Chaque espace a **son dossier** `instance/backups/<clé>/` : sa rétention, sa f
 système. La sauvegarde automatique parcourt **tous les espaces actifs**. En administration, `GET
 /api/admin/espaces/<clé>/exporter` télécharge une copie cohérente de la base d’un client.
 
+## Facturation : abonnement, paiements et relances (administration)
+
+Onglet **Facturation** de l’administration (`/admin`). Chaque espace client a **sa tuile**, qui réunit tout :
+
+- **Abonnement saisi en une fois** : formule, montant, cycle (**mensuel, trimestriel, semestriel, annuel**),
+  début, prochaine échéance, statut, mode de paiement, communication / référence, notes.
+- **Modifier un abonnement en cours (montant)** : un champ **date d’effet** accompagne le formulaire. Changer le
+  montant (ou le cycle, ou la formule) **ouvre une période tarifaire** au lieu d’écraser le passé : les échéances
+  déjà dues gardent leur montant et le retard constaté ne bouge pas. L’historique des tarifs s’affiche sous le
+  formulaire.
+- **Échéancier** : une ligne par échéance depuis le début de l’abonnement, avec le montant attendu, la part payée
+  et l’état (**Payée**, **Partiellement payée**, **En retard — n jours**, **À échoir**). Un paiement solde d’abord
+  la dette **la plus ancienne**, ce qui rend le dû et le retard lisibles sans comptabilité.
+- **Paiements** : date, montant, moyen, référence, note — saisis en une fois, supprimables d’un clic (l’échéancier
+  est recalculé aussitôt). Un paiement ne peut pas être daté dans le futur.
+- **Relances** : dès qu’une échéance est en retard, trois niveaux sont proposés — **relance amiable**, **rappel
+  ferme**, **mise en demeure** — le niveau suggéré montant d’un cran à chaque relance déjà adressée. Le texte est
+  **calculé** depuis l’échéancier (montant dû, échéances en retard et jours, mode de paiement, IBAN, date limite)
+  et reste modifiable. Envoi par **lettre PDF**, par la messagerie du poste (`mailto:`) ou **directement par
+  SMTP**. Chaque relance est notée au journal de l’espace.
+- **Expéditeur des relances** (réglages de l’onglet) : nom, e-mail, téléphone, IBAN, mention de bas de lettre, et
+  serveur SMTP (serveur, port, expéditeur, mot de passe d’application — jamais renvoyé par l’API).
+
+Revenu mensuel (abonnements actifs ramenés au mois selon le cycle), encaissé et **en retard** sont rappelés en
+tête de l’onglet et sur le tableau de bord.
+
 ## Support, aide et nouveautés (menu « AIDE & SUPPORT »)
 
 - **Aide** : centre d’aide intégré, construit à partir de `docs/AIDE-CLIENT.md` (fiches réunies par thème,

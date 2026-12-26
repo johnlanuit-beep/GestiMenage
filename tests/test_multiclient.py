@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -344,7 +345,7 @@ class MultiClientTests(unittest.TestCase):
         self.assertEqual(admin.post("/api/admin/espaces/dupont/abonnement", json={
             "formule": "x", "montant": -5, "cycle": "mensuel"}, headers=entetes).status_code, 400)
         self.assertEqual(admin.post("/api/admin/espaces/dupont/abonnement", json={
-            "formule": "x", "montant": 5, "cycle": "trimestriel"}, headers=entetes).status_code, 400)
+            "formule": "x", "montant": 5, "cycle": "horaire"}, headers=entetes).status_code, 400)
         verse = admin.post("/api/admin/espaces/dupont/versements", json={
             "date": "2026-12-20", "montant": 9.9, "note": "Décembre"}, headers=entetes)
         self.assertEqual(verse.status_code, 201)
@@ -514,6 +515,179 @@ class MultiClientTests(unittest.TestCase):
             self.assertTrue(deplacee.exists(), "La copie existante doit être rangée dans le dossier de l’espace")
             self.assertEqual(deplacee.read_bytes(), b"copie")
             self.assertFalse((dossier / "backups" / "gestimenage-manual-20261226-155623.sqlite3").exists())
+
+    # ---- Facturation : échéancier, tarifs, paiements, relances -----------
+
+    @staticmethod
+    def _mois_relatif(mois: int, jour: int = 15) -> str:
+        """Date (AAAA-MM-JJ) située N mois avant aujourd’hui, au jour demandé."""
+        aujourd_hui = date.today()
+        total = aujourd_hui.month - 1 - mois
+        annee = aujourd_hui.year + total // 12
+        return date(annee, total % 12 + 1, jour).isoformat()
+
+    def test_echeancier_retard_et_paiement_affecte_au_plus_ancien(self):
+        admin = self.client_connecte("admin@exemple.be", "mot-de-passe-admin")
+        entetes = self.entetes(admin)
+        debut = self._mois_relatif(3)
+        enregistre = admin.post("/api/admin/espaces/dupont/abonnement", json={
+            "formule": "Famille", "montant": 10, "cycle": "mensuel", "debut": debut,
+            "statut": "actif", "mode_paiement": "virement", "communication": "GM-DUPONT",
+            "notes": "Payable par virement",
+        }, headers=entetes)
+        self.assertEqual(enregistre.status_code, 200)
+        fiche = admin.get("/api/admin/espaces/dupont/facturation").get_json()
+        self.assertEqual(fiche["abonnement"]["montant"], 10)
+        self.assertEqual(fiche["abonnement"]["mode_paiement"], "virement")
+        self.assertEqual(fiche["abonnement"]["communication"], "GM-DUPONT")
+        echeances = fiche["echeancier"]
+        self.assertGreaterEqual(len(echeances), 3, "Une échéance par mois depuis le début")
+        self.assertEqual(echeances[0]["date"], debut)
+        self.assertEqual(echeances[0]["statut"], "retard")
+        self.assertTrue(all(ligne["jours_retard"] > 0 for ligne in echeances))
+        self.assertEqual(fiche["totaux"]["nb_retard"], len(echeances))
+        self.assertEqual(fiche["totaux"]["retard"], 10 * len(echeances))
+        self.assertFalse(fiche["totaux"]["a_jour"])
+        # Le premier paiement solde la dette la PLUS ANCIENNE.
+        paiement = admin.post("/api/admin/espaces/dupont/versements", json={
+            "date": date.today().isoformat(), "montant": 20, "moyen": "virement",
+            "reference": "V-001", "note": "Double échéance",
+        }, headers=entetes)
+        self.assertEqual(paiement.status_code, 201)
+        fiche = paiement.get_json()
+        self.assertEqual(fiche["echeancier"][0]["statut"], "paye")
+        self.assertEqual(fiche["echeancier"][1]["statut"], "paye")
+        self.assertEqual(fiche["echeancier"][2]["statut"], "retard")
+        self.assertEqual(fiche["totaux"]["retard"], 10 * (len(echeances) - 2))
+        self.assertEqual(fiche["totaux"]["paye"], 20)
+        self.assertEqual(fiche["versements"][0]["moyen"], "virement")
+        self.assertEqual(fiche["versements"][0]["reference"], "V-001")
+        # Un versement ne peut être daté dans le futur.
+        self.assertEqual(admin.post("/api/admin/espaces/dupont/versements", json={
+            "date": "2099-01-01", "montant": 10}, headers=entetes).status_code, 400)
+
+    def test_modifier_le_montant_cree_une_periode_tarifaire(self):
+        admin = self.client_connecte("admin@exemple.be", "mot-de-passe-admin")
+        entetes = self.entetes(admin)
+        debut = self._mois_relatif(2)
+        admin.post("/api/admin/espaces/dupont/abonnement", json={
+            "formule": "Famille", "montant": 10, "cycle": "mensuel", "debut": debut,
+        }, headers=entetes)
+        self.assertEqual(len(admin.get("/api/admin/espaces/dupont/facturation").get_json()["tarifs"]), 1)
+        # Même montant : aucun bruit dans l’historique.
+        admin.post("/api/admin/espaces/dupont/abonnement", json={
+            "formule": "Famille", "montant": 10, "cycle": "mensuel", "debut": debut,
+        }, headers=entetes)
+        self.assertEqual(len(admin.get("/api/admin/espaces/dupont/facturation").get_json()["tarifs"]), 1)
+        # Nouveau montant à effet du 1er du mois prochain.
+        effet = tenancy._ajouter_mois(date.today().isoformat(), 1)[:8] + "01"
+        modifie = admin.post("/api/admin/espaces/dupont/abonnement", json={
+            "formule": "Famille", "montant": 12, "cycle": "mensuel", "debut": debut,
+            "date_effet": effet,
+        }, headers=entetes)
+        self.assertEqual(modifie.status_code, 200)
+        fiche = modifie.get_json()
+        self.assertEqual(fiche["abonnement"]["montant"], 12, "Le montant courant est le nouveau")
+        self.assertEqual(len(fiche["tarifs"]), 2)
+        self.assertEqual([t["montant"] for t in fiche["tarifs"]], [10, 12])
+        self.assertEqual(fiche["tarifs"][1]["date_effet"], effet)
+        # Les échéances déjà passées gardent l’ancien montant : le retard ne bouge pas.
+        self.assertTrue(all(ligne["montant"] == 10 for ligne in fiche["echeancier"]))
+        self.assertEqual(fiche["totaux"]["retard"], 10 * len(fiche["echeancier"]))
+        # Une date d’effet antérieure au tarif en cours est ramenée à ce tarif.
+        ancienne = admin.post("/api/admin/espaces/dupont/abonnement", json={
+            "formule": "Famille", "montant": 15, "cycle": "mensuel", "debut": debut,
+            "date_effet": "2000-01-01",
+        }, headers=entetes).get_json()
+        self.assertEqual(ancienne["tarifs"][-1]["date_effet"], effet)
+        self.assertEqual(ancienne["tarifs"][-1]["montant"], 15)
+
+    def test_relance_email_pdf_et_journal(self):
+        admin = self.client_connecte("admin@exemple.be", "mot-de-passe-admin")
+        entetes = self.entetes(admin)
+        # Sans échéance en retard, il n’y a rien à relancer.
+        admin.post("/api/admin/espaces/dupont/abonnement", json={
+            "formule": "Famille", "montant": 10, "cycle": "mensuel", "debut": self._mois_relatif(2),
+        }, headers=entetes)
+        sans_retard = admin.post("/api/admin/espaces/dupont/versements", json={
+            "date": date.today().isoformat(), "montant": 500}, headers=entetes).get_json()
+        self.assertTrue(sans_retard["totaux"]["a_jour"])
+        self.assertEqual(admin.get("/api/admin/espaces/dupont/relance?niveau=1").status_code, 400)
+        # On retire le paiement : le retard réapparaît.
+        self.assertEqual(admin.delete(
+            f"/api/admin/espaces/dupont/versements/{sans_retard['versements'][0]['id']}",
+            headers=entetes).status_code, 200)
+        # Coordonnées de l’expéditeur : elles habillent la relance.
+        parametres = admin.put("/api/admin/parametres", json={
+            "emetteur": {"nom": "LJInformatic", "email": "info@exemple.be", "telephone": "+32 470 00 00 00",
+                         "iban": "BE68 5390 0754 7034", "mention": "TVA BE0123.456.789"},
+            "email": {"smtp_server": "smtp.exemple.be", "smtp_port": 587, "username": "info@exemple.be",
+                      "password": "secret-smtp"},
+        }, headers=entetes)
+        self.assertEqual(parametres.status_code, 200)
+        self.assertTrue(parametres.get_json()["email"]["password_set"])
+        self.assertNotIn("password", parametres.get_json()["email"], "Le mot de passe SMTP ne sort jamais de l’API")
+        self.assertEqual(parametres.get_json()["emetteur"]["nom"], "LJInformatic")
+
+        apercu = admin.get("/api/admin/espaces/dupont/relance?niveau=1").get_json()["relance"]
+        self.assertEqual(apercu["destinataire"], "dupont@exemple.be")
+        self.assertEqual(apercu["niveau_libelle"], "Relance amiable")
+        self.assertGreater(apercu["montant_du"], 0)
+        self.assertIn("Total restant dû", apercu["texte"])
+        self.assertIn("LJInformatic", apercu["texte"])
+        self.assertIn("BE68 5390 0754 7034", apercu["texte"])
+        self.assertIn("Objet :", apercu["lettre"])
+        # Niveau 3 : le texte devient une mise en demeure.
+        self.assertIn("mettons en demeure",
+                      admin.get("/api/admin/espaces/dupont/relance?niveau=3").get_json()["relance"]["texte"])
+
+        # Lettre PDF : un vrai fichier PDF, avec la table des références correcte.
+        pdf = admin.get("/api/admin/espaces/dupont/relance?format=pdf&niveau=2")
+        self.assertEqual(pdf.status_code, 200)
+        self.assertEqual(pdf.mimetype, "application/pdf")
+        self.assertIn("relance-dupont-2-", pdf.headers.get("Content-Disposition", ""))
+        contenu = pdf.get_data()
+        pdf.close()
+        self.assertTrue(contenu.startswith(b"%PDF-1.4"))
+        self.assertTrue(contenu.rstrip().endswith(b"%%EOF"))
+        debut_xref = int(re.search(rb"startxref\s+(\d+)", contenu).group(1))
+        self.assertEqual(contenu[debut_xref:debut_xref + 4], b"xref", "startxref doit pointer sur la table")
+        for numero, entree in enumerate(re.findall(rb"(\d{10}) (\d{5}) ([nf])", contenu[debut_xref:])):
+            if entree[2] != b"n":
+                continue
+            attendu = ("%d 0 obj" % numero).encode("ascii")
+            self.assertEqual(contenu[int(entree[0]):int(entree[0]) + len(attendu)], attendu,
+                             f"L’objet {numero} n’est pas à la position annoncée")
+        for longueur, flux in re.findall(rb"<< /Length (\d+) >>\nstream\n(.*?)\nendstream", contenu, re.S):
+            self.assertEqual(int(longueur), len(flux), "La longueur annoncée du flux doit être exacte")
+
+        # Journal : la relance est notée, et le niveau proposé monte d’un cran.
+        note = admin.post("/api/admin/espaces/dupont/relances", json={
+            "niveau": 1, "support": "courrier",
+            "objet": apercu["objet"], "texte": apercu["texte"],
+        }, headers=entetes)
+        self.assertEqual(note.status_code, 201)
+        fiche = note.get_json()
+        self.assertEqual(len(fiche["relances"]), 1)
+        self.assertEqual(fiche["relances"][0]["support"], "courrier")
+        self.assertEqual(fiche["relances"][0]["envoye"], 0)
+        self.assertEqual(fiche["totaux"]["niveau_suggere"], 2)
+        # Envoyer par e-mail sans serveur SMTP configuré : refus explicite, rien n’est noté.
+        admin.put("/api/admin/parametres", json={"email": {"smtp_server": "", "smtp_port": 587,
+                                                           "username": ""}}, headers=entetes)
+        echec = admin.post("/api/admin/espaces/dupont/relances", json={
+            "niveau": 2, "support": "email", "envoyer": True}, headers=entetes)
+        self.assertEqual(echec.status_code, 400)
+        self.assertIn("SMTP", echec.get_json()["error"])
+        self.assertEqual(len(admin.get("/api/admin/espaces/dupont/facturation").get_json()["relances"]), 1)
+
+    def test_facturation_reservee_au_super_admin(self):
+        dupont = self.client_connecte("dupont@exemple.be", "mot-de-passe-dupont")
+        for chemin in ("/api/admin/espaces/dupont/facturation", "/api/admin/espaces/dupont/relance",
+                       "/api/admin/parametres"):
+            self.assertEqual(dupont.get(chemin).status_code, 403, chemin)
+        self.assertEqual(dupont.put("/api/admin/parametres", json={"emetteur": {"nom": "X"}}).status_code, 403)
+        self.assertEqual(dupont.post("/api/admin/espaces/dupont/relances", json={"niveau": 1}).status_code, 403)
 
     def test_interface_contenu_aide_nouveautes_support(self):
         page = self.client_connecte("dupont@exemple.be", "mot-de-passe-dupont").get("/").get_data(as_text=True)
