@@ -74,7 +74,7 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Routes HTTP / API | 181 |
 | Tables SQL | 30 |
 | Colonnes SQL | 407 |
-| Natures par défaut | 26 (9 recettes, 17 dépenses) |
+| Natures par défaut | 27 (9 recettes, 18 dépenses) |
 | Modèles de courriers de location | 4 |
 | Variables de courriers | 20 |
 | Tests automatisés | 134 |
@@ -82,7 +82,7 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Ligne de paiement proposée avant l’échéance | 3 jours ouvrables |
 | Base par défaut de l’indice santé | 2013 |
 | Durée maximale d’un renting | 60 mois |
-| Lignes de code | `app.py` : 13510 · `static/js/app.js` : 12359 · `templates/index.html` : 1883 · `static/css/app.css` : 2182 · `tests/` : 8422 |
+| Lignes de code | `app.py` : 13510 · `static/js/app.js` : 12359 · `templates/index.html` : 1883 · `static/css/app.css` : 2182 · `tests/` : 8427 |
 <!-- AUTO:CONSTATS:END -->
 
 ## 2. Glossaire
@@ -1798,7 +1798,7 @@ Les natures ci-dessous sont proposées par défaut ; l’interface les complète
 <!-- AUTO:CATEGORIES:START -->
 **Recettes** : `Salaire`, `Chèques-repas`, `Location`, `Remboursement`, `Cadeau`, `Épargne`, `Transfert`, `Autre`, `À classer`.
 
-**Dépenses** : `Logement`, `Énergie`, `Assurances`, `Santé`, `École`, `Courses`, `Transport`, `Épargne`, `Loisirs`, `Activités`, `Voyages`, `Entretien`, `Impôts`, `Crédit`, `Famille`, `Autre`, `À classer`.
+**Dépenses** : `Logement`, `Énergie`, `Assurances`, `Santé`, `École`, `Courses`, `Transport`, `Épargne`, `Loisirs`, `Activités`, `Voyages`, `Entretien`, `Impôts`, `Crédit`, `Famille`, `Vêtements`, `Autre`, `À classer`.
 <!-- AUTO:CATEGORIES:END -->
 
 ## Annexe C — Catalogue des tests
