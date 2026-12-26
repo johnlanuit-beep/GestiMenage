@@ -1,0 +1,89 @@
+services:
+  gestimenage:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    # Nom de l'image : sert aussi au tag si vous la poussez sur un registre
+    # (ex. image: moncompte/gestimenage:2026.12) et à faire « docker compose pull ».
+    image: gestimenage:latest
+    container_name: gestimenage
+    restart: unless-stopped
+    ports:
+      - "5055:5055"
+    environment:
+      TZ: Europe/Brussels
+      GESTIMENAGE_DB: /app/instance/gestimenage.sqlite3
+      # Adresse publique : Google exige une URI de redirection HTTPS (sans cette variable,
+      # l'URI calculée est en http:// → Google refuse : « redirect_uri_mismatch »).
+      GESTIMENAGE_BASE_URL: "https://gestimenage.ljinformatic.be"
+      # Derrière le proxy inversé Synology (reconnaît X-Forwarded-Proto / X-Forwarded-Host,
+      # et pose le cookie de session en Secure).
+      GESTIMENAGE_TRUST_PROXY: "1"
+      # Connexion : la clé de session est créée dans instance/secret_key au premier démarrage
+      # (sauvegardée avec instance/). Décommentez pour la fixer vous-même :
+      # GESTIMENAGE_SECRET_KEY: "remplacez-par-64-caracteres-aleatoires"
+      # Code de première configuration : affiché dans les journaux s'il est vide.
+      # GESTIMENAGE_SETUP_CODE: "MON-CODE-2026"
+      # Cookie « Secure » forcé : uniquement si TOUS les accès passent par HTTPS
+      # (laissez commenté pour garder l'accès local en HTTP : la détection est automatique).
+      # GESTIMENAGE_SECURE_COOKIES: "1"
+      # Lien « Découvrir GestiMénage » affiché sur l'écran de connexion réel, pointant vers la démo
+      # publique (service gestimenage-demo ci-dessous) — selon le mode de publication retenu :
+      # GESTIMENAGE_DEMO_URL: "https://demo.ljinformatic.be/login"
+      # GESTIMENAGE_DEMO_URL: "https://gestimenage.ljinformatic.be:5056/login"
+    volumes:
+      # Les données vivent sur le NAS, hors de l'image : base SQLite + caches.
+      - ./instance:/app/instance
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5055/', timeout=4)"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # Instance de démonstration publique (portail gestimenage.ljinformatic.be).
+  # Base FICTIVE reconstruite au démarrage, strictement en lecture seule :
+  # l’invité se connecte sans mot de passe et ne peut que consulter les écrans.
+  # Volontairement sur un autre port pour être exposée à part sur le proxy inversé.
+  gestimenage-demo:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: gestimenage-demo:latest
+    container_name: gestimenage-demo
+    restart: unless-stopped
+    ports:
+      # 5056 sur toutes les interfaces : permet de tester depuis le réseau local
+      # (http://192.168.1.224:5056/login) et de créer la règle de proxy inversé.
+      # Aucune redirection de ce port n'existe sur la box : il n'est PAS exposé sur Internet.
+      - "5056:5055"
+    environment:
+      TZ: Europe/Brussels
+      GESTIMENAGE_DEMO: "1"
+      GESTIMENAGE_DEMO_DB: /app/instance-demo/gestimenage-demo.sqlite3
+      # Derrière le proxy inversé HTTPS du portail :
+      GESTIMENAGE_TRUST_PROXY: "1"
+      GESTIMENAGE_BASE_URL: "https://gestimenage.ljinformatic.be"
+      # Lien discret vers l’accès gestionnaire (instance réelle) affiché sur l’écran de démo :
+      # GESTIMENAGE_PROD_URL: "https://gestimenage.xxx.synology.me:5055/login"
+      # Clé de session propre à la démo (facultative : sinon instance-demo/secret_key).
+      # GESTIMENAGE_SECRET_KEY: "remplacez-par-64-caracteres-aleatoires"
+    volumes:
+      # Volume nommé : Docker le crée tout seul (aucun dossier à préparer sur l'hôte).
+      # La base démo ne touche jamais ./instance (données réelles).
+      - gestimenage-demo-data:/app/instance-demo
+      # Variante « dossier visible sur le NAS » (il faut alors créer le dossier AVANT
+      # de lancer, sinon Docker error « Bind mount failed: … does not exist ») :
+      #   mkdir -p /volume1/docker/gestimenage/instance-demo
+      # puis remplacer la ligne ci-dessus par :
+      # - ./instance-demo:/app/instance-demo
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5055/login', timeout=4)"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+# Volumes nommés (gérés par Docker : « docker volume ls », « docker volume rm »).
+volumes:
+  gestimenage-demo-data:

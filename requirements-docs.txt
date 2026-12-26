@@ -1,0 +1,3 @@
+# Dépendances uniquement nécessaires à la génération de la documentation
+# (analyse fonctionnelle PDF). Elles ne sont pas requises pour exécuter l’application.
+reportlab>=4.0,<6.0

@@ -1,0 +1,5 @@
+# Les fichiers sont conservés tels quels (fins de ligne comprises) : le projet
+# mêle volontairement CRLF (Python, gabarits) et LF (JS, CSS, Markdown) et les
+# outils de contrôle (générateur d’analyse, tests) lisent les octets réels.
+* -text
+*.pdf binary

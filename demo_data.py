@@ -1,0 +1,1405 @@
+"""Jeu de données fictif du mode démo de GestiMénage.
+
+Le module est volontairement autonome (il n’importe pas `app.py`) : il ne manipule que la
+base SQLite déjà créée par `init_db()`. `seed_demo()` vide les tables puis reconstruit une
+famille fictive complète et cohérente :
+
+- membres (identité, situation sociale, primes, parcours, langues, CV) ;
+- comptes du foyer et des membres (comptes courants, épargnes, compte titre, gestion
+  discrétionnaire, compte spécial de projet, épargne gelée) ;
+- biens (maison familiale, appartement en location avec bail et loyers, garage en location) ;
+- emprunts (crédit maison, crédit voiture, crédit travaux, renting financier) ;
+- récurrences, deux années d’opérations (avec ventilations et transferts) et soldes
+  mensuels qui suivent réellement les opérations ;
+- projets (étapes, suivi, liens, automatisations) et voyages (dont souvenirs et annulé).
+
+`DEMO_SEED_VERSION` est stocké dans les réglages : quand il change, la base démo est
+reconstruite au démarrage — chaque nouveauté livrée se retrouve donc dans la démo.
+"""
+
+from __future__ import annotations
+
+import base64
+import calendar
+import json
+import sqlite3
+from datetime import date, timedelta
+
+DEMO_SEED_VERSION = 3
+
+TABLES_TO_CLEAR = (
+    "allocations", "transactions", "recurring", "month_balances",
+    "rent_payments", "rent_year_archives", "property_tenancies", "property_owners", "properties",
+    "loan_payments", "loans", "project_links", "project_events", "project_steps",
+    "household_projects", "trips", "health_records", "health_practitioners", "household_pets",
+    "insurance_policy_history", "insurance_policies", "insurance_companies",
+    "leisure_history", "leisure_activities", "household_events",
+    "member_social_events", "member_languages",
+    "savings_accounts", "members", "app_settings",
+)
+
+
+# ---------------------------------------------------------------------------
+# Calendrier, calculs d’emprunt
+# ---------------------------------------------------------------------------
+
+def _shift(year: int, month: int, delta: int) -> tuple[int, int]:
+    total = year * 12 + (month - 1) + delta
+    return total // 12, total % 12 + 1
+
+
+def _period(year: int, month: int) -> str:
+    return f"{year}-{month:02d}"
+
+
+def _date(year: int, month: int, day: int) -> date:
+    """Date bornée au dernier jour du mois (les jours 29–31 sont ramenés le 28)."""
+    return date(year, month, min(day, 28))
+
+
+def _imputation(day: date, pivot: int) -> str:
+    """Mois d’imputation d’une opération (même règle que l’application)."""
+    year, month = day.year, day.month
+    if pivot > 1 and day.day < pivot:
+        year, month = _shift(year, month, -1)
+    return f"{year}-{month:02d}"
+
+
+def _months_between(first: date, today: date) -> int:
+    """Nombre d’échéances mensuelles écoulées depuis une première échéance."""
+    months = (today.year - first.year) * 12 + (today.month - first.month)
+    if today.day < first.day:
+        months -= 1
+    return max(0, months + 1)
+
+
+def _annuity(principal: float, annual_rate: float, months: int) -> float:
+    rate = max(0.0, annual_rate) / 100.0 / 12.0
+    if principal <= 0 or months <= 0:
+        return 0.0
+    if rate <= 0:
+        return round(principal / months, 2)
+    return round(principal * rate / (1.0 - (1.0 + rate) ** (-months)), 2)
+
+
+def _amortization(principal: float, annual_rate: float, months: int,
+                  first_payment: date, count: int, payment: float | None = None) -> list[dict]:
+    """Échéances d’un prêt amortissable : capital, intérêts et solde restant après."""
+    rate = max(0.0, annual_rate) / 100.0 / 12.0
+    payment = _annuity(principal, annual_rate, months) if payment is None else payment
+    balance = principal
+    rows: list[dict] = []
+    year, month = first_payment.year, first_payment.month
+    for index in range(max(0, min(months, count))):
+        interest = round(balance * rate, 2)
+        capital = round(payment - interest, 2)
+        if index == months - 1:
+            capital = round(balance, 2)
+        balance = round(max(0.0, balance - capital), 2)
+        rows.append({"date": _date(year, month, first_payment.day), "capital": capital,
+                     "interest": interest, "balance": balance})
+        year, month = _shift(year, month, 1)
+    return rows
+
+
+def _implied_monthly_rate(principal: float, payment: float, count: int, residual: float) -> float:
+    """Taux mensuel implicite d’un renting (formule TAUX : loyer, nombre de loyers, rachat)."""
+    if principal <= 0 or payment <= 0 or count <= 0:
+        return 0.0
+
+    def present(rate: float) -> float:
+        if rate <= 0:
+            return payment * count + residual
+        return payment * (1.0 - (1.0 + rate) ** (-count)) / rate + residual * (1.0 + rate) ** (-count)
+
+    low, high = 0.0, 1.0
+    if present(high) > principal:
+        return high
+    for _ in range(200):
+        mid = (low + high) / 2.0
+        if present(mid) > principal:
+            low = mid
+        else:
+            high = mid
+    return (low + high) / 2.0
+
+
+def _renting_schedule(principal: float, payment: float, residual: float, count: int,
+                      first_payment: date, elapsed: int) -> tuple[float, list[dict]]:
+    """Échéancier d’un renting : loyers mensuels amortissant le capital jusqu’à la valeur de rachat."""
+    rate = _implied_monthly_rate(principal, payment, count, residual)
+    balance = principal
+    rows: list[dict] = []
+    year, month = first_payment.year, first_payment.month
+    for index in range(max(0, min(count, elapsed))):
+        interest = round(balance * rate, 2)
+        capital = round(payment - interest, 2)
+        balance = round(max(residual, balance - capital), 2)
+        rows.append({"date": _date(year, month, first_payment.day), "capital": capital,
+                     "interest": interest, "balance": balance})
+        year, month = _shift(year, month, 1)
+    return rate, rows
+
+
+# ---------------------------------------------------------------------------
+# Outils d’insertion
+# ---------------------------------------------------------------------------
+
+def _insert(conn: sqlite3.Connection, table: str, **fields) -> int:
+    columns = ", ".join(fields)
+    marks = ", ".join("?" for _ in fields)
+    cursor = conn.execute(f"INSERT INTO {table}({columns}) VALUES({marks})", tuple(fields.values()))
+    return cursor.lastrowid
+
+
+def _set_setting(conn: sqlite3.Connection, key: str, value) -> None:
+    conn.execute(
+        "INSERT INTO app_settings(key, value, updated_at) VALUES(?, ?, CURRENT_TIMESTAMP) "
+        "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=CURRENT_TIMESTAMP",
+        (key, json.dumps(value, ensure_ascii=False)),
+    )
+
+
+def _portrait(background: str, skin: str, hair: str, shirt: str, long_hair: bool = False) -> str:
+    """Portrait fictif du jeu démo : un visage souriant dessiné en SVG (data URL base64)."""
+    if long_hair:
+        hair_shape = (f'<path d="M26 58c-4-26 12-38 34-38s38 12 34 38c-1 6-3 11-6 14 2-20-10-30-28-30'
+                      f's-30 10-28 30c-3-3-5-8-6-14z" fill="{hair}"/>')
+    else:
+        hair_shape = (f'<path d="M32 50c2-16 12-26 28-26s26 10 28 26c-8-10-17-14-28-14s-20 4-28 14z" '
+                      f'fill="{hair}"/>')
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">'
+        f'<rect width="120" height="120" rx="60" fill="{background}"/>'
+        f'<circle cx="60" cy="52" r="30" fill="{skin}"/>'
+        f'{hair_shape}'
+        '<circle cx="49" cy="53" r="3.6" fill="#2f2a26"/>'
+        '<circle cx="71" cy="53" r="3.6" fill="#2f2a26"/>'
+        '<path d="M50 66q10 8 20 0" stroke="#8a4b3c" stroke-width="3" fill="none" stroke-linecap="round"/>'
+        f'<path d="M16 120c0-24 20-36 44-36s44 12 44 36z" fill="{shirt}"/>'
+        '</svg>'
+    )
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
+
+
+# ---------------------------------------------------------------------------
+# Jeu de données
+# ---------------------------------------------------------------------------
+
+def seed_demo(conn: sqlite3.Connection, today: date | None = None) -> dict:
+    """Vide les tables et reconstruit le jeu de données fictif. Retourne un résumé."""
+    today = today or date.today()
+    year, month = today.year, today.month
+    previous_year = year - 1
+    pivot = 25
+    conn.execute("PRAGMA foreign_keys = OFF")
+    for table in TABLES_TO_CLEAR:
+        try:
+            conn.execute(f"DELETE FROM {table}")
+        except sqlite3.OperationalError:
+            pass
+    try:
+        conn.execute("DELETE FROM sqlite_sequence")
+    except sqlite3.OperationalError:
+        pass
+
+    # ---- Réglages -------------------------------------------------------
+    _set_setting(conn, "theme", "light")
+    _set_setting(conn, "palette", "emeraude")
+    _set_setting(conn, "pivot_day", pivot)
+    # La démo montre toutes les sections : Emprunts, Projets et Voyages activés.
+    _set_setting(conn, "sidebar_options", {"emprunts": True, "assurances": True, "projets": True,
+                                           "voyages": True, "loisirs": True, "sante": True})
+
+    # ---- Membres --------------------------------------------------------
+    camille = _insert(
+        conn, "members", name="Camille Renard", active=1, relationship="Mère", dependent=0,
+        marital_status="Marié", birth_date="1984-05-12", position=0, social_status="Travailleur salarié",
+        social_since="2015-09-01", employer="AXA Banque Belgique", sector="Finance / assurances",
+        job_title="Responsable crédits hypothécaires", work_regime="Temps plein",
+        salary_gross=3900, salary_net=2650, prime_13th=100, prime_holiday=92, prime_annual=500,
+        meal_voucher_value=8, meal_voucher_days=20, meal_voucher_share=50, study_level="Master",
+        study_field="Sciences économiques", school="UCLouvain", study_end="2008-06-30", social_goal="",
+        social_note="Télétravail deux jours par semaine.", email="camille.renard@example.be",
+        phone="+32 470 11 22 33", city="Uccle",
+        cv_profile="Responsable crédits hypothécaires, 11 ans d’expérience dans la banque de détail.",
+        cv_skills="Crédit hypothécaire\nAnalyse financière\nGestion d’équipe\nExcel avancé",
+        photo=_portrait("#e9f5ef", "#f2c9a8", "#6b4226", "#14856b", long_hair=True),
+        photo_style="normal",
+    )
+    thomas = _insert(
+        conn, "members", name="Thomas Renard", active=1, relationship="Père", dependent=0,
+        marital_status="Marié", birth_date="1981-11-03", position=1, social_status="Indépendant",
+        social_since="2012-04-01", employer="Atelier Renard — Architectes", sector="Services aux entreprises",
+        job_title="Architecte associé", work_regime="Temps plein", salary_gross=5200, salary_net=3700,
+        prime_13th=0, prime_holiday=0, prime_annual=0, meal_voucher_value=0, meal_voucher_days=0,
+        meal_voucher_share=0, study_level="Master", study_field="Architecture",
+        school="La Cambre Horta — ULB", study_end="2006-06-30", social_goal="",
+        social_note="Société en personne physique — acomptes trimestriels.", email="thomas.renard@example.be",
+        phone="+32 472 44 55 66", city="Uccle",
+        cv_profile="Architecte associé, spécialisé en réhabilitation et logement collectif.",
+        cv_skills="Conception architecturale\nPermis d’urbanisme\nSuivi de chantier\nAutoCAD, Revit",
+        photo=_portrait("#edf2fc", "#eec4a2", "#3a2d25", "#4b78cf"),
+        photo_style="normal",
+    )
+    lea = _insert(
+        conn, "members", name="Léa Renard", active=1, relationship="Fille", dependent=1,
+        marital_status="Célibataire", birth_date="2010-02-20", position=2, social_status="Étudiant",
+        social_since="2023-09-01", employer="", sector="", job_title="Élève en secondaire supérieur",
+        work_regime="", salary_gross=0, salary_net=0, prime_13th=0, prime_holiday=0, prime_annual=0,
+        meal_voucher_value=0, meal_voucher_days=0, meal_voucher_share=0, study_level="Secondaire supérieur",
+        study_field="Sciences", school="Athénée Royal de Woluwe-Saint-Lambert", study_end="2028-06-30",
+        social_goal="Réussir son CESS et intégrer des études de médecine vétérinaire.",
+        social_note="Cours particulier de mathématiques le mercredi.", email="lea.renard@example.be",
+        phone="", city="Uccle",
+        cv_profile="Étudiante en 5e secondaire, sciences fortes, passionnée de biologie animale.",
+        cv_skills="Anglais C1\nNéerlandais A2\nExcel\nPhotographie",
+        photo=_portrait("#fcf0ed", "#f6cfb2", "#a8692d", "#df725f", long_hair=True),
+        photo_style="cartoon",
+    )
+    hugo = _insert(
+        conn, "members", name="Hugo Renard", active=1, relationship="Fils", dependent=1,
+        marital_status="Célibataire", birth_date="2014-09-07", position=3, social_status="Étudiant",
+        social_since="2020-09-01", employer="", sector="", job_title="Élève en secondaire inférieur",
+        work_regime="", salary_gross=0, salary_net=0, prime_13th=0, prime_holiday=0, prime_annual=0,
+        meal_voucher_value=0, meal_voucher_days=0, meal_voucher_share=0, study_level="Secondaire inférieur",
+        study_field="", school="Athénée Royal de Woluwe-Saint-Lambert", study_end="2034-06-30",
+        social_goal="Passer son permis de conduire à 18 ans.", social_note="Club de football le samedi matin.",
+        email="", phone="", city="Uccle",
+        cv_profile="Élève en 1re secondaire, passionné de football et d’informatique.",
+        cv_skills="Anglais A2\nInformatique\nFootball",
+        photo=_portrait("#f5efdf", "#f4cba9", "#7a5a35", "#bd8b39"),
+        photo_style="cartoon",
+    )
+
+    # Parcours de vie : professionnel, scolaire et projets.
+    for track, start, end, kind, title, employer, job_title, level, gross, net, note in (
+        ("professionnel", "2012-04-01", "", "Embauche", "Architecte indépendant", "Atelier Renard — Architectes",
+         "Architecte indépendant", "", 4200, 3000, "Début d’activité à titre principal."),
+        ("professionnel", "2019-01-01", "", "Revalorisation", "Revalorisation des honoraires",
+         "Atelier Renard — Architectes", "Architecte", "", 4800, 3400, ""),
+        ("professionnel", "2025-01-01", "", "Poste", "Architecte associé", "Atelier Renard — Architectes",
+         "Architecte associé", "", 5200, 3700, "Association avec deux confrères."),
+        ("projet", "2021-03-01", "2021-12-15", "Projet", "Réhabilitation d’une ferme à Wavre",
+         "Atelier Renard — Architectes", "Architecte responsable", "", 0, 0, "Huit logements, onze mois de chantier."),
+        ("projet", "2024-09-01", "2025-06-30", "Projet", "Extension du cabinet",
+         "Atelier Renard — Architectes", "Architecte associé", "", 0, 0, "120 m² d’extension, permis obtenu en 2024."),
+    ):
+        _insert(conn, "member_social_events", member_id=thomas, track=track, date=start, end_date=end,
+                kind=kind, title=title, employer=employer, job_title=job_title, level=level,
+                salary_gross=gross, salary_net=net, note=note)
+    for track, start, end, kind, title, employer, job_title, level, gross, net, note in (
+        ("professionnel", "2015-09-01", "", "Embauche", "Analyste crédit", "AXA Banque Belgique",
+         "Analyste crédit", "", 3100, 2100, ""),
+        ("professionnel", "2019-04-01", "", "Promotion", "Responsable crédits hypothécaires",
+         "AXA Banque Belgique", "Responsable crédits hypothécaires", "", 3500, 2400, "Équipe de six personnes."),
+        ("professionnel", "2024-01-01", "", "Revalorisation", "Responsable crédits hypothécaires",
+         "AXA Banque Belgique", "Responsable crédits hypothécaires", "", 3900, 2650, "Augmentation de 11 %."),
+    ):
+        _insert(conn, "member_social_events", member_id=camille, track=track, date=start, end_date=end,
+                kind=kind, title=title, employer=employer, job_title=job_title, level=level,
+                salary_gross=gross, salary_net=net, note=note)
+    for start, end, kind, title, level, note in (
+        ("2024-09-01", "2025-06-30", "Année scolaire", "4e secondaire — Sciences", "Secondaire supérieur", ""),
+        ("2025-09-01", "2026-06-30", "Année scolaire", "5e secondaire — Sciences", "Secondaire supérieur", ""),
+        ("2025-10-01", "2025-12-20", "Échange", "Échange linguistique — Victoria High School",
+         "Secondaire supérieur", "Trois mois d’échange en anglais au Canada."),
+    ):
+        _insert(conn, "member_social_events", member_id=lea, track="scolarite", date=start, end_date=end,
+                kind=kind, title=title, employer="Victoria High School, Canada" if kind == "Échange" else
+                "Athénée Royal de Woluwe-Saint-Lambert", level=level, note=note)
+    _insert(conn, "member_social_events", member_id=hugo, track="scolarite", date="2025-09-01",
+            end_date="2026-06-30", kind="Année scolaire", title="1re secondaire",
+            employer="Athénée Royal de Woluwe-Saint-Lambert", level="Secondaire inférieur", note="")
+
+    # Langues (niveau CECRL).
+    for member_id, language, cefr, certification, note in (
+        (camille, "Français", "Langue maternelle", "", ""),
+        (camille, "Anglais", "C1", "Cambridge CAE", ""),
+        (camille, "Néerlandais", "B2", "Certificat Selor", ""),
+        (thomas, "Français", "Langue maternelle", "", ""),
+        (thomas, "Anglais", "B2", "", ""),
+        (thomas, "Allemand", "B1", "", ""),
+        (lea, "Français", "Langue maternelle", "", ""),
+        (lea, "Anglais", "C1", "Cambridge Advanced", ""),
+        (lea, "Néerlandais", "A2", "", ""),
+        (lea, "Espagnol", "A2", "", "Cours depuis la 3e secondaire."),
+        (hugo, "Français", "Langue maternelle", "", ""),
+        (hugo, "Anglais", "A2", "", ""),
+    ):
+        _insert(conn, "member_languages", member_id=member_id, language=language, cefr_level=cefr,
+                certification=certification, note=note)
+
+    # ---- Comptes --------------------------------------------------------
+    def account(name: str, account_type: str, balance: float, member_id: int | None, bank: str,
+                position: int, **extra) -> int:
+        return _insert(conn, "savings_accounts", name=name, bank=bank, member_id=member_id,
+                       account_type=account_type, balance=balance, target=extra.get("target"),
+                       invested=extra.get("invested"), notes=extra.get("notes", ""),
+                       account_number=extra.get("account_number", ""),
+                       status=extra.get("status", "Actif"),
+                       operations_account=extra.get("operations_account", 0),
+                       default_operations_account=extra.get("default_operations_account", 0),
+                       active=1, position=position)
+
+    caution = account("Épargne nantie (caution)", "Épargne", 2500, thomas, "KBC", 4,
+                      notes="Caution locative nantie — libération soumise à l’accord de la banque.",
+                      status="Gelé")
+    precaution = account("Épargne de précaution", "Épargne", 12400, None, "Belfius", 1, target=15000,
+                         notes="Trois mois de dépenses — ne pas toucher sauf imprévu.")
+    renovation = account("Réserve rénovation", "Compte spécial", 8500, None, "Belfius", 2, target=16000,
+                         notes="Épargne dédiée au projet de rénovation de la cuisine.")
+    voiture_reserve = account("Projet : Voiture électrique", "Compte spécial", 4500, None, "Belfius", 3,
+                              target=20000, notes="Compte dédié au projet « Voiture électrique ».")
+    camille_savings = account("Épargne Camille", "Épargne", 7800, camille, "ING", 1, target=12000)
+    thomas_savings = account("Épargne Thomas", "Épargne", 18200, thomas, "KBC", 1)
+    account("Portefeuille actions Belgique", "Compte titre", 24500, thomas, "Bolero", 2, invested=19800,
+            notes="Dividendes réinvestis.")
+    account("Mandat géré", "Gestion discrétionnaire", 86000, thomas, "KBC Private", 3, invested=72000,
+            notes="Mandat confié à KBC Private — toute sortie exige une demande écrite.")
+    account("Compte courant professionnel", "Compte courant", 6120, thomas, "KBC", 0)
+    account("Compte courant Camille", "Compte courant", 2350, camille, "ING", 0)
+    account("Compte courant Hugo", "Compte courant", 320, hugo, "ING", 0, notes="Argent de poche et anniversaires.")
+    account("Compte courant Léa", "Compte courant", 540, lea, "ING", 0)
+
+    # ---- Biens ----------------------------------------------------------
+    maison = _insert(
+        conn, "properties", member_id=camille, name="Maison familiale", address="12 avenue des Églises, 1180 Uccle",
+        origin="Achat", property_type="Maison", purchase_value=520000, current_value=610000, state="Bon",
+        has_loan=1, loan_start="2016-06-15", loan_end="2036-06-15", loan_amount=380000, loan_monthly=1950.70,
+        notes="Rénovée en 2021 (toiture et chaudière).", surface_m2=165, bedrooms=4, facades=3,
+        land_area_m2=420, land_depth=0, land_length=0, land_width=0, land_status="", floor_number="",
+        occupancy="Résidence principale", lease_type="", rent_amount=None, rent_charges=None, rent_account="",
+        cadastral_income=2150, solar_panels=1, garage=1, pool=0, pool_type="", cellar=1, peb="C",
+        energy_sources=json.dumps(["Gaz", "Électricité"], ensure_ascii=False), standing="Élevé",
+        equipped_kitchen=1, garage_area_m2=22, cellar_area_m2=14, parking_area_m2=0,
+        annexes="Jardin 180 m², terrasse couverte", purchase_year=2016,
+        latitude=50.8000, longitude=4.3450, commune_name="Uccle", nis_code="21009", market_json="", active=1,
+    )
+    appartement = _insert(
+        conn, "properties", member_id=camille, name="Appartement meublé — Liège",
+        address="45 rue Sainte-Marguerite, 4000 Liège", origin="Achat", property_type="Appartement",
+        purchase_value=185000, current_value=215000, state="Bon", has_loan=1, loan_start="2019-05-01",
+        loan_end="2039-05-01", loan_amount=120000, loan_monthly=720.00,
+        notes="Bail en cours depuis septembre 2023.", surface_m2=78, bedrooms=2, facades=1,
+        land_area_m2=0, land_depth=0, land_length=0, land_width=0, land_status="", floor_number="3",
+        occupancy="En location", lease_type="Bail de résidence principale (9 ans)", rent_amount=850,
+        rent_charges=45, rent_account="Compte courant du ménage", cadastral_income=1450,
+        solar_panels=0, garage=0, pool=0, pool_type="", cellar=1, peb="D",
+        energy_sources=json.dumps(["Électricité"], ensure_ascii=False), standing="Normal",
+        equipped_kitchen=1, garage_area_m2=0, cellar_area_m2=6, parking_area_m2=0, annexes="",
+        purchase_year=2019, latitude=50.6326, longitude=5.5797, commune_name="Liège", nis_code="62063",
+        market_json="", active=1,
+    )
+    garage = _insert(
+        conn, "properties", member_id=camille, name="Garage — Namur", address="8 rue de Bruxelles, 5000 Namur",
+        origin="Achat", property_type="Garage", purchase_value=22000, current_value=26000, state="Bon",
+        has_loan=0, loan_start="", loan_end="", loan_amount=None, loan_monthly=None, notes="",
+        surface_m2=18, bedrooms=0, facades=0, land_area_m2=0, land_depth=0, land_length=0, land_width=0,
+        land_status="", floor_number="", occupancy="En location", lease_type="Bail de garage (1 an)",
+        rent_amount=75, rent_charges=0, rent_account="Compte courant du ménage", cadastral_income=120,
+        solar_panels=0, garage=0, pool=0, pool_type="", cellar=0, peb="", energy_sources="", standing="",
+        equipped_kitchen=0, garage_area_m2=0, cellar_area_m2=0, parking_area_m2=0, annexes="",
+        purchase_year=2021, latitude=50.4669, longitude=4.8675, commune_name="Namur", nis_code="92094",
+        market_json="", active=1,
+    )
+    for property_id in (maison, appartement, garage):
+        for member_id in (camille, thomas):
+            _insert(conn, "property_owners", property_id=property_id, member_id=member_id)
+
+    # Baux : un bail actif (appartement), un bail terminé (historique), un bail de garage actif.
+    _insert(conn, "property_tenancies", property_id=appartement, status="ended", first_name="Marc",
+            last_name="Leclerc", birth_date="1985-07-22", marital_status="Célibataire", household_json="[]",
+            start_date="2020-03-01", confidence=4, comment="Ancien locataire, parti à Bruxelles.",
+            manager_type="Propriétaire", rent_due_day=5, rent_base=780, index_base=116.4, index_current=116.4,
+            index_month="2020-03", auto_index=1, deposit_amount=1560, deposit_type="Compte bloqué (banque)",
+            deposit_date="2020-03-01", end_date="2023-08-31", end_reason="Fin de bail",
+            end_comment="Déménagement à Bruxelles.")
+    bail_appartement = _insert(
+        conn, "property_tenancies", property_id=appartement, status="current", first_name="Julie",
+        last_name="Dubois", birth_date="1992-03-18", marital_status="Célibataire", household_json="[]",
+        start_date="2023-09-01", confidence=5, comment="Locataire sérieuse, virement automatique le 5.",
+        manager_type="Propriétaire", tenant_email="julie.dubois@example.be", tenant_phone="+32 471 22 33 44",
+        rent_due_day=5, rent_base=850, rent_payable=None, index_base=118.5, index_current=121.2,
+        index_month="2025-09", auto_index=1, deposit_amount=1700, deposit_type="Compte bloqué (banque)",
+        deposit_date="2023-09-01",
+    )
+    bail_garage = _insert(
+        conn, "property_tenancies", property_id=garage, status="current", first_name="Karim",
+        last_name="Benali", birth_date="1979-11-30", marital_status="Marié", household_json="[]",
+        start_date="2022-01-01", confidence=4, comment="", manager_type="Propriétaire",
+        tenant_email="karim.benali@example.be", tenant_phone="+32 476 55 66 77", rent_due_day=1,
+        rent_base=75, rent_payable=None, index_base=116.4, index_current=121.2, index_month="2025-01",
+        auto_index=0, deposit_amount=150, deposit_type="Espèces", deposit_date="2022-01-01",
+    )
+
+    def due_date_for(period: str, day_number: int) -> str:
+        year_p, month_p = int(period[:4]), int(period[5:7])
+        last_day = calendar.monthrange(year_p, month_p)[1]
+        return date(year_p, month_p, min(day_number, last_day)).isoformat()
+
+    def rent_payments(property_id: int, tenancy_id: int, amount: float, due_day: int) -> None:
+        """Douze mois de loyers : payés, un mois partiel et le mois en cours selon l’échéance."""
+        for delta in range(11, -1, -1):
+            py, pm = _shift(year, month, -delta)
+            period = _period(py, pm)
+            due = due_date_for(period, due_day)
+            if due > today.isoformat():
+                continue
+            paid_date = (date.fromisoformat(due) + timedelta(days=1)).isoformat()
+            if delta == 0:
+                # Le loyer du mois en cours n’est pas encore reçu (échéance passée).
+                continue
+            if property_id == appartement and delta == 6:
+                _insert(conn, "rent_payments", property_id=property_id, tenancy_id=tenancy_id, period=period,
+                        due_date=due, expected_amount=amount, amount=600.0, paid_date=paid_date,
+                        method="Virement", note="Acompte — solde promis le mois suivant.")
+                continue
+            _insert(conn, "rent_payments", property_id=property_id, tenancy_id=tenancy_id, period=period,
+                    due_date=due, expected_amount=amount, amount=amount, paid_date=paid_date,
+                    method="Virement", note="")
+
+    rent_payments(appartement, bail_appartement, 850.0, 5)
+    rent_payments(garage, bail_garage, 75.0, 1)
+
+    # ---- Emprunts et renting --------------------------------------------
+    def loan(label: str, loan_type: str, financing_type: str, lender: str, loan_number: str,
+             member_id: int | None, property_id: int | None, purpose: str, principal: float,
+             interest_rate: float, duration_months: int, start_date: str, first_payment_date: str,
+             payment_day: int, monthly_payment: float, insurance_monthly: float, file_fees: float,
+             notes: str = "", residual_value: float = 0.0, first_rent: float = 0.0, vat_rate: float = 0.0) -> int:
+        return _insert(
+            conn, "loans", label=label, loan_type=loan_type, financing_type=financing_type, lender=lender,
+            loan_number=loan_number, member_id=member_id, property_id=property_id, purpose=purpose,
+            principal=principal, interest_rate=interest_rate, duration_months=duration_months,
+            start_date=start_date, first_payment_date=first_payment_date, payment_day=payment_day,
+            monthly_payment=monthly_payment, residual_value=residual_value, first_rent=first_rent,
+            vat_rate=vat_rate, insurance_monthly=insurance_monthly, file_fees=file_fees, notes=notes,
+            active=1,
+        )
+
+    def loan_payments(loan_id: int, rows: list[dict], method: str = "Prélèvement") -> None:
+        for row in rows:
+            _insert(conn, "loan_payments", loan_id=loan_id, date=row["date"].isoformat(), amount=row["amount"],
+                    capital_part=row["capital"], interest_part=row["interest"],
+                    insurance_part=row.get("insurance", 0.0), fees_part=0.0, rent_part=row.get("rent", 0.0),
+                    method=method, note=row.get("note", ""))
+
+    # Crédit maison : 380 000 € sur 240 mois à 2,15 % depuis juillet 2016.
+    taux_maison, mensualite_maison = 2.15, _annuity(380000, 2.15, 240)
+    premiere_maison = date(2016, 7, 1)
+    maison_loan = loan(
+        "Crédit maison — Maison familiale", "Maison", "credit", "Belfius Banque", "2016-778899", thomas, maison,
+        "Achat de la maison familiale à Uccle", 380000, taux_maison, 240, "2016-06-15", "2016-07-01", 1,
+        mensualite_maison, 48.0, 3200.0, "Taux fixe — remboursement anticipé possible sans indemnité.",
+    )
+    echeances_maison = _amortization(380000, taux_maison, 240, premiere_maison,
+                                     _months_between(premiere_maison, today), mensualite_maison)
+    loan_payments(maison_loan, [
+        {"date": item["date"], "amount": round(mensualite_maison + 48.0, 2), "capital": item["capital"],
+         "interest": item["interest"], "insurance": 48.0}
+        for item in echeances_maison
+    ])
+
+    # Crédit voiture : 28 000 € sur 60 mois à 4,49 % depuis avril 2024.
+    premiere_voiture = date(2024, 4, 5)
+    mensualite_voiture = _annuity(28000, 4.49, 60)
+    voiture_loan = loan(
+        "Crédit voiture — Peugeot 3008", "Voiture", "credit", "Cofidis", "COF-445566", camille, None,
+        "Achat d’une voiture familiale d’occasion", 28000, 4.49, 60, "2024-03-10", "2024-04-05", 5,
+        mensualite_voiture, 22.0, 250.0,
+    )
+    echeances_voiture = _amortization(28000, 4.49, 60, premiere_voiture,
+                                      _months_between(premiere_voiture, today), mensualite_voiture)
+    loan_payments(voiture_loan, [
+        {"date": item["date"], "amount": round(mensualite_voiture + 22.0, 2), "capital": item["capital"],
+         "interest": item["interest"], "insurance": 22.0}
+        for item in echeances_voiture
+    ])
+
+    # Renting Tesla : 52 000 € sur 48 mois, valeur de rachat 21 000 €, premier loyer 6 500 €, loyer 790 €.
+    premiere_rente = date(2025, 12, 1)
+    _taux_renting, echeances_renting = _renting_schedule(52000, 790.0, 21000.0, 47, premiere_rente,
+                                                         _months_between(premiere_rente, today))
+    renting = loan(
+        "Renting — Tesla Model Y", "Voiture", "renting", "Alphabet Lease Belgium", "AL-2025-0912", thomas, None,
+        "Véhicule de société — leasing 48 mois", 52000, 0.0, 48, "2025-11-15", "2025-12-01", 1, 790.0,
+        0.0, 0.0, "Premier loyer majoré, valeur de rachat de 21 000 € en fin de contrat.",
+        residual_value=21000.0, first_rent=6500.0, vat_rate=21.0,
+    )
+    # Le premier loyer, hors capital, est enregistré comme part « premier loyer » (apport).
+    _insert(conn, "loan_payments", loan_id=renting, date="2025-12-01", amount=6500.0, capital_part=0.0,
+            interest_part=0.0, insurance_part=0.0, fees_part=0.0, rent_part=6500.0, method="Virement",
+            note="Premier loyer (apport hors capital).")
+    for item in echeances_renting:
+        _insert(conn, "loan_payments", loan_id=renting, date=item["date"].isoformat(), amount=790.0,
+                capital_part=item["capital"], interest_part=item["interest"], insurance_part=0.0,
+                fees_part=0.0, rent_part=0.0, method="Prélèvement", note="")
+
+    # Crédit travaux cuisine : 15 000 € sur 60 mois à 3,99 % depuis avril 2026.
+    premiere_travaux = date(2026, 4, 1)
+    mensualite_travaux = _annuity(15000, 3.99, 60)
+    travaux_loan = loan(
+        "Crédit travaux — rénovation cuisine", "Travaux / Rénovation", "credit", "Belfius Banque",
+        "2026-112233", camille, maison, "Rénovation de la cuisine et de la salle de bains", 15000, 3.99, 60,
+        "2026-03-01", "2026-04-01", 1, mensualite_travaux, 7.0, 150.0,
+    )
+    echeances_travaux = _amortization(15000, 3.99, 60, premiere_travaux,
+                                      _months_between(premiere_travaux, today), mensualite_travaux)
+    loan_payments(travaux_loan, [
+        {"date": item["date"], "amount": round(mensualite_travaux + 7.0, 2), "capital": item["capital"],
+         "interest": item["interest"], "insurance": 7.0}
+        for item in echeances_travaux
+    ])
+
+    # ---- Opérations, récurrences et soldes mensuels ---------------------
+    operations = account("Compte courant du ménage", "Compte courant", 0.0, None, "Belfius", 0,
+                         operations_account=1, default_operations_account=1,
+                         notes="Compte des opérations du ménage (salaire le 25).")
+
+    transactions: list[dict] = []
+
+    def add(day_value: date, kind: str, label: str, amount: float, category: str | None,
+            origin: str = "", member: str = "", notes: str = "", transfer_to: int | None = None,
+            validated: int = 1, allocations: list[tuple[str, float]] | None = None) -> None:
+        if day_value > today:
+            return
+        entry = {
+            "date": day_value.isoformat(), "kind": kind, "label": label, "amount": round(amount, 2),
+            "origin": origin, "member": member, "notes": notes, "transfer_to": transfer_to,
+            "validated": validated, "allocations": allocations or ([(category, round(amount, 2))] if category else []),
+        }
+        transactions.append(entry)
+
+    energy_by_month = {1: 215, 2: 205, 3: 175, 4: 140, 5: 120, 6: 105, 7: 98, 8: 98, 9: 115, 10: 140, 11: 180, 12: 210}
+    courses_by_month = {1: 540, 2: 495, 3: 520, 4: 480, 5: 510, 6: 525, 7: 560, 8: 545, 9: 505, 10: 530, 11: 515, 12: 610}
+
+    months_total = 12 + (month - 1) + 1  # de janvier de l’année précédente à décembre de l’année en cours
+    for index in range(months_total):
+        y, m = _shift(previous_year, 1, index)
+
+        def on(day_number: int) -> date:
+            return _date(y, m, day_number)
+
+        # Revenus
+        add(on(25), "income", "Salaire Camille", 2650, "Salaire", origin="AXA Banque Belgique",
+            member="Camille Renard")
+        add(on(28), "income", "Honoraires Thomas", 3700, "Salaire", origin="Atelier Renard — Architectes",
+            member="Thomas Renard", notes="Facturation du mois.")
+        add(on(5), "income", "Loyer appartement Liège", 850, "Location", origin="Appartement meublé — Liège",
+            member="", notes="Virement de Julie Dubois.")
+        add(on(1), "income", "Loyer garage Namur", 75, "Location", origin="Garage — Namur")
+
+        # Crédits et loyer mensuel
+        add(on(1), "expense", "Crédit maison", mensualite_maison, "Crédit", origin="Belfius Banque")
+        if (y, m) >= (2024, 4):
+            add(on(5), "expense", "Crédit voiture", mensualite_voiture, "Crédit", origin="Cofidis")
+        if (y, m) >= (2025, 12):
+            add(on(1), "expense", "Renting Tesla", 790.0, "Crédit", origin="Alphabet Lease Belgium",
+                notes="Loyer mensuel HTVA.")
+        if (y, m) >= (2026, 4):
+            add(on(1), "expense", "Crédit travaux cuisine", mensualite_travaux, "Crédit", origin="Belfius Banque")
+
+        # Charges mensuelles
+        add(on(3), "expense", "Abonnements numériques", 32, "Loisirs", origin="Netflix, Spotify")
+        add(on(8), "expense", "Énergie — Luminus", energy_by_month[m], "Énergie", origin="Luminus")
+        add(on(12), "expense", "Assurances — Ethias", 128, "Assurances", origin="Ethias",
+            notes="Auto, incendie et familiale.")
+        add(on(15), "expense", "Mutuelle — Solidaris", 45, "Santé", origin="Solidaris")
+        if m == 11:
+            add(on(20), "expense", "Courses & droguerie", courses_by_month[m], None, origin="Delhaize",
+                allocations=[("Courses", 480.0), ("Entretien", round(courses_by_month[m] - 480.0, 2))])
+        else:
+            add(on(20), "expense", "Courses", courses_by_month[m], "Courses", origin="Delhaize")
+        add(on(20), "expense", "Transport — abonnement & carburant", 170, "Transport", origin="STIB, Total",
+            allocations=[("Transport", 170.0)])
+        if m not in (7, 8):
+            add(on(20), "expense", "École — repas & activités", 80, "École",
+                origin="Athénée Royal de Woluwe-Saint-Lambert")
+        add(on(22), "expense", "Loisirs & sport", 95, "Loisirs", origin="Basic-Fit, cinéma")
+        add(on(22), "expense", "Cours de danse Léa", 110, "Activités", origin="École de danse Étoile")
+        add(on(28), "expense", "Entretien & petits travaux", 60, "Entretien", origin="Brico")
+
+        # Virement mensuel vers l’épargne (transfert interne).
+        add(on(26), "transfer", "Épargne mensuelle", 300, None, notes="Virement automatique vers l’épargne.",
+            transfer_to=precaution)
+
+        # Événements ponctuels selon le mois.
+        if m in (1, 4, 7, 10):
+            add(on(15), "expense", "Précompte professionnel (trimestre)", 1850, "Impôts", origin="SPF Finances",
+                member="Thomas Renard")
+        if m == 2:
+            add(on(10), "income", "Remboursement impôts", 640, "Remboursement", origin="SPF Finances")
+        if m == 3:
+            add(on(14), "expense", "Réparation voiture", 310, "Entretien", origin="Garage Peugeot",
+                notes="Plaquettes et disques avant.")
+        if m == 4:
+            add(on(18), "expense", "Week-end à Rome", 1020, "Voyages", origin="Voyage à Rome",
+                notes="Vols, hôtel et repas.")
+        if m == 5:
+            add(on(25), "income", "Pécule de vacances Camille", 2438, "Salaire", origin="AXA Banque Belgique",
+                member="Camille Renard", notes="Double pécule de vacances (92 % d’un salaire).")
+        if m == 6:
+            add(on(10), "expense", "Dentiste Léa", 180, "Santé", origin="Cabinet dentaire du Parc")
+            add(on(20), "income", "Remboursement mutualité", 120, "Remboursement", origin="Solidaris")
+        if m == 7:
+            add(on(12), "expense", "Été en Bretagne", 2180, "Voyages", origin="Voyage en Bretagne",
+                notes="Gîte, trajets et activités.")
+        if m == 8:
+            add(on(12), "expense", "Fournitures scolaires", 165, "École", origin="Vanier")
+        if m == 12:
+            add(on(20), "income", "Prime de fin d’année (13e mois)", 2650, "Salaire",
+                origin="AXA Banque Belgique", member="Camille Renard", notes="13e mois complet.")
+            add(on(10), "expense", "Cadeaux de Noël", 380, "Famille", origin="Famille")
+            add(on(18), "expense", "Acompte séjour au ski", 1400, "Voyages", origin="Séjour au ski — Tignes")
+            add(on(20), "expense", "Acompte voyage au Japon", 1200, "Voyages", origin="Voyage au Japon",
+                notes="Acompte versé à l’agence.")
+
+    # ---- Opérations planifiées, encore « à valider » ---------------------
+    # Le mois budgétaire court du jour pivot (25) au 24 du mois suivant : les dates
+    # postérieures au pivot ne sont pas encore passées, elles restent donc à valider.
+    next_year, next_month = _shift(year, month, 1)
+
+    def plan(day_value: date, kind: str, label: str, amount: float, category: str, origin: str = "",
+             member: str = "", transfer_to: int | None = None) -> None:
+        transaction_id = _insert(
+            conn, "transactions", date=day_value.isoformat(), kind=kind, label=label, origin=origin,
+            member=member, amount=float(amount), notes="", account_id=operations,
+            transfer_account_id=transfer_to, validated=0,
+            imputation_month=_imputation(day_value, pivot), next_month=0)
+        if category:
+            _insert(conn, "allocations", transaction_id=transaction_id, category=category,
+                    amount=round(float(amount), 2))
+
+    plan(_date(year, month, 25), "income", "Salaire Camille", 2650, "Salaire",
+         origin="AXA Banque Belgique", member="Camille Renard")
+    plan(_date(year, month, 28), "income", "Honoraires Thomas", 3700, "Salaire",
+         origin="Atelier Renard — Architectes", member="Thomas Renard")
+    plan(_date(next_year, next_month, 1), "income", "Loyer garage Namur", 75, "Location",
+         origin="Garage — Namur")
+    plan(_date(next_year, next_month, 5), "income", "Loyer appartement Liège", 850, "Location",
+         origin="Appartement meublé — Liège")
+    plan(_date(next_year, next_month, 1), "expense", "Crédit maison", mensualite_maison, "Crédit",
+         origin="Belfius Banque")
+    plan(_date(next_year, next_month, 1), "expense", "Renting Tesla", 790, "Crédit",
+         origin="Alphabet Lease Belgium")
+    plan(_date(next_year, next_month, 5), "expense", "Crédit voiture", mensualite_voiture, "Crédit",
+         origin="Cofidis")
+    plan(_date(next_year, next_month, 10), "expense", "Énergie — acompte", 210, "Énergie", origin="Engie")
+    plan(_date(next_year, next_month, 12), "expense", "Courses du mois", 480, "Courses", origin="Delhaize")
+    plan(_date(next_year, next_month, 20), "expense", "Assurance incendie — échéance annuelle", 520,
+         "Assurances", origin="Ethias")
+    plan(_date(next_year, next_month, 20), "expense", "Acompte voyage au Japon (2e versement)", 1500,
+         "Voyages", origin="Voyage au Japon")
+    plan(_date(next_year, next_month, 24), "transfer", "Épargne mensuelle", 300, "",
+         origin="Épargne de précaution", transfer_to=precaution)
+
+    # Le mois budgétaire en cours bascule sur le mois suivant dès le jour pivot :
+    # à partir de ce jour, le foyer a déjà saisi son mois. Le mois qui vient de se
+    # terminer (mois -1) et le début du mois en cours reçoivent donc leurs opérations
+    # confirmées : les tendances de l’assistant budget ont ainsi des chiffres réels.
+    if today.day >= pivot:
+        current_label_year, current_label_month = _shift(year, month, 1)
+
+        def label_start(label_year: int, label_month: int):
+            """Fonction d’accès aux dates d’un mois budgétaire (offset 0 = jour pivot)."""
+            first = date(label_year, label_month,
+                         min(pivot, calendar.monthrange(label_year, label_month)[1]))
+            return lambda offset: first + timedelta(days=offset)
+
+        previous_day = label_start(year, month)
+        current_day = label_start(current_label_year, current_label_month)
+
+        def confirmed(day_value: date, kind: str, label: str, amount: float, category: str | None,
+                      origin: str = "", member: str = "", transfer_to: int | None = None,
+                      notes: str = "") -> None:
+            transactions.append({
+                "date": day_value.isoformat(), "kind": kind, "label": label, "amount": round(amount, 2),
+                "origin": origin, "member": member, "notes": notes, "transfer_to": transfer_to,
+                "validated": 1,
+                "allocations": [(category, round(amount, 2))] if category else [],
+            })
+
+        # Mois précédent : le salaire du jour pivot vient déjà de la boucle mensuelle.
+        confirmed(previous_day(1), "transfer", "Épargne mensuelle", 300, None, transfer_to=precaution)
+        confirmed(previous_day(3), "income", "Honoraires Thomas", 3700, "Salaire",
+                  origin="Atelier Renard — Architectes", member="Thomas Renard")
+        confirmed(previous_day(7), "income", "Loyer garage Namur", 75, "Location", origin="Garage — Namur")
+        confirmed(previous_day(7), "expense", "Crédit maison", mensualite_maison, "Crédit",
+                  origin="Belfius Banque")
+        confirmed(previous_day(7), "expense", "Renting Tesla", 790.0, "Crédit",
+                  origin="Alphabet Lease Belgium")
+        confirmed(previous_day(9), "expense", "Abonnements numériques", 32, "Loisirs",
+                  origin="Netflix, Spotify")
+        confirmed(previous_day(11), "income", "Loyer appartement Liège", 850, "Location",
+                  origin="Appartement meublé — Liège")
+        confirmed(previous_day(11), "expense", "Crédit voiture", mensualite_voiture, "Crédit",
+                  origin="Cofidis")
+        confirmed(previous_day(14), "expense", "Énergie — Luminus", 210, "Énergie", origin="Luminus")
+        confirmed(previous_day(18), "expense", "Assurances — Ethias", 128, "Assurances", origin="Ethias",
+                  notes="Auto, incendie et familiale.")
+        confirmed(previous_day(21), "expense", "Mutuelle — Solidaris", 45, "Santé", origin="Solidaris")
+        confirmed(previous_day(26), "expense", "Courses", 515, "Courses", origin="Delhaize")
+        confirmed(previous_day(26), "expense", "Transport — abonnement & carburant", 170, "Transport",
+                  origin="STIB, Total")
+        confirmed(previous_day(26), "expense", "École — repas & activités", 80, "École",
+                  origin="Athénée Royal de Woluwe-Saint-Lambert")
+        confirmed(previous_day(28), "expense", "Loisirs & sport", 95, "Loisirs",
+                  origin="Basic-Fit, cinéma")
+        confirmed(previous_day(28), "expense", "Cours de danse Léa", 110, "Activités",
+                  origin="École de danse Étoile")
+        confirmed(previous_day(30), "expense", "Entretien & petits travaux", 60, "Entretien", origin="Brico")
+
+        # Mois en cours : le foyer vient d’y saisir son salaire et ses charges fixes.
+        confirmed(current_day(0), "income", "Salaire Camille", 2650, "Salaire",
+                  origin="AXA Banque Belgique", member="Camille Renard")
+        confirmed(current_day(1), "transfer", "Épargne mensuelle", 300, None, transfer_to=precaution)
+        confirmed(current_day(3), "income", "Honoraires Thomas", 3700, "Salaire",
+                  origin="Atelier Renard — Architectes", member="Thomas Renard")
+        confirmed(current_day(7), "income", "Loyer garage Namur", 75, "Location", origin="Garage — Namur")
+        confirmed(current_day(7), "expense", "Crédit maison", mensualite_maison, "Crédit",
+                  origin="Belfius Banque")
+        confirmed(current_day(7), "expense", "Renting Tesla", 790.0, "Crédit",
+                  origin="Alphabet Lease Belgium")
+        confirmed(current_day(11), "income", "Loyer appartement Liège", 850, "Location",
+                  origin="Appartement meublé — Liège")
+        confirmed(current_day(11), "expense", "Crédit voiture", mensualite_voiture, "Crédit",
+                  origin="Cofidis")
+
+    # Insertion chronologique des opérations passées et calcul des soldes mensuels.
+    transactions.sort(key=lambda item: (item["date"], item["kind"]))
+    flow: dict[str, dict[str, float]] = {}
+
+    def flow_for(period: str) -> dict[str, float]:
+        return flow.setdefault(period, {"income": 0.0, "expense": 0.0, "transfer_out": 0.0})
+
+    for entry in transactions:
+        transaction_id = _insert(
+            conn, "transactions", date=entry["date"], kind=entry["kind"], label=entry["label"],
+            origin=entry["origin"], member=entry["member"], amount=entry["amount"], notes=entry["notes"],
+            account_id=operations, transfer_account_id=entry["transfer_to"], validated=entry["validated"],
+            imputation_month=_imputation(date.fromisoformat(entry["date"]), pivot),
+        )
+        for category, amount in entry["allocations"]:
+            _insert(conn, "allocations", transaction_id=transaction_id, category=category,
+                    amount=round(float(amount), 2))
+        period = _imputation(date.fromisoformat(entry["date"]), pivot)
+        bucket = flow_for(period)
+        if entry["kind"] == "income":
+            bucket["income"] += entry["amount"]
+        elif entry["kind"] == "expense":
+            bucket["expense"] += entry["amount"]
+        else:  # transfert sortant du compte des opérations
+            bucket["transfer_out"] += entry["amount"]
+
+    # Solde de départ au 1er janvier de l’année précédente, puis mois par mois.
+    opening = 3600.0
+    for index in range(months_total + 1):
+        y, m = _shift(previous_year, 1, index)
+        if y <= year:
+            _insert(conn, "month_balances", year=y, month=m, opening_balance=round(opening, 2))
+        bucket = flow.get(_period(y, m), {"income": 0.0, "expense": 0.0, "transfer_out": 0.0})
+        opening = round(opening + bucket["income"] - bucket["expense"] - bucket["transfer_out"], 2)
+    # Le solde du compte des opérations reflète le solde du mois en cours.
+    conn.execute("UPDATE savings_accounts SET balance=? WHERE id=?", (round(opening, 2), operations))
+
+    # Récurrences (modèles) : elles ne sont pas générées, elles servent de bibliothèque.
+    for kind, label, category, origin, member, amount, day_number, auto, notes in (
+        ("income", "Salaire Camille", "Salaire", "AXA Banque Belgique", "Camille Renard", 2650, 25, 1, ""),
+        ("income", "Honoraires Thomas", "Salaire", "Atelier Renard — Architectes", "Thomas Renard", 3700, 28, 1,
+         "Facturation mensuelle."),
+        ("income", "Loyer appartement Liège", "Location", "Appartement meublé — Liège", "", 850, 5, 1, ""),
+        ("income", "Loyer garage Namur", "Location", "Garage — Namur", "", 75, 1, 1, ""),
+        ("expense", "Crédit maison", "Crédit", "Belfius Banque", "", mensualite_maison, 1, 1, ""),
+        ("expense", "Crédit voiture", "Crédit", "Cofidis", "", mensualite_voiture, 5, 1, ""),
+        ("expense", "Renting Tesla", "Crédit", "Alphabet Lease Belgium", "", 790, 1, 1, "Loyer HTVA."),
+        ("expense", "Énergie — Luminus", "Énergie", "Luminus", "", 165, 8, 1, "Montant variable selon la saison."),
+        ("expense", "Assurances — Ethias", "Assurances", "Ethias", "", 128, 12, 1, ""),
+        ("expense", "Mutuelle — Solidaris", "Santé", "Solidaris", "", 45, 15, 1, ""),
+        ("expense", "Abonnements numériques", "Loisirs", "Netflix, Spotify", "", 32, 3, 1, ""),
+    ):
+        _insert(conn, "recurring", kind=kind, label=label, category=category, origin=origin, member=member,
+                amount=float(amount), cadence="monthly", day=day_number, once_date="", auto=auto,
+                account_id=operations, active=1, notes=notes, allocations_json="")
+    _insert(conn, "recurring", kind="expense", label="Assurance incendie — échéance annuelle",
+            category="Assurances", origin="Ethias", member="", amount=520.0, cadence="once",
+            day=_date(next_year, next_month, 15).day, once_date=_date(next_year, next_month, 15).isoformat(),
+            auto=0, account_id=operations, active=1, notes="Modèle ponctuel (date unique).", allocations_json="")
+
+    # ---- Projets --------------------------------------------------------
+    def project(label: str, category: str, member_id: int | None, objective: str, budget: float,
+                spent: float, priority: str, start_date: str, target_date: str, status: str,
+                notes: str = "", started_at: str = "", paused_at: str = "", ended_at: str = "",
+                stop_reason: str = "") -> int:
+        return _insert(
+            conn, "household_projects", label=label, category=category, member_id=member_id,
+            objective=objective, budget=budget, spent=spent, priority=priority, start_date=start_date,
+            target_date=target_date, overshoot_pct=10, status=status, notes=notes, started_at=started_at,
+            paused_at=paused_at, ended_at=ended_at, stop_reason=stop_reason,
+        )
+
+    def steps(project_id: int, rows: list[tuple[str, str, float, int, str]]) -> None:
+        for position, (label, due_date, amount, done, note) in enumerate(rows, 1):
+            _insert(conn, "project_steps", project_id=project_id, label=label, due_date=due_date,
+                    amount=amount, done=done, note=note, position=position)
+
+    def events(project_id: int, rows: list[tuple[str, str, str, str]]) -> None:
+        for action, status, event_date, note in rows:
+            _insert(conn, "project_events", project_id=project_id, action=action, status=status,
+                    date=event_date, note=note)
+
+    def link(project_id: int, kind: str, entity_id: int, label: str) -> None:
+        _insert(conn, "project_links", project_id=project_id, kind=kind, entity_id=entity_id, label=label)
+
+    cuisine = project(
+        "Rénovation de la cuisine", "Privé", None, "Remplacer la cuisine et la salle de bains des enfants",
+        24000, 8500, "Haute", "2026-02-01", "2027-06-30", "En cours",
+        notes="Cuisiniste : Atelier Bois & Co. Plomberie à revoir avant la pose.", started_at="2026-02-01",
+    )
+    steps(cuisine, [
+        ("Devis cuisiniste", "2026-03-15", 2500, 1, "Devis signé le 14 mars."),
+        ("Commande de la cuisine", "2026-05-20", 12000, 1, "Acompte de 30 % versé."),
+        ("Travaux de plomberie", "2026-11-10", 3500, 0, "Deux devis reçus."),
+        ("Peinture & finitions", "2027-02-01", 2000, 0, ""),
+        ("Pose de l’électroménager", "2027-04-15", 4000, 0, ""),
+    ])
+    events(cuisine, [
+        ("start", "En cours", "2026-02-01", ""),
+        ("pause", "En pause", "2026-07-10", "Congés d’été — report de la pose."),
+        ("resume", "En cours", "2026-09-01", "Reprise des travaux."),
+    ])
+    link(cuisine, "savings", renovation, "Réserve rénovation")
+    link(cuisine, "loan", travaux_loan, "Crédit travaux — rénovation cuisine")
+
+    voiture = project(
+        "Voiture électrique", "Achat véhicule", thomas, "Passer à l’électrique — SUV familial",
+        46000, 6500, "Moyenne", "2026-09-01", "2027-05-31", "En cours",
+        notes="Commande passée, livraison prévue en mars 2027.", started_at="2026-09-15",
+    )
+    steps(voiture, [
+        ("Choix du modèle", "2026-10-01", 0, 1, "Essais réalisés."),
+        ("Essai & devis", "2026-11-05", 0, 1, ""),
+        ("Commande", "2026-11-20", 6500, 1, "Acompte versé."),
+        ("Livraison", "2027-03-15", 39500, 0, ""),
+    ])
+    events(voiture, [("start", "En cours", "2026-09-15", "")])
+    link(voiture, "loan", renting, "Renting — Tesla Model Y")
+    link(voiture, "savings", voiture_reserve, "Projet : Voiture électrique")
+
+    anniversaire_lea = project(
+        "Anniversaire — 16 ans de Léa", "Vie / famille", lea, "Fêter les 16 ans de Léa avec ses amies",
+        1200, 400, "Moyenne", "2027-02-01", "2027-02-20", "À l’étude",
+        notes="Idée : bowling puis repas à la maison.",
+    )
+    steps(anniversaire_lea, [
+        ("Réserver la salle", "2027-01-10", 300, 0, ""),
+        ("Gâteau & décorations", "2027-02-15", 250, 0, ""),
+        ("Animation DJ", "2027-02-20", 400, 0, ""),
+        ("Cadeau (billet de concert)", "2026-12-10", 400, 1, "Acheté en prévente."),
+    ])
+
+    foot_hugo = project(
+        "Club de football de Hugo", "Sport", hugo, "Saison de football 2026-2027",
+        650, 195, "Basse", "2026-09-01", "2027-06-30", "En cours", notes="", started_at="2026-09-05",
+    )
+    steps(foot_hugo, [
+        ("Inscription saison", "2026-09-05", 195, 1, "Cotisation payée."),
+        ("Équipement", "2026-10-01", 180, 0, "Chaussures et protège-tibias."),
+        ("Déplacements tournois", "2027-03-01", 150, 0, ""),
+    ])
+    events(foot_hugo, [("start", "En cours", "2026-09-05", "")])
+
+    fete_10_ans = project(
+        "Fête des 10 ans de mariage", "Vie / famille", None, "Fêter nos dix ans avec la famille et les amis",
+        2500, 2900, "Moyenne", "2026-06-01", "2026-09-20", "Réalisé",
+        notes="Superbe soirée — le traiteur a dépassé le budget prévu.", started_at="2026-06-10",
+        ended_at="2026-09-21",
+    )
+    steps(fete_10_ans, [
+        ("Salle & traiteur", "2026-07-01", 1800, 1, ""),
+        ("Décorations", "2026-08-15", 300, 1, ""),
+        ("Photographe", "2026-09-20", 400, 1, ""),
+        ("DJ", "2026-09-20", 400, 1, "A réservé le 400 € en supplément."),
+    ])
+    events(fete_10_ans, [("start", "En cours", "2026-06-10", ""), ("finish", "Réalisé", "2026-09-21", "")])
+
+    def trip_project(label: str, budget: float, spent: float, priority: str, start_date: str,
+                     target_date: str, status: str, member_id: int | None, objective: str,
+                     notes: str = "", started_at: str = "", ended_at: str = "",
+                     stop_reason: str = "") -> int:
+        project_id = project(label, "Voyage", member_id, objective, budget, spent, priority, start_date,
+                             target_date, status, notes=notes, started_at=started_at, ended_at=ended_at,
+                             stop_reason=stop_reason)
+        return project_id
+
+    japon_project = trip_project(
+        "Voyage au Japon", 9500, 1200, "Haute", "2027-04-10", "2027-04-25", "À l’étude", None,
+        "Voyage à Tokyo et Kyoto (Japon)", notes="Itinéraire en cours de préparation.",
+    )
+    steps(japon_project, [
+        ("Billets d’avion", "2027-01-15", 4800, 0, "Vol direct Bruxelles–Tokyo."),
+        ("Réservation des hôtels", "2027-02-15", 3200, 0, ""),
+        ("Pass transports & JR", "2027-03-15", 1400, 0, ""),
+        ("Activités & visites", "2027-04-01", 900, 0, ""),
+        ("Acompte agence de voyage", "2026-11-20", 1200, 1, "Acompte versé."),
+    ])
+
+    ski_project = trip_project(
+        "Séjour au ski — Tignes", 3200, 2100, "Moyenne", "2026-12-26", "2027-01-02", "En cours", None,
+        "Séjour au ski à Tignes (France)", notes="Chalet « Les Arolles » — 6 nuits.", started_at="2026-12-10",
+    )
+    steps(ski_project, [
+        ("Réservation du chalet", "2026-11-15", 1800, 1, "Acompte versé."),
+        ("Forfaits & location du matériel", "2026-12-20", 900, 0, ""),
+        ("Trajet", "2026-12-26", 500, 0, "Voiture — péages et carburant."),
+    ])
+    events(ski_project, [("start", "En cours", "2026-12-10", "")])
+
+    bretagne_project = trip_project(
+        "Été en Bretagne", 2400, 2180, "Moyenne", "2026-07-12", "2026-07-26", "Réalisé", None,
+        "Voyage à Quiberon et Carnac (France)", notes="Gîte à Quiberon, très beau séjour.",
+        started_at="2026-05-20", ended_at="2026-07-27",
+    )
+    steps(bretagne_project, [
+        ("Location du gîte", "2026-06-01", 1200, 1, ""),
+        ("Trajet & péages", "2026-07-12", 300, 1, ""),
+        ("Activités", "2026-07-15", 500, 1, "Sortie en mer, mégalithes."),
+    ])
+    events(bretagne_project, [("start", "En cours", "2026-05-20", ""), ("finish", "Réalisé", "2026-07-27", "")])
+
+    rome_project = trip_project(
+        "Week-end à Rome", 900, 1020, "Moyenne", "2026-04-18", "2026-04-21", "Réalisé", None,
+        "Week-end à Rome (Italie)", notes="Week-end de Pâques — city trip en amoureux.",
+        started_at="2026-03-01", ended_at="2026-04-22",
+    )
+    steps(rome_project, [
+        ("Vols", "2026-03-10", 320, 1, ""),
+        ("Hôtel", "2026-03-15", 380, 1, "Trois nuits près du Trastevere."),
+        ("Restaurants & visites", "2026-04-18", 300, 1, "Colisée et Vatican."),
+    ])
+    events(rome_project, [("start", "En cours", "2026-03-01", ""), ("finish", "Réalisé", "2026-04-22", "")])
+
+    disney_project = trip_project(
+        "Anniversaire à Disneyland", 1600, 0, "Basse", "2027-02-20", "2027-02-22", "Arrêté", None,
+        "Week-end à Disneyland pour l’anniversaire de Hugo",
+        notes="Reporté à l’an prochain — budget réaffecté à la cuisine.",
+        ended_at="2026-11-28", stop_reason="Reporté à l’an prochain — budget réaffecté à la cuisine.",
+    )
+    steps(disney_project, [
+        ("Billets d’entrée", "2027-01-20", 900, 0, ""),
+        ("Hôtel", "2027-02-15", 600, 0, ""),
+    ])
+    events(disney_project, [("stop", "Arrêté", "2026-11-28", "Reporté à l’an prochain — budget réaffecté à la cuisine.")])
+
+    # ---- Voyages --------------------------------------------------------
+    # Chaque voyage est lié à son projet (le projet a été créé par le voyage).
+    def trip(label: str, destination: str, country: str, trip_type: str, project_id: int,
+             start_date: str, end_date: str, budget: float, spent: float, travelers: int, transport: str,
+             status: str, rating: int, notes: str) -> int:
+        trip_id = _insert(
+            conn, "trips", label=label, destination=destination, country=country, member_id=None,
+            project_id=project_id, trip_type=trip_type, start_date=start_date, end_date=end_date,
+            budget=budget, spent=spent, travelers=travelers, transport=transport, status=status,
+            rating=rating, notes=notes,
+        )
+        link(project_id, "trip_source", trip_id, label)
+        return trip_id
+
+    trip("Voyage au Japon", "Tokyo & Kyoto", "Japon", "Voyage familial", japon_project, "2027-04-10",
+         "2027-04-25", 9500, 1200, 4, "Avion", "Projet", 0,
+         "Trois semaines envisagées, deux semaines réservées. Acompte agence versé.")
+    trip("Séjour au ski — Tignes", "Tignes", "France", "Vacances", ski_project, "2026-12-26", "2027-01-02",
+         3200, 2100, 4, "Voiture", "En cours", 0, "Chalet « Les Arolles » — 6 nuits.")
+    trip("Été en Bretagne", "Quiberon & Carnac", "France", "Vacances", bretagne_project, "2026-07-12",
+         "2026-07-26", 2400, 2180, 4, "Voiture", "Terminé", 4,
+         "Gîte à Quiberon, sortie en mer et mégalithes de Carnac.")
+    trip("Week-end à Rome", "Rome", "Italie", "Week-end", rome_project, "2026-04-18", "2026-04-21",
+         900, 1020, 2, "Avion", "Terminé", 5, "Colisée le matin, Trastevere le soir.")
+    trip("Anniversaire à Disneyland", "Marne-la-Vallée", "France", "Voyage familial", disney_project,
+         "2027-02-20", "2027-02-22", 1600, 0, 4, "Train", "Annulé", 0,
+         "Reporté à l’an prochain.")
+    # Les projets de voyage partagent le même budget que leur voyage.
+    for project_id, budget, spent, start_date, target_date in (
+        (japon_project, 9500, 1200, "2027-04-10", "2027-04-25"),
+        (ski_project, 3200, 2100, "2026-12-26", "2027-01-02"),
+        (bretagne_project, 2400, 2180, "2026-07-12", "2026-07-26"),
+        (rome_project, 900, 1020, "2026-04-18", "2026-04-21"),
+        (disney_project, 1600, 0, "2027-02-20", "2027-02-22"),
+    ):
+        conn.execute(
+            "UPDATE household_projects SET budget=?, spent=?, start_date=?, target_date=? WHERE id=?",
+            (budget, spent, start_date, target_date, project_id),
+        )
+
+    # ---- Animaux domestiques du foyer -----------------------------------
+    _insert(
+        conn, "household_pets", name="Nala", species="Chat", breed="Européen", sex="Femelle",
+        birth_date="2021-04-15", acquired_date="2021-06-20", color="Tigrée grise", member_id=camille,
+        photo=_portrait("#fcf0ed", "#d9b08c", "#6d6a66", "#df725f"), photo_style="normal",
+        notes="Puce 356097001234567 — vétérinaire : Clinique des Tilleuls.",
+    )
+    _insert(
+        conn, "household_pets", name="Pixel", species="Chien", breed="Border collie", sex="Mâle",
+        birth_date="2019-08-02", acquired_date="2019-10-12", color="Noir et blanc", member_id=thomas,
+        photo=_portrait("#e9f5ef", "#f0c7a4", "#2f2a26", "#14856b"), photo_style="normal",
+        notes="Puce 356097007654321 — école de chiens à Rhode-Saint-Genèse.",
+    )
+    _insert(
+        conn, "household_pets", name="Noisette", species="Lapin", breed="Nain bélier", sex="Femelle",
+        birth_date="2024-05-20", acquired_date="2024-07-01", color="Fauve", member_id=lea,
+        photo=_portrait("#f5efdf", "#e8c9a6", "#a97c50", "#bd8b39"), photo_style="cartoon",
+        notes="Cage dans le bureau ; foin à volonté.",
+    )
+    _insert(
+        conn, "household_pets", name="Cracotte", species="Hamster", breed="Doré", sex="Femelle",
+        birth_date="2026-09-01", acquired_date="2026-10-05", color="Doré et blanc", member_id=hugo,
+        photo=_portrait("#edf2fc", "#e9c6a3", "#c99a5f", "#4b78cf"), photo_style="cartoon",
+        notes="Cage dans la chambre de Hugo.",
+    )
+    _insert(
+        conn, "household_pets", name="Coco", species="Perruche", breed="Ondulée", sex="Mâle",
+        birth_date="2023-03-10", acquired_date="2023-05-01", color="Bleu et blanc", member_id=lea,
+        photo=_portrait("#e9f5ef", "#dce8f5", "#4b78cf", "#69a4a2"), photo_style="cartoon",
+        notes="Baguée 1-B-2023 ; cage près de la fenêtre.",
+    )
+    _insert(
+        conn, "household_pets", name="Céleste", species="Tortue terrestre", breed="Tortue d’Hermann",
+        sex="Femelle", birth_date="2005-06-01", acquired_date="2005-08-15", color="Brun et jaune",
+        member_id=camille, photo_style="normal",
+        notes="Enclos dans le jardin ; hibernation de novembre à mars.",
+    )
+
+    # ---- Suivi médical : praticiens de la famille ------------------------
+    lemaire = _insert(
+        conn, "health_practitioners", name="Dr Lemaire", specialty="Médecin traitant",
+        practice="Cabinet médical des Tilleuls", phone="+32 2 345 67 89",
+        email="cabinet.tilleuls@example.be", address="Rue de Stalle 42, 1180 Uccle",
+        notes="Médecin traitant de toute la famille depuis 2015.",
+    )
+    vandenberghe = _insert(
+        conn, "health_practitioners", name="Dr Vandenberghe", specialty="Pédiatre",
+        practice="Centre médical du Parc", phone="+32 2 345 12 34",
+        address="Avenue du Parc 8, 1180 Uccle",
+        notes="Suit les enfants jusqu’à 16 ans.",
+    )
+    dupuis = _insert(
+        conn, "health_practitioners", name="Mme Dupuis", specialty="Kinésithérapeute",
+        practice="Cabinet Kiné Uccle", phone="+32 2 345 22 33",
+        address="Chaussée d’Alsemberg 210, 1180 Uccle",
+        notes="Kinésithérapie respiratoire et lombalgie.",
+    )
+    moreau = _insert(
+        conn, "health_practitioners", name="Dr Moreau", specialty="Dentiste",
+        practice="Dentaire Uccle", phone="+32 2 345 44 55",
+        email="cabinet@dentaire-uccle.example.be", address="Rue Wandsworth 3, 1180 Uccle",
+        notes="Contrôle annuel pour les quatre membres.",
+    )
+    peeters = _insert(
+        conn, "health_practitioners", name="Dr Peeters", specialty="Spécialiste",
+        practice="CHU Saint-Luc — Pneumologie", phone="+32 2 764 12 11",
+        address="Avenue Hippocrate 10, 1200 Bruxelles",
+        notes="Suivi de l’asthme et des rhinites allergiques.",
+    )
+
+    # ---- Suivi médical : ligne du temps par membre ----------------------
+    def health(member_id: int, kind: str, title: str, start: str, end: str = "",
+               status: str = "Terminé", practitioner: int | None = None,
+               diagnosis: str = "", treatment: str = "", notes: str = "") -> None:
+        _insert(
+            conn, "health_records", member_id=member_id, kind=kind, title=title, start_date=start,
+            end_date=end, status=status, practitioner_id=practitioner, diagnosis=diagnosis,
+            treatment=treatment, notes=notes,
+        )
+
+    # Camille : asthme d’effort, appendicectomie, allergie aux pollens.
+    health(camille, "Pathologie", "Asthme d’effort", "2005-03-01", status="En cours",
+           practitioner=peeters, diagnosis="Asthme induit par l’effort, diagnostiqué à l’université.",
+           treatment="Ventoline à la demande, avant l’effort.",
+           notes="Aucune crise sévère depuis 2019 ; débit de pointe stable.")
+    health(camille, "Chirurgie", "Appendicectomie", "1996-06-14", "1996-06-21",
+           practitioner=lemaire, diagnosis="Appendicite aiguë.", notes="Convalescence de deux semaines.")
+    health(camille, "Allergie", "Allergie aux pollens", "2001-04-01", status="En cours",
+           practitioner=lemaire, treatment="Antihistaminique en saison (avril à juin).",
+           notes="Rhinite et yeux qui piquent.")
+    # Thomas : lombalgie chronique, coloscopie de contrôle, rappel antitétanique.
+    health(thomas, "Pathologie", "Lombalgie chronique", "2018-02-01", status="En cours",
+           practitioner=dupuis, diagnosis="Hernie discale L4-L5.",
+           treatment="Séances de kinésithérapie (2×/semaine pendant 6 semaines).",
+           notes="Poste de travail adapté : siège ergonomique, pauses debout.")
+    health(thomas, "Suivi", "Coloscopie de contrôle", "2025-05-12", practitioner=lemaire,
+           diagnosis="Examen de contrôle à 50 ans : aucun polype détecté.",
+           notes="Prochain contrôle dans 10 ans.")
+    health(thomas, "Vaccination", "Rappel antitétanique", "2023-09-10", practitioner=lemaire,
+           notes="Valable 10 ans.")
+    # Léa : mononucléose, allergie aux arachides, suivi pédiatrique.
+    health(lea, "Maladie", "Mononucléose infectieuse", "2025-03-10", "2025-04-10",
+           practitioner=vandenberghe, diagnosis="EBV confirmé par sérologie.",
+           treatment="Repos, quatre semaines sans sport.",
+           notes="Convalescence de quatre semaines ; fatigue persistante jusqu’en mai.")
+    health(lea, "Allergie", "Allergie aux arachides", "2012-06-01", status="En cours",
+           practitioner=vandenberghe, diagnosis="Épisode d’urticaire le 20 juin 2012.",
+           treatment="Aucun traitement de fond ; trousse d’urgence à l’école.",
+           notes="Éviction stricte : aucun produit contenant des arachides.")
+    health(lea, "Suivi", "Visite pédiatrique annuelle", "2026-06-15", practitioner=vandenberghe,
+           notes="Croissance et vaccins à jour.")
+    # Hugo : otites à répétition, pose de drains, rhinite allergique.
+    health(hugo, "Maladie", "Otites à répétition", "2022-11-01", "2023-03-31",
+           practitioner=vandenberghe, treatment="Antibiothérapie ; pose de drains le 12 janvier 2023.")
+    health(hugo, "Chirurgie", "Pose de drains transtympaniques", "2023-01-12",
+           practitioner=vandenberghe, diagnosis="Otites séreuses récidivantes.",
+           notes="Contrôle à six mois : audition normale.")
+    health(hugo, "Traitement", "Rhinite allergique aux graminées", "2026-04-01", status="En cours",
+           practitioner=peeters, diagnosis="Rhinite allergique confirmée par tests cutanés.",
+           treatment="Cétirizine 10 mg le soir pendant la saison des graminées (3 mois).",
+           notes="Éviter les terrains tondus en mai et juin.")
+
+    # ---- Assurances : compagnies, polices et historique des contrats -------
+    axa = _insert(
+        conn, "insurance_companies", name="AXA Banque Belgique", company_type="Banque / bancassurance",
+        contact_name="Mme Lambert", phone="+32 2 678 90 12", email="agence.uccle@example.be",
+        address="Avenue Churchill 120, 1180 Uccle", website="www.axa.be",
+        notes="Agence de quartier — rendez-vous possible le samedi matin.",
+    )
+    verstraete = _insert(
+        conn, "insurance_companies", name="Courtier Verstraete & Cie", company_type="Courtier",
+        contact_name="M. Verstraete", phone="+32 2 345 66 77", email="courtier@verstraete.example.be",
+        address="Rue du Trône 88, 1050 Bruxelles", website="www.verstraete-assurances.example.be",
+        notes="Courtier indépendant : compare les offres chaque année.",
+    )
+    ethias = _insert(
+        conn, "insurance_companies", name="Ethias", company_type="Assureur",
+        phone="+32 4 220 30 40", website="www.ethias.be",
+        notes="Contrat habitation, hospitalisation et assistance juridique.",
+    )
+
+    def policy_history(policy_id: int, entries: list) -> None:
+        for entry in entries:
+            _insert(conn, "insurance_policy_history", policy_id=policy_id, **entry)
+
+    habitation = _insert(
+        conn, "insurance_policies", label="Habitation familiale", policy_type="Habitation / Maison",
+        policy_number="HAB-2021-884213", member_id=None, insurer_id=ethias, broker_id=verstraete,
+        holder_name="Camille & Thomas Renard", start_date=f"{year - 5}-06-15",
+        premium=58.5, frequency="Mensuel", payment_day=5, category="Assurances", status="Active",
+        coverage="Incendie, dégâts d’eau, vol et responsabilité civile — résidence principale et annexes, jardin compris.",
+        notes="Franchise 250 € ; déclaration de sinistre via le courtier.",
+    )
+    policy_history(habitation, [
+        {"date": f"{year - 5}-06-15", "event": "Souscription", "premium": 52.0,
+         "note": "Souscription à l’achat de la maison."},
+        {"date": f"{year - 1}-06-15", "event": "Renouvellement", "premium": 55.0, "note": ""},
+        {"date": f"{year}-01-01", "event": "Revalorisation", "premium": 58.5,
+         "note": "Indexation annuelle de 6 %."},
+    ])
+    auto = _insert(
+        conn, "insurance_policies", label="Voiture — Thomas", policy_type="Voiture / Véhicule",
+        policy_number="AUTO-2019-552014", member_id=thomas, insurer_id=axa, broker_id=None,
+        holder_name="Thomas Renard", start_date=f"{year - 7}-09-01",
+        premium=78.0, frequency="Mensuel", payment_day=1, category="Assurances", status="Active",
+        coverage="Responsabilité civile, omnium partielle (bris de glace, vol, incendie) et assistance routière.",
+    )
+    policy_history(auto, [
+        {"date": f"{year - 7}-09-01", "event": "Souscription", "premium": 72.0, "note": ""},
+        {"date": f"{year - 2}-03-15", "event": "Avenant", "premium": 78.0,
+         "note": "Ajout de la garantie bris de glace et du véhicule de remplacement."},
+        {"date": f"{year - 1}-09-01", "event": "Renouvellement", "premium": 78.0, "note": ""},
+    ])
+    _insert(
+        conn, "insurance_policies", label="Assistance mobilité & juridique", policy_type="Assistance mobilité",
+        policy_number="ASS-2023-1104", member_id=None, insurer_id=axa, broker_id=None,
+        holder_name="Ménage Renard", start_date=f"{year - 3}-01-01",
+        premium=9.5, frequency="Mensuel", payment_day=1, category="Assurances", status="Active",
+        coverage="Assistance véhicule 0 km, assistance à domicile et protection juridique du conducteur.",
+    )
+    vie = _insert(
+        conn, "insurance_policies", label="Assurance vie — épargne", policy_type="Assurance vie",
+        policy_number="VIE-2016-77331", member_id=camille, insurer_id=axa, broker_id=verstraete,
+        holder_name="Camille Renard", start_date=f"{year - 10}-01-01",
+        premium=150.0, frequency="Mensuel", payment_day=25, category="Épargne", status="Active",
+        coverage="Épargne-vie avec couverture décès de 75 000 € ; capital rachetable à tout moment.",
+        notes="Rendement garanti + participation bénéficiaire ; ne pas confondre avec l’épargne-pension.",
+    )
+    policy_history(vie, [
+        {"date": f"{year - 10}-01-01", "event": "Souscription", "premium": 150.0, "note": ""},
+        {"date": f"{year - 4}-01-01", "event": "Changement de bénéficiaire", "premium": 150.0,
+         "note": "Bénéficiaires : les enfants, à parts égales."},
+        {"date": f"{year - 1}-01-01", "event": "Revalorisation", "premium": 150.0,
+         "note": "Participation bénéficiaire créditée sur le contrat."},
+    ])
+    _insert(
+        conn, "insurance_policies", label="Assurance complémentaire (hospitalisation)",
+        policy_type="Assurance complémentaire (hospitalisation)", policy_number="COMP-2020-20418",
+        member_id=None, insurer_id=ethias, broker_id=verstraete, holder_name="Famille Renard",
+        start_date=f"{year - 6}-09-01", premium=96.0, frequency="Mensuel", payment_day=5,
+        category="Assurances", status="Active",
+        coverage="Chambre particulière, frais de séjour et de maternité pour les quatre membres de la famille.",
+    )
+    _insert(
+        conn, "insurance_policies", label="Assurance groupe — Atelier Renard", policy_type="Assurance groupe",
+        policy_number="GRP-2018-9012", member_id=thomas, insurer_id=axa, broker_id=verstraete,
+        holder_name="Atelier Renard — Architectes", start_date=f"{year - 8}-04-01",
+        premium=210.0, frequency="Mensuel", payment_day=25, category="Assurances", status="Active",
+        coverage="Plan de pension complémentaire des travailleurs : garantie décès et épargne-retraite.",
+        notes="Cotisation patronale prise en charge par la société.",
+    )
+    _insert(
+        conn, "insurance_policies", label="Perte de salaire — Camille", policy_type="Perte de salaire",
+        policy_number="PS-2022-4410", member_id=camille, insurer_id=axa, broker_id=verstraete,
+        holder_name="Camille Renard", start_date=f"{year - 4}-01-01",
+        premium=34.0, frequency="Mensuel", payment_day=25, category="Assurances", status="Active",
+        coverage="Garantie de revenu en cas d’incapacité de travail de longue durée : 80 % du salaire net.",
+    )
+    _insert(
+        conn, "insurance_policies", label="Assistance juridique", policy_type="Assistance juridique",
+        policy_number="JUR-2021-3007", member_id=None, insurer_id=ethias, broker_id=verstraete,
+        holder_name="Ménage Renard", start_date=f"{year - 5}-01-01",
+        premium=11.0, frequency="Mensuel", payment_day=5, category="Assurances", status="Active",
+        coverage="Protection juridique familiale : litiges de consommation, louage, conflits professionnels.",
+    )
+    ancien = _insert(
+        conn, "insurance_policies", label="Incendie — appartement rue Dandoy", policy_type="Incendie",
+        policy_number="INC-2017-4402", member_id=None, insurer_id=ethias, broker_id=None,
+        holder_name="Thomas Renard", start_date=f"{year - 9}-01-01", end_date=f"{year - 2}-12-31",
+        premium=31.0, frequency="Mensuel", payment_day=5, category="Assurances", status="Résiliée",
+        coverage="Incendie et dégâts d’eau de l’appartement mis en location (vendu depuis).",
+        notes="Police conservée pour mémoire : bien vendu fin {year - 2}.".replace("{year - 2}", str(year - 2)),
+    )
+    policy_history(ancien, [
+        {"date": f"{year - 9}-01-01", "event": "Souscription", "premium": 29.0, "note": ""},
+        {"date": f"{year - 2}-12-31", "event": "Résiliation", "premium": 0.0,
+         "note": "Vente de l’appartement : résiliation au 31 décembre."},
+    ])
+
+    # ---- Loisirs & activités : abonnements, cartes et cours ---------------
+    def leisure_history(activity_id: int, entries: list) -> None:
+        for entry in entries:
+            _insert(conn, "leisure_history", activity_id=activity_id, **entry)
+
+    football = _insert(
+        conn, "leisure_activities", label="Club de football — Léa", category="Sport", kind="Abonnement",
+        member_id=lea, provider="RSC Uccle", place="Hall omnisports d’Uccle",
+        address="Rue de la Brassine 12, 1180 Uccle", phone="+32 2 345 11 22",
+        website="www.rscuccle.example.be", start_date=f"{year - 3}-09-01",
+        cost=240.0, frequency="Annuel", budget=300.0, category_expense="Activités",
+        status="Actif", notes="Entraînement mardi et jeudi ; cotisation payée en septembre.",
+    )
+    leisure_history(football, [
+        {"date": f"{year - 3}-09-01", "event": "Inscription", "amount": 210.0, "note": "Première saison."},
+        {"date": f"{year - 2}-09-01", "event": "Renouvellement", "amount": 220.0, "note": ""},
+        {"date": f"{year - 1}-09-01", "event": "Renouvellement", "amount": 240.0,
+         "note": "Saison complète, licence et équipement compris."},
+    ])
+    danse = _insert(
+        conn, "leisure_activities", label="Cours de danse — Léa", category="Danse", kind="Cours",
+        member_id=lea, provider="École Arabesque", place="Centre culturel d’Uccle",
+        address="Rue Rouge 15, 1180 Uccle", phone="+32 2 345 33 44",
+        start_date=f"{year - 2}-09-15", cost=42.0, frequency="Mensuel", budget=600.0,
+        category_expense="Activités", status="Actif", notes="Deux heures par semaine, spectacle en juin.",
+    )
+    leisure_history(danse, [
+        {"date": f"{year - 2}-09-15", "event": "Inscription", "amount": 38.0, "note": "Une heure par semaine."},
+        {"date": f"{year}-01-01", "event": "Changement de tarif", "amount": 42.0,
+         "note": "Passage à deux heures par semaine."},
+    ])
+    _insert(
+        conn, "leisure_activities", label="Académie de musique — Hugo", category="Arts", kind="Cours",
+        member_id=hugo, provider="Académie d’Uccle", place="Académie de musique",
+        address="Avenue des Écoles 4, 1180 Uccle", phone="+32 2 345 55 66",
+        start_date=f"{year - 1}-09-01", cost=30.0, frequency="Mensuel", budget=360.0,
+        category_expense="Activités", status="Actif", notes="Formation musicale et initiation au piano.",
+    )
+    cinema = _insert(
+        conn, "leisure_activities", label="Cinéma UGC — Camille", category="Cinéma", kind="Carte de fidélité",
+        member_id=camille, provider="UGC", place="UGC Toison d’Or",
+        address="Avenue de la Toison d’Or 8, 1050 Bruxelles", website="www.ugc.be",
+        start_date=f"{year - 4}-02-01", cost=22.9, frequency="Mensuel", budget=280.0,
+        category_expense="Loisirs", status="Actif", notes="Abonnement illimité, trois séances par mois en moyenne.",
+    )
+    leisure_history(cinema, [
+        {"date": f"{year - 4}-02-01", "event": "Inscription", "amount": 19.9, "note": ""},
+        {"date": f"{year - 1}-06-01", "event": "Changement de tarif", "amount": 22.9, "note": ""},
+    ])
+    _insert(
+        conn, "leisure_activities", label="Piscine communale — abonnement", category="Sport", kind="Abonnement",
+        member_id=None, provider="Piscine d’Uccle", place="Piscine communale d’Uccle",
+        address="Rue de l’Aurore 26, 1180 Uccle", start_date=f"{year - 2}-01-01",
+        cost=48.0, frequency="Trimestriel", budget=200.0, category_expense="Loisirs",
+        status="En pause", notes="Abonnement suspendu pendant les travaux de la piscine.",
+    )
+    _insert(
+        conn, "leisure_activities", label="Médiathèque — carte de fidélité Hugo", category="Abonnement",
+        kind="Carte de fidélité", member_id=hugo, provider="Bibliothèque d’Uccle",
+        place="Bibliothèque communale", address="Rue du Doyenné 2, 1180 Uccle",
+        start_date=f"{year}-01-15", cost=12.0, frequency="Annuel", budget=20.0,
+        category_expense="Loisirs", status="Actif", notes="Prêt de livres et d’albums, ateliers le mercredi.",
+    )
+    theatre = _insert(
+        conn, "leisure_activities", label="Atelier théâtre — Hugo", category="Arts", kind="Cours",
+        member_id=hugo, provider="Compagnie Les Tréteaux", place="Salle communale",
+        start_date=f"{year - 2}-09-01", end_date=f"{year - 1}-06-30", cost=35.0, frequency="Mensuel",
+        budget=350.0, category_expense="Activités", status="Terminé",
+        notes="Un an d’atelier, arrêté en fin de saison.",
+    )
+    leisure_history(theatre, [
+        {"date": f"{year - 2}-09-01", "event": "Inscription", "amount": 35.0, "note": ""},
+        {"date": f"{year - 1}-06-30", "event": "Fin", "amount": 0.0, "note": "Représentation de fin d’année."},
+    ])
+    _insert(
+        conn, "leisure_activities", label="Padel en famille", category="Sport", kind="Autre",
+        member_id=None, provider="Padel Club Uccle", place="Padel Club Uccle",
+        address="Rue de Stalle 300, 1180 Uccle", start_date=f"{year - 1}-05-01",
+        cost=18.0, frequency="Par séance", budget=220.0, category_expense="Loisirs",
+        status="Actif", notes="Une séance par mois environ le dimanche matin.",
+    )
+
+    # ---- Vie du foyer : évènements heureux et tristes ---------------------
+    def household_event(date_value: str, kind: str, title: str, mood: str,
+                        member_id: int | None = None, member_name: str = "", note: str = "") -> None:
+        _insert(
+            conn, "household_events", date=date_value, kind=kind, title=title,
+            member_id=member_id, member_name=member_name, mood=mood, note=note,
+        )
+
+    household_event("2008-06-21", "Mariage", "Mariage de Camille et Thomas", "heureux",
+                    member_name="Camille & Thomas Renard",
+                    note="Célébration à l’église Saint-Pierre puis réception en famille.")
+    household_event("2010-03-14", "Naissance", "Naissance de Léa", "heureux", member_id=lea,
+                    note="Grand moment pour toute la famille ; tout le monde a veillé tard.")
+    household_event("2012-11-02", "Naissance", "Naissance de Hugo", "heureux", member_id=hugo,
+                    note="Le petit frère est arrivé un vendredi matin.")
+    household_event("2019-10-12", "Arrivée", "Arrivée de Pixel à la maison", "heureux",
+                    member_name="Mr. & Mrs. Pixel (toute la famille attendue au tournant)",
+                    note="Le border collie du papa a vite pris ses marques.")
+    household_event("2021-06-20", "Arrivée", "Arrivée de Nala, la chatonne", "heureux",
+                    member_id=camille, note="Tigrée et déjà très curieuse.")
+    household_event(f"{year - 5}-06-15", "Déménagement", "Installation dans la maison familiale",
+                    "heureux", member_name="Famille Renard",
+                    note="La maison d’Uccle est devenue le nid de la famille.")
+    household_event("2023-11-05", "Décès", "Décès de Mamie Jeanne", "triste",
+                    member_name="Mamie Jeanne",
+                    note="La grand-mère de Thomas s’est éteinte entourée des siens.")
+    household_event(f"{year - 2}-12-31", "Départ", "Vente de l’appartement rue Dandoy", "neutre",
+                    member_name="Famille Renard",
+                    note="Ancien investissement locatif vendu : on tourne une page.")
+    household_event(f"{year - 1}-09-01", "Autre", "Reprise du cours de danse de Léa", "heureux",
+                    member_id=lea, note="Léa a choisi la danse contemporaine.")
+
+    # La démo utilise le compte des opérations : ses courants n’agissent pas comme compte ménage.
+    conn.execute("PRAGMA foreign_keys = ON")
+    _set_setting(conn, "demo_seed", DEMO_SEED_VERSION)
+    _set_setting(conn, "demo_seed_date", today.isoformat())
+    return {
+        "version": DEMO_SEED_VERSION,
+        "members": 4,
+        "projects": 10,
+        "trips": 5,
+        "pets": 6,
+        "practitioners": 5,
+        "health_records": 12,
+        "insurance_companies": 3,
+        "insurance_policies": 9,
+        "leisure_activities": 8,
+        "household_events": 9,
+        "transactions": len(transactions),
+        "generated_on": today.isoformat(),
+    }

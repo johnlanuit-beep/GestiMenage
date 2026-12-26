@@ -1,0 +1,18 @@
+# Ne jamais embarquer les données ni l'environnement local dans l'image.
+instance/
+instance-demo/
+Files/
+tests/
+.venv/
+__pycache__/
+*.py[cod]
+*.bak
+*.stage.*
+_*
+.git/
+.gitignore
+README.md
+DEPLOIEMENT-SYNOLOGY.md
+docker-compose.yml
+.dockerignore
+Dockerfile
