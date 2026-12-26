@@ -61,8 +61,6 @@
         <div class="nav-group" data-nav-group="projets" id="nav-group-projets">
           <button type="button" class="nav-caption" data-nav-toggle="projets" aria-expanded="true" aria-controls="nav-group-projets"><span>PROJETS &amp; LOISIRS</span><svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
           <button class="nav-item" data-view="projets" data-option="projets"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.4 1.4 2.6-2.6M3.5 12l1.4 1.4 2.6-2.6M3.5 18l1.4 1.4 2.6-2.6"/></svg></span>Projets</button>
-          <button class="nav-item" data-view="voyages" data-option="voyages"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M2 16l20-7-6 12-4-4-3 4-1-5-6 0z"/></svg></span>Voyages</button>
-          <a class="nav-item" id="navModuleVacances" href="/vacances" hidden><span class="nav-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/></svg></span>Voyages</a>
           <button class="nav-item" data-view="loisirs" data-option="loisirs"><span class="nav-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/></svg></span>Loisirs &amp; activités</button>
         </div>
         <div class="nav-group" data-nav-group="aide" id="nav-group-aide">
@@ -161,7 +159,7 @@
           </div>
 
           <section class="panel" id="moduleVacancesPanel" hidden aria-label="Option Voyages">
-            <div class="panel-heading"><div><div class="section-kicker">OPTION VOYAGES</div><h2>Prochain voyage</h2></div><a class="text-action" href="/vacances">Ouvrir Voyages <span>→</span></a></div>
+            <div class="panel-heading"><div><div class="section-kicker">OPTION VOYAGES</div><h2>Prochain voyage</h2></div><a class="text-action" href="#module/vacances">Ouvrir Voyages <span>→</span></a></div>
             <p class="advice-headline" id="moduleVacancesText"></p>
           </section>
 
@@ -426,6 +424,10 @@
           <section class="panel property-empty" id="tripsEmpty" hidden>
             <div class="empty-state"><div class="empty-illustration">✈️</div><strong>Aucun voyage enregistré</strong><span>Ajoutez un voyage du ménage ou d’un membre — destination, dates, durée, budget, voyageurs — pour conserver l’historique de vos voyages et leur coût. Un projet de type Voyage peut aussi créer le voyage automatiquement.</span><button type="button" class="button button-primary" data-new-trip>Ajouter un voyage</button></div>
           </section>
+        </section>
+
+        <section class="view" id="view-module" aria-live="polite">
+          <div id="moduleViewHost"></div>
         </section>
 
         <section class="view" id="view-sante">

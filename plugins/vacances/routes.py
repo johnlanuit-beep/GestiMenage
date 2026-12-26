@@ -1,4 +1,4 @@
-"""Routes de l'option Voyages (pages + API JSON).
+"""Routes de l'option Voyages intégrée au shell (fragment + API JSON).
 
 Nom technique du module : ``vacances`` ; libellé utilisateur : Voyages.
 Le module lit les opérations et l'historique Voyages du foyer via les
@@ -16,7 +16,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from pathlib import Path
 
-from flask import Blueprint, jsonify, render_template, request
+from flask import Blueprint, jsonify, redirect, render_template, request
 
 MODULE_ID = "vacances"
 
@@ -62,10 +62,13 @@ def _period(start_date: str, end_date: str, today: str) -> str:
 
 
 def create_blueprint(context):
+    base_dir = Path(__file__).resolve().parent
     blueprint = Blueprint(
         "vacances",
         __name__,
-        template_folder=str(Path(__file__).resolve().parent / "templates"),
+        template_folder=str(base_dir / "templates"),
+        static_folder=str(base_dir / "static"),
+        static_url_path="/modules/vacances/static",
     )
 
     def _guard(db):
@@ -327,37 +330,33 @@ def create_blueprint(context):
             "virtual": True,
         }
 
-    @blueprint.get("/vacances")
-    def vacances_page():
+    @blueprint.get("/api/modules/vacances/view")
+    def vacances_fragment():
+        """Fragment HTML inséré par le cœur dans le shell GestiMénage.
+
+        Ce n'est pas une page : ni <html>, ni en-tête, ni styles propres.
+        Le cœur fournit barre latérale, barre supérieure, thème, palettes
+        et patterns graphiques ; le script du module monte ensuite la vue
+        dans ce fragment.
+        """
         with context.connect_db() as db:
-            if not context.module_enabled(db, MODULE_ID):
-                return render_template(
-                    "vacances/disabled.html", csrf_token=context.csrf_token()
-                ), 403
+            blocked = _guard(db)
+            if blocked:
+                return blocked
         return render_template(
-            "vacances/list.html",
-            csrf_token=context.csrf_token(),
+            "vacances/fragment.html",
             demo_mode=context.demo_mode(),
         )
 
+    @blueprint.get("/vacances")
+    def vacances_page():
+        """Ancienne URL de la page autonome : redirection vers la vue intégrée."""
+        return redirect("/#module/vacances", code=302)
+
     @blueprint.get("/vacances/<int:voyage_id>")
     def vacances_detail_page(voyage_id):
-        with context.connect_db() as db:
-            if not context.module_enabled(db, MODULE_ID):
-                return render_template(
-                    "vacances/disabled.html", csrf_token=context.csrf_token()
-                ), 403
-            if _get_voyage(db, voyage_id) is None:
-                return render_template(
-                    "vacances/disabled.html", csrf_token=context.csrf_token(),
-                    not_found=True,
-                ), 404
-        return render_template(
-            "vacances/detail.html",
-            csrf_token=context.csrf_token(),
-            demo_mode=context.demo_mode(),
-            voyage_id=voyage_id,
-        )
+        """Ancienne URL de fiche : redirection vers le lien profond intégré."""
+        return redirect(f"/#module/vacances/trip/{voyage_id}", code=302)
 
     @blueprint.get("/api/modules/vacances/trips")
     def list_voyages():
@@ -471,7 +470,12 @@ def create_blueprint(context):
                 """,
                 (voyage_id, context.household_id()),
             ).fetchall()
-            linked_ids = {item["transaction_id"] for item in expenses}
+            linked_ids = {
+                item["transaction_id"]
+                for item in db.execute(
+                    "SELECT transaction_id FROM vacances_depenses"
+                ).fetchall()
+            }
             candidates = [
                 item for item in context.list_expense_transactions(db)
                 if item["id"] not in linked_ids

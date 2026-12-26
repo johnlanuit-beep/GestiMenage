@@ -103,7 +103,9 @@ function navFamillesEnregistrer(etat) {
 }
 
 function familleDeLaVue(nom) {
-  const item = $(`.nav-item[data-view="${nom}"]`);
+  const item = nom === 'module'
+    ? $(`.nav-item[data-module-nav="${state.moduleActive || ''}"]`)
+    : $(`.nav-item[data-view="${nom}"]`);
   const famille = item ? item.closest('.nav-group') : null;
   return famille ? (famille.dataset.navGroup || '') : '';
 }
@@ -224,23 +226,202 @@ async function saveSidebarOptions() {
 }
 
 
-// Modules internes (plugins) : activation par foyer, menu et tuile d'accueil.
+// Modules internes intégrés au shell : activation par foyer, menu construit
+// depuis les manifestes, vue montée dans la zone de contenu de l'application.
+// Un module ne rend jamais sa propre page : le cœur lui fournit l'hôte
+// #moduleViewHost, la barre latérale, l'en-tête, le thème et les patterns
+// graphiques ; le module fournit un fragment HTML et un script qui
+// s'enregistre via window.GestiModules.register(id, { mount }).
+const moduleRenderers = {};
+const moduleScriptPromises = {};
+let moduleUnmount = null;
+let moduleMountToken = 0;
+
+window.GestiModules = {
+  register(id, renderer) {
+    if (id && renderer && typeof renderer.mount === 'function') {
+      moduleRenderers[id] = renderer;
+    }
+  },
+};
+document.dispatchEvent(new CustomEvent('gestimenage:modules-ready'));
+
+function moduleById(id) {
+  return (state.modules || []).find(item => item.id === id) || null;
+}
+
+function moduleIconSvg(icon) {
+  if (icon === 'globe') {
+    return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/></svg>';
+  }
+  return '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 12h8M12 8v8"/></svg>';
+}
+
+function renderModuleNav(modules) {
+  $$('[data-module-nav]').forEach(item => item.remove());
+  (modules || []).forEach(entry => {
+    const integration = entry.integration || {};
+    if (!entry.enabled || !entry.loaded || integration.mode !== 'integrated') return;
+    const group = $(`.nav-group[data-nav-group="${integration.group || entry.menu?.group || ''}"]`);
+    if (!group) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'nav-item';
+    button.dataset.view = 'module';
+    button.dataset.moduleNav = entry.id;
+    button.innerHTML = `<span class="nav-icon">${moduleIconSvg(integration.icon)}</span>${escapeHtml(integration.label || entry.label)}`;
+    if (state.vueActive === 'module' && state.moduleActive === entry.id) {
+      button.classList.add('active');
+    }
+    // Dans Projets & Loisirs, les modules se placent avant Loisirs, comme
+    // l'ancienne entrée Voyages entre Projets et Loisirs & activités.
+    const loisirs = group.querySelector('.nav-item[data-view="loisirs"]');
+    if (loisirs) group.insertBefore(button, loisirs);
+    else group.appendChild(button);
+  });
+}
+
 function applyModules(modules) {
   state.modules = Array.isArray(modules) ? modules : [];
-  const vacances = state.modules.find(item => item.id === 'vacances');
-  const enabled = Boolean(vacances && vacances.enabled);
-  // Option Voyages refondue : le plugin pilote toute l'option. Activé, une
-  // seule entrée Voyages (le module, données historiques reprises) ;
-  // désactivé, plus aucune entrée Voyages, ancien écran compris, données
-  // conservées en base.
-  const nav = $('#navModuleVacances');
-  if (nav) nav.hidden = !enabled;
-  const legacyNav = $('.nav-item[data-view="voyages"]');
-  if (legacyNav) legacyNav.hidden = true;
+  renderModuleNav(state.modules);
+  const vacances = moduleById('vacances');
   const panel = $('#moduleVacancesPanel');
-  if (panel && !enabled) panel.hidden = true;
-  if (enabled) loadModuleVacancesTile();
-  if (!enabled && state.vueActive === 'voyages') setView('overview');
+  if (vacances && vacances.enabled) loadModuleVacancesTile();
+  else if (panel) panel.hidden = true;
+  if (state.vueActive === 'module') {
+    const active = moduleById(state.moduleActive);
+    if (!active || !active.enabled) setView('overview');
+    else renderModuleNav(state.modules);
+  }
+}
+
+function unmountModuleView() {
+  moduleMountToken += 1;
+  if (typeof moduleUnmount === 'function') {
+    try { moduleUnmount(); } catch (error) { /* démontage best effort */ }
+  }
+  moduleUnmount = null;
+  state.moduleActive = null;
+  state.moduleSubroute = '';
+}
+
+function loadModuleScript(entry) {
+  const src = entry.integration && entry.integration.script;
+  if (!src) return Promise.reject(new Error('Script du module introuvable.'));
+  if (moduleRenderers[entry.id]) return Promise.resolve(moduleRenderers[entry.id]);
+  if (!moduleScriptPromises[entry.id]) {
+    moduleScriptPromises[entry.id] = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.async = true;
+      script.onload = () => {
+        if (moduleRenderers[entry.id]) resolve(moduleRenderers[entry.id]);
+        else reject(new Error('Le module ne s’est pas enregistré dans l’application.'));
+      };
+      script.onerror = () => reject(new Error('Le script du module n’a pas pu être chargé.'));
+      document.head.appendChild(script);
+    });
+  }
+  return moduleScriptPromises[entry.id];
+}
+
+async function fetchModuleFragment(entry) {
+  const response = await fetch(entry.integration.fragment, {
+    headers: CSRF_TOKEN ? { 'X-Gesti-CSRF': CSRF_TOKEN } : {},
+    credentials: 'same-origin',
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    let message = 'La vue du module n’a pas pu être chargée.';
+    try { message = JSON.parse(text).error || message; } catch (error) { /* fragment non JSON */ }
+    const failure = new Error(message);
+    failure.status = response.status;
+    throw failure;
+  }
+  return text;
+}
+
+function activateShellView(name, breadcrumb) {
+  $$('.view').forEach(view => view.classList.toggle('active', view.id === `view-${name}`));
+  $$('.nav-item').forEach(button => {
+    const isModule = button.dataset.moduleNav;
+    button.classList.toggle(
+      'active',
+      name === 'module' ? isModule === state.moduleActive : (!isModule && button.dataset.view === name),
+    );
+  });
+  state.vueActive = name;
+  ouvrirFamilleDeLaVue(name);
+  appliquerFamillesNav();
+  $('#breadcrumbTitle').textContent = breadcrumb;
+  $('#sidebar').classList.remove('open');
+}
+
+async function showModuleView(moduleId, subroute = '', options = {}) {
+  const entry = moduleById(moduleId);
+  if (!entry || !entry.enabled || !entry.loaded || !entry.integration) {
+    showToast('Cette option n’est pas activée pour ce foyer. Activez-la dans Paramètres > Modules.', true);
+    setView('parametres', options);
+    return;
+  }
+  const route = `module/${moduleId}${subroute ? `/${subroute}` : ''}`;
+  if (options.push) history.pushState(null, '', `#${route}`);
+  unmountModuleView();
+  const token = moduleMountToken;
+  state.moduleActive = moduleId;
+  state.moduleSubroute = subroute;
+  activateShellView('module', entry.integration.label || entry.label);
+  const host = $('#moduleViewHost');
+  if (!host) return;
+  host.innerHTML = `<section class="panel property-empty"><div class="empty-state">
+    <div class="empty-illustration">✈️</div>
+    <strong>Chargement de ${escapeHtml(entry.label)}…</strong>
+    <span>La vue se charge dans GestiMénage.</span>
+  </div></section>`;
+  try {
+    const [fragment, renderer] = await Promise.all([
+      fetchModuleFragment(entry),
+      loadModuleScript(entry),
+    ]);
+    if (token !== moduleMountToken || state.moduleActive !== moduleId) return;
+    host.innerHTML = fragment;
+    const cleanup = renderer.mount(host, {
+      api,
+      money,
+      escapeHtml,
+      fmtDate,
+      showToast,
+      readOnly: state.readOnly,
+      module: entry,
+      subroute,
+      navigate: nextSubroute => showModuleView(moduleId, nextSubroute || '', { push: true }),
+    });
+    moduleUnmount = typeof cleanup === 'function' ? cleanup : null;
+  } catch (error) {
+    if (token !== moduleMountToken) return;
+    host.innerHTML = `<div class="page-heading"><div>
+      <p class="eyebrow">MODULE INTÉGRÉ</p><h1>${escapeHtml(entry.label)}</h1>
+      <p class="page-subtitle">${escapeHtml(error.message)}</p></div></div>
+      <section class="panel property-empty"><div class="empty-state">
+        <strong>Vue indisponible</strong>
+        <span>Le module reste activé ; réessayez ou revenez à la Vue d’ensemble.</span>
+        <button type="button" class="button button-quiet" data-go="overview">Vue d’ensemble</button>
+      </div></section>`;
+    const back = host.querySelector('[data-go="overview"]');
+    if (back) back.addEventListener('click', () => setView('overview', { push: true }));
+  }
+}
+
+function routeFromHash() {
+  const hash = String(window.location.hash || '').replace(/^#/, '');
+  if (!hash || hash === 'overview') { setView('overview'); return; }
+  const moduleMatch = hash.match(/^module\/([a-z0-9_-]+)(?:\/(.*))?$/i);
+  if (moduleMatch) {
+    showModuleView(moduleMatch[1], moduleMatch[2] || '');
+    return;
+  }
+  const knownViews = ['transactions', 'recurring', 'household', 'comptes', 'patrimoine', 'locations', 'emprunts', 'assurances', 'projets', 'voyages', 'loisirs', 'sante', 'aide', 'nouveautes', 'support', 'parametres'];
+  setView(knownViews.includes(hash) ? hash : 'overview');
 }
 
 function renderModules(modules) {
@@ -511,19 +692,20 @@ function populateMonthSelectors() {
   }
 }
 
-function setView(name) {
+function setView(name, options = {}) {
   if (name === 'voyages') {
-    // Ancien écran refondu dans l'option plugin : on y renvoie si elle est
-    // active, sinon retour à la Vue d'ensemble, données conservées.
-    const vacances = (state.modules || []).find(item => item.id === 'vacances');
-    if (vacances && vacances.enabled) { window.location.href = '/vacances'; return; }
-    name = 'overview';
+    // Ancien nom de vue : l'option Voyages est la vue intégrée du module.
+    showModuleView('vacances', '', options);
+    return;
   }
+  if (name === 'module') return;
+  unmountModuleView();
+  if (options.push) history.pushState(null, '', `#${name}`);
   // Une section facultative masquée dans les paramètres renvoie à la Vue d’ensemble.
   const target = name === 'overview' ? null : $(`.nav-item[data-view="${name}"]`);
   if (target && target.hidden) name = 'overview';
   $$('.view').forEach(view => view.classList.toggle('active', view.id === `view-${name}`));
-  $$('.nav-item').forEach(button => button.classList.toggle('active', button.dataset.view === name));
+  $$('.nav-item').forEach(button => button.classList.toggle('active', !button.dataset.moduleNav && button.dataset.view === name));
   state.vueActive = name;
   ouvrirFamilleDeLaVue(name);
   appliquerFamillesNav();
@@ -539,7 +721,6 @@ function setView(name) {
   if (name === 'emprunts') loadLoans();
   if (name === 'assurances') loadInsurance();
   if (name === 'projets') loadProjects();
-  if (name === 'voyages') loadTrips();
   if (name === 'loisirs') loadLeisures();
   if (name === 'sante') loadHealth();
   if (name === 'aide') loadAide();
@@ -597,16 +778,20 @@ async function init() {
   await runAutoRecurring(true);
   await refreshDashboard();
   await checkMonthOpening();
-  const hashView = String(window.location.hash || '').replace('#', '');
-  if (hashView && hashView !== 'overview') setView(hashView);
+  routeFromHash();
 }
 
 function bindEvents() {
-  $$('.nav-item').forEach(button => button.addEventListener('click', () => setView(button.dataset.view)));
+  $$('.nav-item:not([data-module-nav])').forEach(button => button.addEventListener('click', () => setView(button.dataset.view, { push: true })));
+  $('#sidebar').addEventListener('click', event => {
+    const item = event.target.closest('[data-module-nav]');
+    if (item) showModuleView(item.dataset.moduleNav, '', { push: true });
+  });
+  window.addEventListener('hashchange', routeFromHash);
   $$('.nav-caption[data-nav-toggle]').forEach(bouton => bouton.addEventListener('click', () => basculerFamilleNav(bouton.dataset.navToggle)));
   const navGlobal = $('#navToggleAll');
   if (navGlobal) navGlobal.addEventListener('click', basculerToutesFamilles);
-  $$('[data-go]').forEach(button => button.addEventListener('click', () => setView(button.dataset.go)));
+  $$('[data-go]').forEach(button => button.addEventListener('click', () => setView(button.dataset.go, { push: true })));
   $('#yearSelect').addEventListener('change', event => selectYear(event.target.value));
   const summaryYearSelect = $('#summaryYear');
   if (summaryYearSelect) summaryYearSelect.addEventListener('change', event => selectYear(event.target.value));

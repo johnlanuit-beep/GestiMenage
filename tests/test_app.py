@@ -6372,7 +6372,7 @@ class BudgetAppTests(unittest.TestCase):
             self.assertIn(marqueur, app_js)
         # setView ouvre la famille de l’écran demandé (un lien d’alerte ne mène pas
         # vers une entrée restée repliée) puis réapplique l’état.
-        depart = app_js.index('function setView(name) {')
+        depart = app_js.index('function setView(name, options = {}) {')
         corps = app_js[depart:app_js.index('\n}', depart)]
         self.assertIn('ouvrirFamilleDeLaVue(name);', corps)
         self.assertIn('appliquerFamillesNav();', corps)

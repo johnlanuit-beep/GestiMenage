@@ -8,7 +8,12 @@ Contrat minimal d'un module :
 - ``MANIFEST`` : dict avec id, label, version, core_requires,
   description, default_enabled, menu et settings ;
 - ``init_schema(db)`` : crée ses tables préfixées (idempotent) ;
-- ``create_blueprint(context)`` : retourne un Blueprint Flask.
+- ``create_blueprint(context)`` : retourne un Blueprint Flask ;
+- ``integration`` dans le manifeste : décrit la vue intégrée au shell
+  (route ``#module/<id>``, groupe de menu, fragment HTML et script du
+  module). Un module ne fournit jamais de page autonome : le cœur
+  l'insère dans la zone de contenu, avec barre latérale, en-tête et
+  patterns graphiques de l'application.
 
 Le ``context`` expose uniquement les services du cœur dont le module a
 besoin (connexion à la base du foyer actif, activation, opérations en
@@ -104,6 +109,7 @@ def manifests() -> list[dict]:
                 "description": "",
                 "default_enabled": False,
                 "menu": {},
+                "integration": {},
                 "settings": {},
                 "loaded": False,
                 "error": str(exc),
@@ -143,6 +149,16 @@ def register_modules(app, context: ModuleContext) -> list[dict]:
             entry.update(manifest)
             if manifest.get("id") != module_id:
                 raise ValueError("Identifiant du manifeste différent de la liste blanche.")
+            integration = manifest.get("integration") or {}
+            if integration:
+                if integration.get("mode") != "integrated":
+                    raise ValueError("Seule l'intégration au shell est autorisée pour un module.")
+                if integration.get("route") != f"module/{module_id}":
+                    raise ValueError("Route intégrée du module incohérente.")
+                for key in ("fragment", "script"):
+                    value = str(integration.get(key) or "")
+                    if not value.startswith("/") or value.startswith("//"):
+                        raise ValueError(f"Ressource intégrée {key} invalide.")
             if not _core_compatible(manifest.get("core_requires", "")):
                 raise ValueError(
                     f"Module {module_id} incompatible avec le cœur {CORE_VERSION} "

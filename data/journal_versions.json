@@ -1,9 +1,25 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.7.0",
+  "version_actuelle": "1.8.0",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.8.0",
+      "date": "2026-12-26",
+      "type": "evolution",
+      "titre": "Modules intégrés à l’application : Voyages dans GestiMénage",
+      "resume": "Les modules ne s’ouvrent plus dans une page séparée : ils se chargent dans GestiMénage, barre latérale visible, avec les mêmes cartes, badges, jauges, formulaires et boutons que le reste de l’application. L’option Voyages est la première à en profiter.",
+      "nouveautes": [
+        "Option Voyages intégrée : liste passé, en cours et à venir, fiche voyage, création et rattachement d’opérations se font dans l’application, sans quitter l’écran ni perdre le menu.",
+        "Liens profonds et bouton retour cohérents pour les voyages, comme pour les autres écrans.",
+        "Les anciennes adresses Voyages redirigent vers la vue intégrée."
+      ],
+      "ameliorations": [
+        "Le contrat des modules impose désormais l’intégration au shell et les patterns graphiques du design system, thèmes et palettes compris."
+      ],
+      "correctifs": []
+    },
     {
       "version": "1.7.0",
       "date": "2026-12-26",

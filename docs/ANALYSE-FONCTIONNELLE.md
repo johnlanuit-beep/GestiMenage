@@ -70,7 +70,7 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 <!-- AUTO:CONSTATS:START -->
 | Indicateur | Valeur |
 | --- | --- |
-| Écrans de l’application | 17 |
+| Écrans de l’application | 18 |
 | Routes HTTP / API | 181 |
 | Tables SQL | 30 |
 | Colonnes SQL | 407 |
@@ -82,7 +82,7 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Ligne de paiement proposée avant l’échéance | 3 jours ouvrables |
 | Base par défaut de l’indice santé | 2013 |
 | Durée maximale d’un renting | 60 mois |
-| Lignes de code | `app.py` : 13696 · `static/js/app.js` : 12454 · `templates/index.html` : 1898 · `static/css/app.css` : 2185 · `tests/` : 8427 |
+| Lignes de code | `app.py` : 13697 · `static/js/app.js` : 12638 · `templates/index.html` : 1900 · `static/css/app.css` : 2219 · `tests/` : 8427 |
 <!-- AUTO:CONSTATS:END -->
 
 ## 2. Glossaire
@@ -283,6 +283,7 @@ L’application est une **page unique** : la barre latérale bascule entre les v
 | **Emprunts** | `view-emprunts` | CRÉDITS DU FOYER & DES MEMBRES · Gestion des emprunts · Suivez chaque emprunt — voiture, véhicule, appartement, maison, terrain, travaux… — et chaque renting financier de véhicule, contra… |
 | **Projets** | `view-projets` | PROJETS DU FOYER & DES MEMBRES · Gestion des projets · Pilotez les projets de vie du ménage — mariage, anniversaire, club de sport, cours de danse, voyage, célébration religieuse, achat d… |
 | **Voyages** | `view-voyages` | VOYAGES DU FOYER & DES MEMBRES · Gestion des voyages · Historique et gestion des voyages — vacances, week-ends, city trips, voyages d’affaires ou familiaux — du ménage ou d’un membre : de… |
+| **—** | `view-module` | SUIVI MÉDICAL DE LA FAMILLE · Santé · Praticiens de la famille et ligne du temps médicale de chaque membre — pathologies, traitements, hospitalisations et suivis. Seuls les membres humain… |
 | **Santé** | `view-sante` | SUIVI MÉDICAL DE LA FAMILLE · Santé · Praticiens de la famille et ligne du temps médicale de chaque membre — pathologies, traitements, hospitalisations et suivis. Seuls les membres humain… |
 | **Assurances** | `view-assurances` | CONTRATS DU FOYER & DES MEMBRES · Assurances · Vue d’ensemble « hélicoptère » : ce que le ménage paie, pour qui et sur quoi il est réellement assuré. Compagnies, courtiers et agences, pol… |
 | **Loisirs & activités** | `view-loisirs` | ABONNEMENTS & ACTIVITÉS DU FOYER · Loisirs & activités · Abonnements et loisirs du ménage ou d’un membre — sport, arts, cinéma, danse, activité extra-scolaire… : formule (abonnement, cart… |
