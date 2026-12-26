@@ -11,7 +11,7 @@ const dateFmt = value => {
   const moment = new Date(brut);
   return Number.isNaN(moment.getTime()) ? texte : new Intl.DateTimeFormat('fr-BE', {day:'2-digit', month:'short', year:'numeric'}).format(moment);
 };
-const state = { tab: 'overview', ticketId: null, tickets: [], espaces: [], demandes: [], comptes: [], filtres: { tickets: 'a_traiter' }, meta: {} };
+const state = { tab: 'overview', ticketId: null, tickets: [], espaces: [], demandes: [], comptes: [], filtres: { tickets: 'a_traiter' }, meta: {}, facturation: {}, facturationMeta: {}, relance: {}, facturationParams: {} };
 
 function toast(message, error = false) {
   const box = $('#adminToast');

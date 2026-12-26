@@ -21,7 +21,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app.py marche.py demo_data.py ./
 # Multi-clients : annuaire (tenancy), tickets d’assistance, journal des versions
 # et centre d’aide ; leurs données (journal + aide client) sont livrées avec le code.
-COPY tenancy.py tickets.py versions.py aide.py ./
+COPY tenancy.py tickets.py versions.py aide.py courrier_pdf.py ./
 COPY data ./data
 COPY docs/AIDE-CLIENT.md ./docs/AIDE-CLIENT.md
 COPY templates ./templates
