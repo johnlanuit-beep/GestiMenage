@@ -1,9 +1,27 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.4.0",
+  "version_actuelle": "1.5.0",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.5.0",
+      "date": "2026-12-26",
+      "type": "evolution",
+      "titre": "Panneau latéral allégé : replier les familles d’options",
+      "resume": "Le menu de gauche se replie famille par famille : un clic sur une légende l’ouvre ou la ferme, et le choix est retenu pour la prochaine visite. L’écran en cours garde toujours sa famille ouverte.",
+      "nouveautes": [
+        "Un clic sur la légende d’une famille (Budget, Foyer & patrimoine, Protection & santé, Projets & loisirs, Aide & support) la replie ou la déplie.",
+        "Bouton « Tout replier / Tout déplier » en tête du menu.",
+        "Le choix est mémorisé par appareil : le menu s’ouvre comme vous l’avez laissé."
+      ],
+      "ameliorations": [
+        "Au premier affichage, seule la famille de l’écran affiché est ouverte : le menu tient en quelques lignes.",
+        "Un lien qui change d’écran (alerte, raccourci) ouvre automatiquement la famille concernée.",
+        "La famille de l’écran en cours reste repérable quand elle est repliée."
+      ],
+      "correctifs": []
+    },
     {
       "version": "1.4.0",
       "date": "2026-12-26",

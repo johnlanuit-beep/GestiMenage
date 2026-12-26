@@ -2164,3 +2164,19 @@ html[data-theme="dark"] .backup-kind.kind-manual{background:var(--canvas);color:
 .support-form textarea{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--canvas);color:var(--ink);font-size:10.5px}
 html[data-theme="dark"] .aide-toc,html[data-theme="dark"] .aide-content,html[data-theme="dark"] .nouveaute-card,html[data-theme="dark"] .support-main,html[data-theme="dark"] .support-ticket{background:var(--surface)}
 @media(max-width:820px){.aide-layout,.support-layout{grid-template-columns:minmax(0,1fr)}.aide-toc{position:static;max-height:none}}
+
+/* === Panneau latéral allégé : familles repliables === */
+.nav-tools{display:flex;justify-content:flex-end;padding:0 4px 4px}
+.nav-tools-btn{padding:3px 7px;border:1px solid rgba(255,255,255,.14);border-radius:6px;background:transparent;color:rgba(255,255,255,.58);font-size:8px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;transition:background .16s,color .16s,border-color .16s}
+.nav-tools-btn:hover{background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.34)}
+.nav-tools-btn:focus-visible{outline:2px solid rgba(255,255,255,.5);outline-offset:1px}
+.nav-group .nav-caption{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:5px 11px 4px 12px;border:0;border-radius:6px;background:transparent;color:var(--l-78958a);font-size:9px;font-weight:700;letter-spacing:1.2px;text-align:left;cursor:pointer;transition:background .16s,color .16s}
+.nav-group .nav-caption:hover{background:rgba(255,255,255,.06);color:#fff}
+.nav-group .nav-caption:focus-visible{outline:2px solid rgba(255,255,255,.5);outline-offset:1px}
+.nav-group.has-active .nav-caption{color:rgba(255,255,255,.88)}
+.nav-chevron{width:12px;height:12px;flex:0 0 12px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .18s ease}
+.nav-group.is-collapsed .nav-chevron{transform:rotate(-90deg)}
+.nav-group.is-collapsed{margin-bottom:1px}
+.nav-group.is-collapsed .nav-item{display:none}
+.nav-group.is-collapsed .nav-caption{padding:7px 11px 7px 12px}
+@media(prefers-reduced-motion:reduce){.nav-chevron{transition:none}}

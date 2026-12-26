@@ -353,6 +353,21 @@ L’écran **Santé** (menu latéral, option activée par défaut dans Paramètr
 
 Le menu latéral est organisé en **cinq familles** : **BUDGET DU FOYER** (Vue d’ensemble, Opérations, Récurrences), **FOYER & PATRIMOINE** (Mon ménage, Comptes, Patrimoine, Locations & rentes, Emprunts), **PROTECTION & SANTÉ** (Assurances, Santé), **PROJETS & LOISIRS** (Projets, Voyages, Loisirs & activités) et **AIDE & SUPPORT** (Aide, Nouveautés, Support). **Paramètres** est placé **au fond de la colonne**, séparé du reste par un **trait linéaire**.
 
+### Replier une famille d’options (panneau latéral allégé)
+
+Chaque légende de famille (**BUDGET DU FOYER**, **FOYER & PATRIMOINE**, **PROTECTION & SANTÉ**,
+**PROJETS & LOISIRS**, **AIDE & SUPPORT**) est un **bouton** : un clic la replie ou la déplie, le chevron
+indique l’état. Le choix est **mémorisé dans le navigateur** (`gestimenage_nav_familles`), donc retrouvé à la
+prochaine visite.
+
+- Au **premier affichage**, seule la famille de l’écran en cours est ouverte : le menu tient en quelques lignes.
+- Le bouton **« Tout replier / Tout déplier »**, en tête du menu, agit sur les cinq familles d’un coup.
+- Un **lien qui change d’écran** (alerte, bouton « Projets », raccourci) **ouvre la famille concernée** : on
+  n’atterrit jamais sur une entrée restée repliée.
+- Quand la famille de l’écran en cours est repliée, sa légende reste **mise en évidence**.
+- Rien n’est envoyé au serveur : c’est une préférence d’affichage, sans effet sur les données ni sur les
+  options des sections.
+
 Le panneau **Navigation › Options des sections** active ou masque les sections facultatives : **Emprunts** (activé), **Assurances** (activé), **Projets** (activé), **Voyages** (désactivé par défaut), **Loisirs & activités** (activé) et **Santé** (activé par défaut). Une section désactivée disparaît du menu ; ses données sont conservées et réapparaissent dès que l’option est réactivée. Si la vue affichée est masquée, l’application revient à la Vue d’ensemble ; le titre d’une famille dont toutes les sections sont masquées disparaît.
 
 ## Multi-clients : un espace et une base par client

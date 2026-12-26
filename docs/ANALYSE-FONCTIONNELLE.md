@@ -77,12 +77,12 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Natures par défaut | 26 (9 recettes, 17 dépenses) |
 | Modèles de courriers de location | 4 |
 | Variables de courriers | 20 |
-| Tests automatisés | 133 |
+| Tests automatisés | 134 |
 | Tolérance de retard de loyer | 5 jours ouvrables |
 | Ligne de paiement proposée avant l’échéance | 3 jours ouvrables |
 | Base par défaut de l’indice santé | 2013 |
 | Durée maximale d’un renting | 60 mois |
-| Lignes de code | `app.py` : 13510 · `static/js/app.js` : 12281 · `templates/index.html` : 1880 · `static/css/app.css` : 2166 · `tests/` : 8390 |
+| Lignes de code | `app.py` : 13510 · `static/js/app.js` : 12359 · `templates/index.html` : 1883 · `static/css/app.css` : 2182 · `tests/` : 8422 |
 <!-- AUTO:CONSTATS:END -->
 
 ## 2. Glossaire
@@ -1130,6 +1130,19 @@ Onglet **Facturation** de l’administration : un tableau de bord en haut (abonn
 - **Vue d’ensemble** : `facturation_resume()` alimente le tableau de bord — nombre d’abonnements, **revenu mensuel** (montants actifs ramenés au mois selon le cycle), **encaissé** (somme des paiements) et **en retard** (somme des échéances impayées de tous les espaces).
 - **Accès** : toutes ces routes sont réservées au **super-admin** ; un gestionnaire reçoit un refus (403).
 
+
+### 5.26 Panneau latéral allégé : familles repliables
+
+Le menu de gauche est organisé en cinq **familles**. Chaque **légende de famille est un bouton** (et non plus un simple titre) : un clic la replie ou la déplie.
+
+- **Repli d’une famille** : la famille reçoit la classe `is-collapsed` ; ses entrées sont masquées par le style (`.nav-group.is-collapsed .nav-item{display:none}`) et le chevron pivote. `aria-expanded` suit l’état, ce qui rend le bouton lisible par un lecteur d’écran.
+- **Premier affichage** : seule la famille de **l’écran en cours** est ouverte ; les quatre autres sont repliées. Le menu tient alors en cinq lignes.
+- **Mémorisation** : l’état par famille est rangé dans le navigateur (`localStorage`, clé `gestimenage_nav_familles`). Aucun appel réseau, aucune écriture en base ; si le stockage est refusé (navigation privée), l’état reste en mémoire pour la visite.
+- **Commande globale** : le bouton `#navToggleAll`, en tête du menu, affiche « Tout replier » quand toutes les familles sont ouvertes et « Tout déplier » sinon.
+- **Ouverture automatique** : `setView()` appelle `ouvrirFamilleDeLaVue()` puis `appliquerFamillesNav()` ; un changement d’écran venu d’un lien (alerte, raccourci, bouton « Projets ») ouvre donc la famille concernée — on n’atterrit jamais sur une entrée repliée.
+- **Repère** : quand la famille de l’écran affiché est repliée, sa légende reste mise en évidence (`has-active`).
+- **Indépendance** : ce repli est une préférence d’**affichage**. Il ne touche ni aux options des sections (`sidebar_options`, qui masquent définitivement une section et sont, elles, enregistrées côté serveur), ni aux droits, ni aux données.
+
 ## 6. Règles de gestion transverses
 
 ### 6.1 Bornes temporelles
@@ -1747,6 +1760,7 @@ Le générateur PDF utilise `reportlab` (voir `requirements-docs.txt`), nécessa
 | 2026-12-26 | Menu latéral : groupe **Aide & Support** | Cinquième groupe du menu de gauche, en fin de liste avant **Paramètres** : Aide, Nouveautés, Support (badge de tickets non lus). |
 | 2026-12-26 | **Facturation : tuile Abonnement complète, échéancier et historique des paiements** | L’onglet **Facturation** de l’administration présente une **tuile par espace client** : abonnement saisi **en une fois** (formule, montant, cycle mensuel / trimestriel / semestriel / annuel, début, prochaine échéance, statut, mode de paiement, communication, notes), **échéancier** calculé depuis le début de l’abonnement, et **historique des paiements** (date, montant, moyen, référence, note). **Modifier le montant d’un abonnement en cours** ouvre une nouvelle **période tarifaire** à la date d’effet choisie : les échéances passées gardent leur montant et le retard déjà constaté n’est pas réécrit. Les paiements sont affectés à la dette la plus ancienne, ce qui donne le dû, le retard et la prochaine échéance. Le revenu mensuel tient compte du cycle. |
 | 2026-12-26 | **Relances : e-mail type ou lettre PDF, et journal des relances** | Dès qu’une échéance est en retard, trois niveaux sont proposés — **relance amiable**, **rappel ferme**, **mise en demeure** — avec un niveau suggéré qui monte à chaque relance adressée. Le texte est **calculé** depuis l’échéancier (montant dû, échéances et jours de retard, mode de paiement, IBAN, date limite) et reste modifiable. Envoi par **lettre PDF** (A4, sans dépendance externe), par la messagerie du poste (`mailto:`) ou **directement par SMTP** avec les coordonnées de l’expéditeur saisies dans l’administration (le mot de passe SMTP n’est jamais renvoyé). Chaque relance est notée au journal de l’espace (date, niveau, support, destinataire, montant). |
+| 2026-12-26 | **Panneau latéral allégé : familles repliables** | Chaque légende de famille du menu de gauche devient un **bouton** : un clic la replie ou la déplie (chevron et `aria-expanded`), l’état est **mémorisé dans le navigateur**. Au premier affichage, seule la famille de l’écran en cours est ouverte. Un bouton **« Tout replier / Tout déplier »** agit sur les cinq familles. Un changement d’écran venu d’un lien (alerte, raccourci) **ouvre la famille concernée**, et la légende de la famille active reste mise en évidence lorsqu’elle est repliée. Préférence d’affichage pure : ni données, ni droits, ni options des sections touchés. |
 
 ## Annexe A — Variables des courriers de location
 
@@ -1790,7 +1804,7 @@ Les natures ci-dessous sont proposées par défaut ; l’interface les complète
 ## Annexe C — Catalogue des tests
 
 <!-- AUTO:TESTS:START -->
-Total : **133 tests** (`BudgetAppTests` · `AuthTests` · `DocumentationTests` · `DemoModeTests` · `ToolboxCalculatorTests` · `MultiClientTests`).
+Total : **134 tests** (`BudgetAppTests` · `AuthTests` · `DocumentationTests` · `DemoModeTests` · `ToolboxCalculatorTests` · `MultiClientTests`).
 
 | Classe | Test |
 | --- | --- |
@@ -1881,6 +1895,7 @@ Total : **133 tests** (`BudgetAppTests` · `AuthTests` · `DocumentationTests` �
 | `BudgetAppTests` | `test_leisure_activities_history_and_budget_comparison` |
 | `BudgetAppTests` | `test_household_events_and_member_departure_are_traced` |
 | `BudgetAppTests` | `test_navigation_grouped_and_dedicated_accounts_view` |
+| `BudgetAppTests` | `test_sidebar_families_collapsible` |
 | `BudgetAppTests` | `test_assistant_budget_avis_tendances_et_statistiques_annuelles` |
 | `BudgetAppTests` | `test_alertes_systeme_calculees_et_extinction` |
 | `BudgetAppTests` | `test_sauvegarde_creation_liste_telechargement_et_suppression` |

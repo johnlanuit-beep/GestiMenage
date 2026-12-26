@@ -6343,6 +6343,38 @@ class BudgetAppTests(unittest.TestCase):
                        'id="memberDepartureModal"', 'id="householdEventTimeline"'):
             self.assertIn(marker, page)
 
+    def test_sidebar_families_collapsible(self):
+        """Panneau latéral allégé : chaque famille est un bouton repliable."""
+        page = self.client.get("/").get_data(as_text=True)
+        # Chaque légende de famille est un bouton qui pilote sa famille.
+        for cle in ('budget', 'foyer', 'protection', 'projets', 'aide'):
+            self.assertIn(f'id="nav-group-{cle}"', page)
+            self.assertIn(f'data-nav-toggle="{cle}"', page)
+            self.assertIn(f'aria-controls="nav-group-{cle}"', page)
+        self.assertIn('aria-expanded="true"', page)
+        # La légende n’est plus un simple titre : un chevron signale le repli.
+        self.assertEqual(page.count('class="nav-chevron"'), 5)
+        self.assertNotIn('<div class="nav-caption">', page,
+                         "Les légendes doivent être des boutons, plus des titres")
+        # Commande globale : tout replier / tout déplier.
+        self.assertIn('id="navToggleAll"', page)
+        self.assertIn('Tout replier', page)
+        # Le comportement (état mémorisé, ouverture de la famille active) est dans app.js.
+        app_js = (Path(__file__).resolve().parent.parent / 'static' / 'js' / 'app.js').read_text(encoding='utf-8')
+        for marqueur in ('function appliquerFamillesNav', 'function basculerFamilleNav',
+                         'function basculerToutesFamilles', 'function ouvrirFamilleDeLaVue',
+                         'function familleDeLaVue', "gestimenage_nav_familles"):
+            self.assertIn(marqueur, app_js)
+        # setView ouvre la famille de l’écran demandé (un lien d’alerte ne mène pas
+        # vers une entrée restée repliée) puis réapplique l’état.
+        depart = app_js.index('function setView(name) {')
+        corps = app_js[depart:app_js.index('\n}', depart)]
+        self.assertIn('ouvrirFamilleDeLaVue(name);', corps)
+        self.assertIn('appliquerFamillesNav();', corps)
+        # Le style replie réellement les entrées de la famille.
+        css = (Path(__file__).resolve().parent.parent / 'static' / 'css' / 'app.css').read_text(encoding='utf-8')
+        self.assertIn('.nav-group.is-collapsed .nav-item{display:none}', css)
+        self.assertIn('.nav-group.is-collapsed .nav-chevron', css)
 
     @staticmethod
     def months_back(year: int, month: int, offset: int) -> tuple[int, int]:

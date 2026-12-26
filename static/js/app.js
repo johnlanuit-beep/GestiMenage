@@ -83,6 +83,77 @@ async function api(url, options = {}) {
 // Options des sections latérales : Emprunts, Projets, Voyages, Santé (réglées dans Paramètres).
 const SIDEBAR_OPTIONS_DEFAULT = { emprunts: true, projets: true, voyages: false, sante: true };
 
+// Panneau latéral allégé : une famille se replie d’un clic sur sa légende, et
+// l’état est mémorisé par navigateur. Au premier passage, seule la famille de
+// l’écran en cours est ouverte : le menu tient alors en cinq lignes.
+const NAV_FAMILLES_CLE = 'gestimenage_nav_familles';
+
+function navFamillesStockees() {
+  try {
+    const brut = JSON.parse(localStorage.getItem(NAV_FAMILLES_CLE) || '{}');
+    return brut && typeof brut === 'object' && !Array.isArray(brut) ? brut : {};
+  } catch (error) {
+    // Navigation privée ou stockage refusé : on garde l’état en mémoire seulement.
+    return {};
+  }
+}
+
+function navFamillesEnregistrer(etat) {
+  try { localStorage.setItem(NAV_FAMILLES_CLE, JSON.stringify(etat)); } catch (error) { /* sans stockage */ }
+}
+
+function familleDeLaVue(nom) {
+  const item = $(`.nav-item[data-view="${nom}"]`);
+  const famille = item ? item.closest('.nav-group') : null;
+  return famille ? (famille.dataset.navGroup || '') : '';
+}
+
+function appliquerFamillesNav(forcees) {
+  const stockees = { ...navFamillesStockees(), ...(forcees || {}) };
+  const active = familleDeLaVue(state.vueActive || 'overview');
+  $$('.nav-group').forEach(famille => {
+    const cle = famille.dataset.navGroup || '';
+    const ouverte = typeof stockees[cle] === 'boolean' ? stockees[cle] : cle === active;
+    famille.classList.toggle('is-collapsed', !ouverte);
+    famille.classList.toggle('has-active', cle === active);
+    const bouton = famille.querySelector('.nav-caption');
+    if (bouton) bouton.setAttribute('aria-expanded', ouverte ? 'true' : 'false');
+  });
+  const global = $('#navToggleAll');
+  if (global) {
+    const toutesOuvertes = $$('.nav-group').every(famille => !famille.classList.contains('is-collapsed'));
+    global.textContent = toutesOuvertes ? 'Tout replier' : 'Tout déplier';
+    global.setAttribute('aria-pressed', toutesOuvertes ? 'true' : 'false');
+  }
+}
+
+function basculerFamilleNav(cle) {
+  const famille = $(`.nav-group[data-nav-group="${cle}"]`);
+  if (!famille) return;
+  const etat = navFamillesStockees();
+  etat[cle] = famille.classList.contains('is-collapsed');
+  navFamillesEnregistrer(etat);
+  appliquerFamillesNav(etat);
+}
+
+function basculerToutesFamilles() {
+  const toutesOuvertes = $$('.nav-group').every(famille => !famille.classList.contains('is-collapsed'));
+  const etat = {};
+  $$('.nav-group').forEach(famille => { etat[famille.dataset.navGroup || ''] = !toutesOuvertes; });
+  navFamillesEnregistrer(etat);
+  appliquerFamillesNav(etat);
+}
+
+function ouvrirFamilleDeLaVue(nom) {
+  const cle = familleDeLaVue(nom);
+  if (!cle) return;
+  const famille = $(`.nav-group[data-nav-group="${cle}"]`);
+  if (!famille || !famille.classList.contains('is-collapsed')) return;
+  const etat = navFamillesStockees();
+  etat[cle] = true;
+  navFamillesEnregistrer(etat);
+}
+
 function applySidebarOptions(options) {
   const merged = { ...SIDEBAR_OPTIONS_DEFAULT, ...(options || {}) };
   let hideActive = false;
@@ -363,6 +434,9 @@ function setView(name) {
   if (target && target.hidden) name = 'overview';
   $$('.view').forEach(view => view.classList.toggle('active', view.id === `view-${name}`));
   $$('.nav-item').forEach(button => button.classList.toggle('active', button.dataset.view === name));
+  state.vueActive = name;
+  ouvrirFamilleDeLaVue(name);
+  appliquerFamillesNav();
   const labels = { overview:'Vue d’ensemble', transactions:'Opérations', recurring:'Récurrences', household:'Mon ménage', comptes:'Comptes', patrimoine:'Patrimoine', locations:'Locations & rentes', emprunts:'Emprunts', assurances:'Assurances', projets:'Projets', voyages:'Voyages', loisirs:'Loisirs & activités', sante:'Santé', aide:'Aide', nouveautes:'Nouveautés', support:'Support', parametres:'Paramètres' };
   $('#breadcrumbTitle').textContent = labels[name];
   $('#sidebar').classList.remove('open');
@@ -428,6 +502,7 @@ async function init() {
   $('#transactionForm [name="member"]').innerHTML = memberOptions();
   $('#recurringForm [name="member"]').innerHTML = memberOptions();
   bindEvents();
+  appliquerFamillesNav();
   state.monthKey = `${today.year}-${today.month}`;
   await runAutoRecurring(true);
   await refreshDashboard();
@@ -436,6 +511,9 @@ async function init() {
 
 function bindEvents() {
   $$('.nav-item').forEach(button => button.addEventListener('click', () => setView(button.dataset.view)));
+  $$('.nav-caption[data-nav-toggle]').forEach(bouton => bouton.addEventListener('click', () => basculerFamilleNav(bouton.dataset.navToggle)));
+  const navGlobal = $('#navToggleAll');
+  if (navGlobal) navGlobal.addEventListener('click', basculerToutesFamilles);
   $$('[data-go]').forEach(button => button.addEventListener('click', () => setView(button.dataset.go)));
   $('#yearSelect').addEventListener('change', event => selectYear(event.target.value));
   const summaryYearSelect = $('#summaryYear');
