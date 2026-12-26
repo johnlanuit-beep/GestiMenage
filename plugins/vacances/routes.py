@@ -139,6 +139,8 @@ def create_blueprint(context):
         voyage["funding_total"] = _money(funding_row["total"])
         voyage["funding_count"] = int(funding_row["total_count"] or 0)
         voyage["force_balance"] = bool(voyage.get("force_balance"))
+        voyage["archived_at"] = str(voyage.get("archived_at") or "")
+        voyage["archived"] = bool(voyage["archived_at"])
         voyage["spent"] = _money(spent_row["spent"])
         voyage["remaining"] = _money(voyage["budget"] - voyage["spent"])
         voyage["expenses_count"] = int(spent_row["total"] or 0)
@@ -501,6 +503,7 @@ def create_blueprint(context):
                 {"past": "termine", "current": "en_cours",
                  "upcoming": "planifie", "undated": "idee"}[period],
             )],
+            "archived": False, "archived_at": "",
             "agency": "", "company": "", "departure_airport": "",
             "arrival_airport": "", "booking_reference": "", "comments": "",
         }
@@ -545,7 +548,9 @@ def create_blueprint(context):
                 "ORDER BY CASE WHEN start_date = '' THEN 1 ELSE 0 END, start_date, id DESC",
                 (context.household_id(),),
             ).fetchall()
-            trips = [_voyage_payload(db, row, history) for row in rows]
+            all_trips = [_voyage_payload(db, row, history) for row in rows]
+            trips = [trip for trip in all_trips if not trip["archived"]]
+            archived_trips = [trip for trip in all_trips if trip["archived"]]
             if context.demo_mode():
                 linked_ids = {
                     trip["core_trip_id"] for trip in trips if trip["core_trip_id"]
@@ -557,11 +562,14 @@ def create_blueprint(context):
                 )
                 trips.sort(key=lambda trip: (trip["start_date"] or "9999-12-31", trip["id"]))
             linked_ids = {
-                trip["core_trip_id"] for trip in trips if trip["core_trip_id"]
+                trip["core_trip_id"]
+                for trip in trips + archived_trips if trip["core_trip_id"]
             }
             return jsonify({
                 "trips": trips,
+                "archived_trips": archived_trips,
                 "summary": _summary(trips),
+                "archived_summary": _summary(archived_trips),
                 "history": {
                     "section_enabled": history["section_enabled"],
                     "count": len(history["trips"]),
@@ -807,9 +815,12 @@ def create_blueprint(context):
 
     @blueprint.patch("/api/modules/vacances/trips/<int:voyage_id>")
     def patch_voyage(voyage_id):
-        """Changement rapide depuis carte ou fiche : statut, équilibre forcé."""
+        """Changement rapide : statut, équilibre forcé, archivage."""
         data = request.get_json(silent=True) or {}
-        allowed = {key: data[key] for key in ("status", "force_balance") if key in data}
+        allowed = {
+            key: data[key]
+            for key in ("status", "force_balance", "archived") if key in data
+        }
         if not allowed:
             return jsonify(error="Rien à modifier."), 400
         with context.connect_db() as db:
@@ -823,10 +834,19 @@ def create_blueprint(context):
                 fields = _trip_fields(allowed, current)
             except (TypeError, ValueError) as exc:
                 return jsonify(error=str(exc)), 400
+            archived_at = str(current["archived_at"] or "") \
+                if "archived_at" in current.keys() else ""
+            if "archived" in allowed:
+                want_archived = allowed["archived"] in (1, True, "1", "true", "on")
+                archived_at = (
+                    archived_at or datetime.now().isoformat(timespec="seconds")
+                    if want_archived else ""
+                )
             db.execute(
                 "UPDATE vacances_voyages SET status = ?, force_balance = ?, "
-                "updated_at = CURRENT_TIMESTAMP WHERE id = ? AND household_id = ?",
-                (fields["status"], fields["force_balance"],
+                "archived_at = ?, updated_at = CURRENT_TIMESTAMP "
+                "WHERE id = ? AND household_id = ?",
+                (fields["status"], fields["force_balance"], archived_at,
                  voyage_id, context.household_id()),
             )
             return jsonify({"trip": _voyage_payload(db, _get_voyage(db, voyage_id))})
@@ -1091,12 +1111,14 @@ def create_blueprint(context):
             today = date.today().isoformat()
             row = db.execute(
                 "SELECT * FROM vacances_voyages WHERE household_id = ? "
+                "AND archived_at = '' "
                 "AND (end_date = '' OR end_date >= ?) "
                 "ORDER BY CASE WHEN start_date = '' THEN 1 ELSE 0 END, start_date, id",
                 (context.household_id(), today),
             ).fetchone()
             rows = db.execute(
-                "SELECT * FROM vacances_voyages WHERE household_id = ?",
+                "SELECT * FROM vacances_voyages WHERE household_id = ? "
+                "AND archived_at = ''",
                 (context.household_id(),),
             ).fetchall()
             trips = [_voyage_payload(db, item) for item in rows]

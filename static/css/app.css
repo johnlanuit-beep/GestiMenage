@@ -2203,10 +2203,12 @@ html[data-theme="dark"] .aide-toc,html[data-theme="dark"] .aide-content,html[dat
 .module-progress{height:9px;border-radius:999px;background:var(--green-soft);overflow:hidden}
 .module-progress i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--green),var(--l-42a780));transition:width .35s ease}
 .module-progress i.over{background:linear-gradient(90deg,var(--coral),#ee9a8a)}
-.module-card-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;color:var(--muted);font-size:9px}
+.module-card-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-top:10px;color:var(--muted);font-size:9px}
 .module-card-open{color:var(--green);font-weight:700;white-space:nowrap}
 .module-history-line{margin:6px 0 0;color:var(--muted);font-size:9.5px}
 .module-progress-panel{padding:16px 18px;margin-bottom:15px}
+.module-archived-banner{display:flex;flex-direction:column;gap:4px;padding:14px 18px;margin-bottom:15px;border-style:dashed;color:var(--muted);font-size:11px;line-height:1.55}
+.module-archived-banner strong{color:var(--ink);font-size:13px}
 .module-period-value{font-size:16px!important}
 .module-empty-inline{padding:18px 10px}
 .module-panel-subtitle{margin-bottom:14px}

@@ -18,7 +18,7 @@ from __future__ import annotations
 MANIFEST = {
     "id": "vacances",
     "label": "Voyages",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "core_requires": ">=1.6.0,<2.0.0",
     "description": (
         "Option Voyages activable par foyer : contrôler et gérer les "
@@ -68,6 +68,7 @@ def init_schema(db) -> None:
             arrival_airport TEXT NOT NULL DEFAULT '',
             booking_reference TEXT NOT NULL DEFAULT '',
             comments TEXT NOT NULL DEFAULT '',
+            archived_at TEXT NOT NULL DEFAULT '',
             core_trip_id INTEGER,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -140,11 +141,18 @@ def init_schema(db) -> None:
         db.execute(
             "ALTER TABLE vacances_voyages ADD COLUMN core_trip_id INTEGER"
         )
-    # Migration douce du dossier voyage (0.4.0) pour les bases déjà
-    # déployées : colonnes ajoutées sans perte, valeurs par défaut neutres.
     voyage_columns = {
         row[1] for row in db.execute("PRAGMA table_info(vacances_voyages)")
     }
+    # Migration douce de l'archivage (0.5.0) : distinct du statut,
+    # un voyage archivé sort de la liste principale sans perte.
+    if "archived_at" not in voyage_columns:
+        db.execute(
+            "ALTER TABLE vacances_voyages ADD COLUMN archived_at "
+            "TEXT NOT NULL DEFAULT ''"
+        )
+    # Migration douce du dossier voyage (0.4.0) pour les bases déjà
+    # déployées : colonnes ajoutées sans perte, valeurs par défaut neutres.
     for column, definition in {
         "status": "TEXT NOT NULL DEFAULT ''",
         "force_balance": "INTEGER NOT NULL DEFAULT 0",

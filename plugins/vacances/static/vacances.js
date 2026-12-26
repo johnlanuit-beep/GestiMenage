@@ -8,7 +8,7 @@
 
   const PERIODS = [
     ['all', 'Tous'], ['upcoming', 'À venir'], ['current', 'En cours'],
-    ['past', 'Passés'], ['undated', 'Sans date'],
+    ['past', 'Passés'], ['undated', 'Sans date'], ['archives', 'Archives'],
   ];
   const STATUSES = [
     ['idee', 'Idée'], ['planifie', 'Planifié'], ['reserve', 'Réservé'],
@@ -39,7 +39,9 @@
     const dialogTitle = root.querySelector('[data-vacances-dialog-title]');
     const submitButton = root.querySelector('[data-vacances-submit]');
     let trips = [];
+    let archivedTrips = [];
     let summary = {};
+    let archivedSummary = {};
     let detail = null;
     let activePeriod = 'all';
     let editingTripId = null;
@@ -96,11 +98,14 @@
         <div class="tx-mode" role="group" aria-label="Filtrer les voyages par période">
           ${PERIODS.map(([key, label]) => `<button type="button" class="tx-mode-btn ${key === activePeriod ? 'active' : ''}"
             data-vacances-period="${key}" aria-pressed="${key === activePeriod}">${label}</button>`).join('')}
-        </div><span class="rental-toolbar-note">Statut éditable sur chaque carte.</span></div>`;
+        </div><span class="rental-toolbar-note">${activePeriod === 'archives'
+          ? `${archivedTrips.length} voyage(s) archivé(s), hors totaux courants.`
+          : 'Statut éditable sur chaque carte. Archivez pour nettoyer la liste sans rien perdre.'}</span></div>`;
     }
 
     function tripCard(trip) {
       const tags = [
+        trip.archived ? '<span class="rental-tag">Archivé</span>' : '',
         trip.force_balance ? '<span class="rental-tag">Équilibré, indicatif</span>' : '',
         trip.funding_count ? `<span class="rental-tag">Financement ${money(trip.funding_total)}</span>` : '',
         trip.history_trip && trip.history_trip.project_label
@@ -118,6 +123,7 @@
           <span>${trip.virtual ? 'Données historiques reprises' : `${trip.expenses_count} dépense(s) rattachée(s)`}</span>
           ${trip.virtual ? '' : `<label class="module-status-field"><span>Statut</span>
             <select data-vacances-status="${trip.id}" ${disabled} aria-label="Statut de ${escapeHtml(trip.title)}">${statusOptions(trip.status)}</select></label>
+            <button type="button" class="button button-quiet module-small-button" data-vacances-archive="${trip.id}" data-vacances-archive-title="${escapeHtml(trip.title)}" data-vacances-archived="${trip.archived ? '1' : '0'}" ${disabled}>${trip.archived ? 'Désarchiver' : 'Archiver'}</button>
             <span class="module-card-open">Ouvrir la fiche →</span>`}
         </div>
         ${tags ? `<div class="rental-card-tags">${tags}</div>` : ''}`;
@@ -127,24 +133,28 @@
     }
 
     function renderList() {
-      const visible = activePeriod === 'all' ? trips : trips.filter(t => t.period === activePeriod);
+      const visible = activePeriod === 'archives' ? archivedTrips
+        : activePeriod === 'all' ? trips : trips.filter(t => t.period === activePeriod);
       view.innerHTML = `
         ${heading(`<button type="button" class="button button-primary" data-vacances-new ${disabled}><span class="plus">+</span>Ajouter un voyage</button>`)}
         ${summaryHtml()}${filtersHtml()}
         ${visible.length ? `<div class="module-trip-grid">${visible.map(tripCard).join('')}</div>`
           : `<section class="panel property-empty"><div class="empty-state">
-              <div class="empty-illustration">✈️</div><strong>Aucun voyage dans cette période</strong>
-              <span>Ajoutez un voyage à venir ou passé, même ancien et sans dépenses retrouvables.</span>
+              <div class="empty-illustration">✈️</div><strong>${activePeriod === 'archives' ? 'Aucun voyage archivé' : 'Aucun voyage dans cette période'}</strong>
+              <span>${activePeriod === 'archives' ? 'Les voyages archivés apparaîtront ici, avec tout leur dossier.' : 'Ajoutez un voyage à venir ou passé, même ancien et sans dépenses retrouvables.'}</span>
               <button type="button" class="button button-primary" data-vacances-new ${disabled}>Ajouter un voyage</button>
             </div></section>`}
         <footer class="page-footer">GestiMénage <span>·</span> Option Voyages intégrée à l’application.</footer>`;
     }
 
-    async function loadList(openCreate) {
+    async function loadList(openCreate, initialPeriod) {
       const data = await api('/api/modules/vacances/trips');
       if (disposed) return;
       trips = data.trips || [];
+      archivedTrips = data.archived_trips || [];
       summary = data.summary || {};
+      archivedSummary = data.archived_summary || {};
+      if (initialPeriod) activePeriod = initialPeriod;
       renderList();
       if (openCreate) openDialog();
     }
@@ -276,10 +286,12 @@
           <label class="module-status-field"><span>Statut</span>
             <select data-vacances-status="${trip.id}" ${disabled}>${statusOptions(trip.status)}</select></label>
           <button type="button" class="button button-quiet" data-vacances-edit ${disabled}>Modifier</button>
+          <button type="button" class="button button-quiet" data-vacances-archive="${trip.id}" data-vacances-archive-title="${escapeHtml(trip.title)}" data-vacances-archived="${trip.archived ? '1' : '0'}" ${disabled}>${trip.archived ? 'Désarchiver' : 'Archiver'}</button>
           <button type="button" class="button button-danger-soft" data-vacances-delete ${disabled}>Supprimer</button>
-          <button type="button" class="button button-quiet" data-vacances-back>← Tous les voyages</button>
+          <button type="button" class="button button-quiet" data-vacances-back>← ${trip.archived ? 'Archives' : 'Tous les voyages'}</button>
         </div></div>
 
+        ${trip.archived ? `<section class="panel module-archived-banner"><strong>Voyage archivé</strong><span>Il est hors de la liste principale et des totaux courants, mais tout son dossier reste consultable. Le statut « ${escapeHtml(trip.status_label)} » est conservé tel quel ; désarchivez pour le retrouver dans la liste.</span></section>` : ''}
         <div class="loan-summary module-summary module-summary-detail" aria-label="Budget du voyage">
           <article class="loan-stat"><span>BUDGET ESTIMÉ</span><strong>${money(trip.budget)}</strong><small>${escapeHtml(trip.status_label)} · ${escapeHtml(trip.period_label)}</small></article>
           <article class="loan-stat"><span>${trip.force_balance ? 'DÉPENSÉ INDICATIF' : 'DÉPENSES RÉELLES'}</span><strong>${money(trip.spent)}</strong>
@@ -462,7 +474,30 @@
         if (context.subroute === 'new') navigate('');
         return;
       }
-      if (event.target.closest('[data-vacances-back]')) { navigate(''); return; }
+      if (event.target.closest('[data-vacances-back]')) {
+        navigate(detail && detail.trip && detail.trip.archived ? 'archives' : '');
+        return;
+      }
+      const archiveButton = event.target.closest('[data-vacances-archive]');
+      if (archiveButton) {
+        const wasArchived = archiveButton.dataset.vacancesArchived === '1';
+        const title = archiveButton.dataset.vacancesArchiveTitle || 'ce voyage';
+        if (!wasArchived && !window.confirm(`Archiver le voyage « ${title} » ? Il sortira de la liste principale et des totaux courants, sans perte : financement, étapes, souvenirs et dépenses rattachées resteront consultables dans Archives.`)) return;
+        try {
+          await api(`/api/modules/vacances/trips/${archiveButton.dataset.vacancesArchive}`, {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ archived: wasArchived ? 0 : 1 }),
+          });
+          showToast(wasArchived ? 'Voyage désarchivé, de retour dans la liste.' : 'Voyage archivé, consultable dans Archives.');
+          if (currentTripId()) {
+            if (wasArchived) await loadDetail(currentTripId());
+            else navigate('archives');
+          } else {
+            await loadList(false, wasArchived ? 'archives' : activePeriod);
+          }
+        } catch (error) { showToast(error.message, true); }
+        return;
+      }
       if (event.target.closest('[data-vacances-edit]') && detail) { openDialog(detail.trip); return; }
       if (event.target.closest('[data-vacances-delete]') && detail) {
         if (!window.confirm(`Supprimer le voyage « ${detail.trip.title} » et tout son dossier (financement, étapes, souvenirs, rattachements) ? Les opérations du foyer ne sont pas supprimées.`)) return;
@@ -569,7 +604,7 @@
 
     const subroute = String(context.subroute || '');
     const tripMatch = subroute.match(/^trip\/(\d+)$/);
-    const ready = tripMatch ? loadDetail(tripMatch[1]) : loadList(subroute === 'new');
+    const ready = tripMatch ? loadDetail(tripMatch[1]) : loadList(subroute === 'new', subroute === 'archives' ? 'archives' : null);
     ready.catch(error => {
       if (disposed) return;
       view.innerHTML = `${heading('')}

@@ -105,7 +105,7 @@ En mode démo, un module marqué `demo_enabled` est consultable en lecture
 seule : la garde du cœur refuse toute écriture et SQLite est ouvert en
 lecture seule.
 
-## Option Voyages refondue et intégrée (module 0.4.0)
+## Option Voyages refondue et intégrée (module 0.5.0)
 
 Direction validée par John le 26 décembre 2026 : refondre le plugin
 avec l'ancien développement Voyages en **une seule option cohérente**,
@@ -165,6 +165,13 @@ plutôt que deux écrans qui se complètent.
   aéroports départ et arrivée, numéro de réservation, commentaires.
   Souvenirs (`vacances_souvenirs`) en libellé plus lien ou référence
   d'album, sans héberger d'images en base.
+- Gestion complète (0.5.0) : modifier, supprimer avec confirmation
+  (sans toucher aux opérations du foyer) et archiver un voyage depuis
+  la carte ou la fiche. L'archivage (`archived_at`) est distinct du
+  statut : un voyage Terminé archivé sort de la liste principale, des
+  totaux courants et de la tuile Prochain voyage, mais reste
+  consultable avec tout son dossier dans le filtre Archives ;
+  désarchiver restaure exactement l'état antérieur, statut compris.
 - Migrations douces et idempotentes : colonnes et tables ajoutées aux
   bases déjà déployées sans perte ; une fiche déjà reprise appartient
   au module et la resynchronisation historique n'écrase plus ses champs

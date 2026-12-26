@@ -443,6 +443,83 @@ class ModuleVacancesTests(unittest.TestCase):
         self.assertEqual(detail["souvenirs"], [])
 
 
+    def test_archivage_masque_totaux_archives_et_desarchivage(self):
+        self._enable(True)
+        trip = self._create_trip()
+        self.client.patch(
+            f"/api/modules/vacances/trips/{trip['id']}", json={"status": "termine"})
+        hotel = self._create_expense()
+        self.client.post(
+            f"/api/modules/vacances/trips/{trip['id']}/expenses",
+            json={"transaction_id": hotel["id"]})
+        self.client.post(
+            f"/api/modules/vacances/trips/{trip['id']}/financements",
+            json={"source_type": "epargne", "label": "Épargne", "amount": 1500})
+        self.client.post(
+            f"/api/modules/vacances/trips/{trip['id']}/etapes",
+            json={"name": "Saint-Malo", "budget": 700})
+        self.client.post(
+            f"/api/modules/vacances/trips/{trip['id']}/souvenirs",
+            json={"label": "Album", "reference": "https://photos.example/a"})
+        other = self.client.post("/api/modules/vacances/trips", json={
+            "title": "Autre voyage", "budget": 500,
+            "start_date": "2027-09-01", "end_date": "2027-09-05",
+        }).get_json()["trip"]
+
+        archived = self.client.patch(
+            f"/api/modules/vacances/trips/{trip['id']}", json={"archived": 1})
+        self.assertEqual(archived.status_code, 200)
+        saved = archived.get_json()["trip"]
+        self.assertTrue(saved["archived"])
+        self.assertTrue(saved["archived_at"])
+        # Statut distinct de l'archivage : Terminé est conservé.
+        self.assertEqual(saved["status"], "termine")
+
+        payload = self.client.get("/api/modules/vacances/trips").get_json()
+        self.assertEqual([item["id"] for item in payload["trips"]], [other["id"]])
+        self.assertEqual(
+            [item["id"] for item in payload["archived_trips"]], [trip["id"]])
+        self.assertEqual(payload["summary"]["all"]["count"], 1)
+        self.assertEqual(payload["summary"]["all"]["budget"], 500)
+        self.assertEqual(payload["archived_summary"]["all"]["count"], 1)
+        self.assertEqual(payload["archived_summary"]["all"]["spent"], 420)
+        summary = self.client.get("/api/modules/vacances/summary").get_json()
+        self.assertEqual(summary["next_trip"]["id"], other["id"])
+        self.assertEqual(summary["summary"]["all"]["count"], 1)
+
+        # Archives consultables avec tout le dossier.
+        detail = self.client.get(f"/api/modules/vacances/trips/{trip['id']}").get_json()
+        self.assertTrue(detail["trip"]["archived"])
+        self.assertEqual(len(detail["expenses"]), 1)
+        self.assertEqual(len(detail["financements"]), 1)
+        self.assertEqual(len(detail["etapes"]), 1)
+        self.assertEqual(len(detail["souvenirs"]), 1)
+
+        # Isolation : un autre foyer ne peut ni voir ni désarchiver.
+        with budget_app.connect_db() as db:
+            db.execute(
+                "INSERT INTO vacances_voyages(household_id, title, budget, archived_at) "
+                "VALUES('autre-foyer', 'Secret archivé', 999, '2026-01-01')")
+            other_id = db.execute(
+                "SELECT id FROM vacances_voyages WHERE household_id='autre-foyer'"
+            ).fetchone()["id"]
+        payload = self.client.get("/api/modules/vacances/trips").get_json()
+        self.assertNotIn(other_id, [i["id"] for i in payload["archived_trips"]])
+        self.assertEqual(self.client.patch(
+            f"/api/modules/vacances/trips/{other_id}", json={"archived": 0}
+        ).status_code, 404)
+
+        # Désarchivage : restauration exacte, statut compris.
+        restored = self.client.patch(
+            f"/api/modules/vacances/trips/{trip['id']}", json={"archived": 0})
+        saved = restored.get_json()["trip"]
+        self.assertFalse(saved["archived"])
+        self.assertEqual(saved["archived_at"], "")
+        self.assertEqual(saved["status"], "termine")
+        payload = self.client.get("/api/modules/vacances/trips").get_json()
+        self.assertEqual(payload["archived_trips"], [])
+        self.assertEqual(payload["summary"]["all"]["count"], 2)
+
     def test_mode_demo_consultable_mais_lecture_seule(self):
         budget_app.app.config.update(DEMO_MODE=True)
         try:
@@ -454,6 +531,9 @@ class ModuleVacancesTests(unittest.TestCase):
             )
             self.assertEqual(created.status_code, 403)
             self.assertTrue(created.get_json()["demo_readonly"])
+            archived = self.client.patch(
+                "/api/modules/vacances/trips/1", json={"archived": 1})
+            self.assertEqual(archived.status_code, 403)
         finally:
             budget_app.app.config.update(DEMO_MODE=False)
 
