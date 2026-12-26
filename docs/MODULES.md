@@ -1,7 +1,7 @@
 # Modules internes de GestiMénage
 
 Note d'architecture issue de la discussion du 26 décembre 2026 et de
-l'issue GitHub n°2. Le premier module livré en prototype est **Vacances**.
+l'issue GitHub n°2. Le premier module livré en prototype est **Voyages** (nom technique historique : `vacances`).
 
 ## Principe
 
@@ -31,7 +31,7 @@ Le `context` (`plugins.ModuleContext`) expose uniquement les services du
 cœur nécessaires : connexion à la base du foyer actif, activation du
 module, identifiant du foyer, mode démo, jeton CSRF et lecture des
 opérations de dépense. **Un module n'écrit jamais directement dans les
-tables du cœur.** Pour rattacher une dépense, Vacances relie une opération
+tables du cœur.** Pour rattacher une dépense, Voyages relie une opération
 existante ; le montant reste compté une seule fois.
 
 Un module qui échoue à s'importer, dont le manifeste est incohérent ou
@@ -50,22 +50,38 @@ En mode démo, un module marqué `demo_enabled` est consultable en lecture
 seule : la garde du cœur refuse toute écriture et SQLite est ouvert en
 lecture seule.
 
-## Module Vacances (prototype 0.1.0)
+## Option Voyages refondue (module 0.2.0)
 
-- Liste des voyages du foyer et création : titre, destination, dates,
-  participants, budget prévisionnel, notes.
+Direction validée par John le 26 décembre 2026 : refondre le plugin
+avec l'ancien développement Voyages en **une seule option cohérente**,
+plutôt que deux écrans qui se complètent.
+
+- Le plugin pilote toute l'option : activé dans Paramètres > Modules,
+  l'entrée **Voyages** s'affiche ; désactivé, plus aucune entrée Voyages,
+  ancien écran compris, et les routes du module répondent 403. Les
+  données restent en base et redeviennent visibles à la réactivation.
+  L'ancienne option des sections latérales ne pilote plus Voyages.
+- Les données déjà en base de l'ancien développement (`trips`, statuts,
+  projet lié) sont reprises de façon idempotente dans
+  `vacances_voyages` via `core_trip_id` : import des fiches inconnues,
+  mise à jour des fiches associées depuis le cœur, rapprochement d'un
+  voyage du module manifestement identique au lieu d'un doublon.
+- Vue de gestion passé / en cours / à venir / sans date, avec filtres et
+  totaux par période (nombre, budget, dépensé, reste).
+- Création unifiée : un nouveau voyage crée aussi sa fiche historique et
+  son projet, par le service du cœur `create_trip_history`, puis le
+  voyage du module y est associé. Aucune écriture directe du module
+  dans les tables du cœur.
 - Fiche voyage : budget prévu, dépensé calculé depuis les opérations
-  rattachées, reste et jauge.
-- Rattachement et détachement d'opérations de dépense existantes ; une
-  opération ne peut être rattachée qu'à un seul voyage.
-- Tuile « Prochain voyage » sur la Vue d'ensemble quand le module est actif.
+  rattachées, reste, jauge, statut historique et projet lié.
+  Rattachement et détachement d'opérations existantes ; une opération
+  ne peut être rattachée qu'à un seul voyage, et le dépensé historique
+  n'est jamais additionné au dépensé des opérations.
+- Tuile « Prochain voyage » sur la Vue d'ensemble quand l'option est
+  active. En démo, les fiches historiques sont affichées en virtuel,
+  sans écriture, en lecture seule.
 - Tables `vacances_voyages` et `vacances_depenses`, isolées par
   `household_id` en plus de la séparation des bases par foyer.
-
-Le module complète la section **Voyages** existante (historique et projet
-lié) sans la remplacer : Vacances suit le voyage comme un budget alimenté
-par de vraies opérations. La convergence des deux écrans est une question
-ouverte avant toute mise en production.
 
 ## Limites du prototype
 
@@ -75,6 +91,8 @@ ouverte avant toute mise en production.
 - Pas de plugins tiers, pas de marketplace, pas de signature de code.
 - L'écran du module est une page autonome dans le style du projet, pas
   encore une vue intégrée à l'application monopage.
+- L'ancien écran Voyages reste dans le code mais n'est plus affiché :
+  sa suppression complète viendra après validation de la refonte.
 
 ## Ajouter un module
 

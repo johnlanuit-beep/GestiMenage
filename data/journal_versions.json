@@ -8,12 +8,13 @@
       "version": "1.7.0",
       "date": "2026-12-26",
       "type": "evolution",
-      "titre": "Modules internes : prototype Vacances",
-      "resume": "Premier module enfichable de GestiMénage, activable par foyer dans Paramètres > Modules : voyages, budget prévisionnel et dépenses réelles rattachées aux opérations du ménage.",
+      "titre": "Modules internes : option Voyages refondue",
+      "resume": "Premier module enfichable de GestiMénage, activable par foyer dans Paramètres > Modules : l’option Voyages refondue affiche les voyages passés, en cours et à venir, données déjà en base reprises, budget prévisionnel et dépenses réelles rattachées aux opérations du ménage.",
       "nouveautes": [
         "Panneau Paramètres > Modules : activation par foyer, données conservées quand un module est désactivé.",
-        "Module Vacances : liste et création de voyages, budget, participants, fiche avec dépensé et reste calculés depuis les opérations rattachées.",
-        "Tuile « Prochain voyage » sur la Vue d’ensemble quand le module est actif."
+        "Option Voyages refondue : le plugin affiche ou masque toute l’option ; les voyages déjà en base, leur statut et leur projet lié restent visibles quand elle est active.",
+        "Voyages passés, en cours et à venir avec filtres et totaux par période ; fiche avec dépensé et reste calculés depuis les opérations rattachées.",
+        "Tuile « Prochain voyage » sur la Vue d’ensemble quand l’option est active."
       ],
       "ameliorations": [],
       "correctifs": []

@@ -41,6 +41,10 @@ class ModuleContext:
     csrf_token: Callable
     list_expense_transactions: Callable
     get_expense_transaction: Callable
+    # Historique Voyages du cœur, en lecture seule, pour les modules qui
+    # complètent une section existante sans écrire dans ses tables.
+    list_trip_history: Callable = lambda db: {"section_enabled": False, "trips": []}
+    create_trip_history: Callable = None
 
 
 def _version_tuple(value: str) -> tuple[int, ...]:

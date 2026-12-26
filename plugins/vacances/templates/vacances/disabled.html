@@ -1,13 +1,14 @@
 {% extends "vacances/base.html" %}
-{% block title %}Vacances{% endblock %}
+{% block title %}Voyages{% endblock %}
 {% block content %}
-<p class="eyebrow">MODULE VACANCES</p>
+<p class="eyebrow">OPTION VOYAGES</p>
 {% if not_found %}
 <h1>Voyage introuvable</h1>
 <p class="subtitle">Ce voyage n'existe pas dans ce foyer, ou il a été supprimé.</p>
 {% else %}
-<h1>Module non activé</h1>
-<p class="subtitle">Le module Vacances n'est pas activé pour ce foyer. Activez-le dans <strong>Paramètres &gt; Modules</strong> ; vos données de voyage éventuelles sont conservées et réapparaîtront à la réactivation.</p>
+<h1>Option Voyages non activée</h1>
+<p class="subtitle">L'option Voyages n'est pas activée pour ce foyer : c'est votre choix, rien n'est imposé. Activez-la dans <strong>Paramètres &gt; Modules</strong> pour contrôler et gérer vos voyages passés, en cours et à venir avec leur budget. Toutes les données Voyages déjà en base sont conservées et redeviendront visibles à la réactivation.</p>
+<p><a href="/#parametres">Aller aux paramètres →</a></p>
 {% endif %}
 <p><a href="/">← Retour à GestiMénage</a></p>
 {% endblock %}

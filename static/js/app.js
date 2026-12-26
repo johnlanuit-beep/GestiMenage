@@ -159,7 +159,8 @@ function applySidebarOptions(options) {
   let hideActive = false;
   $$('.nav-item[data-option]').forEach(button => {
     const key = button.dataset.option;
-    const enabled = merged[key] !== false;
+    // Voyages est piloté par le plugin, pas par les options des sections.
+    const enabled = key === 'voyages' ? false : merged[key] !== false;
     button.hidden = !enabled;
     if (!enabled && button.classList.contains('active')) hideActive = true;
   });
@@ -179,15 +180,16 @@ function renderSidebarOptions(options, meta) {
     { key: 'voyages', label: 'Voyages', hint: 'Gestion et historique des voyages du ménage et des membres.' },
     { key: 'sante', label: 'Santé', hint: 'Suivi médical des membres : praticiens, pathologies, traitements et ligne du temps.' },
   ];
-  list.innerHTML = entries.map(entry => `<label class="option-toggle">
+  list.innerHTML = entries.filter(entry => entry.key !== 'voyages').map(entry => `<label class="option-toggle">
     <input type="checkbox" data-sidebar-option="${escapeHtml(entry.key)}" ${merged[entry.key] !== false ? 'checked' : ''}>
     <span class="option-toggle-body"><strong>${escapeHtml(entry.label)}</strong><small>${escapeHtml(entry.hint || '')}</small></span>
     <span class="switch" aria-hidden="true"></span>
   </label>`).join('');
   const badge = $('#optionsBadge');
   if (badge) {
-    const enabled = entries.filter(entry => merged[entry.key] !== false).length;
-    badge.textContent = `${enabled} / ${entries.length} ACTIVES`;
+    const visibleEntries = entries.filter(entry => entry.key !== 'voyages');
+    const enabled = visibleEntries.filter(entry => merged[entry.key] !== false).length;
+    badge.textContent = `${enabled} / ${visibleEntries.length} ACTIVES`;
   }
 }
 
@@ -226,11 +228,19 @@ async function saveSidebarOptions() {
 function applyModules(modules) {
   state.modules = Array.isArray(modules) ? modules : [];
   const vacances = state.modules.find(item => item.id === 'vacances');
+  const enabled = Boolean(vacances && vacances.enabled);
+  // Option Voyages refondue : le plugin pilote toute l'option. Activé, une
+  // seule entrée Voyages (le module, données historiques reprises) ;
+  // désactivé, plus aucune entrée Voyages, ancien écran compris, données
+  // conservées en base.
   const nav = $('#navModuleVacances');
-  if (nav) nav.hidden = !(vacances && vacances.enabled);
+  if (nav) nav.hidden = !enabled;
+  const legacyNav = $('.nav-item[data-view="voyages"]');
+  if (legacyNav) legacyNav.hidden = true;
   const panel = $('#moduleVacancesPanel');
-  if (panel && !(vacances && vacances.enabled)) panel.hidden = true;
-  if (vacances && vacances.enabled) loadModuleVacancesTile();
+  if (panel && !enabled) panel.hidden = true;
+  if (enabled) loadModuleVacancesTile();
+  if (!enabled && state.vueActive === 'voyages') setView('overview');
 }
 
 function renderModules(modules) {
@@ -287,7 +297,7 @@ async function loadModuleVacancesTile() {
     const trip = data.next_trip;
     text.textContent = trip
       ? `${trip.title}${trip.destination ? ` · ${trip.destination}` : ''}${trip.start_date ? ` · départ ${fmtDate(trip.start_date)}` : ''} — budget ${money(trip.budget)}, dépensé ${money(trip.spent)}, reste ${money(trip.remaining)}.`
-      : 'Aucun voyage à venir. Ouvrez le module pour préparer le prochain.';
+      : 'Aucun voyage à venir. Ouvrez Voyages pour préparer le prochain.';
     panel.hidden = false;
   } catch (error) {
     panel.hidden = true;
@@ -502,6 +512,13 @@ function populateMonthSelectors() {
 }
 
 function setView(name) {
+  if (name === 'voyages') {
+    // Ancien écran refondu dans l'option plugin : on y renvoie si elle est
+    // active, sinon retour à la Vue d'ensemble, données conservées.
+    const vacances = (state.modules || []).find(item => item.id === 'vacances');
+    if (vacances && vacances.enabled) { window.location.href = '/vacances'; return; }
+    name = 'overview';
+  }
   // Une section facultative masquée dans les paramètres renvoie à la Vue d’ensemble.
   const target = name === 'overview' ? null : $(`.nav-item[data-view="${name}"]`);
   if (target && target.hidden) name = 'overview';
@@ -580,6 +597,8 @@ async function init() {
   await runAutoRecurring(true);
   await refreshDashboard();
   await checkMonthOpening();
+  const hashView = String(window.location.hash || '').replace('#', '');
+  if (hashView && hashView !== 'overview') setView(hashView);
 }
 
 function bindEvents() {

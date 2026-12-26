@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token }}">
-  <title>{% block title %}Vacances{% endblock %} · GestiMénage</title>
+  <title>{% block title %}Voyages{% endblock %} · GestiMénage</title>
   <style>
     :root{--forest:#18332e;--green:#14856b;--green-soft:#e9f5ef;--ink:#243330;--muted:#75817d;--line:#e7ece9;--canvas:#f3f6f4;--paper:#fff;--coral:#c6533f}
     *{box-sizing:border-box}body{margin:0;font-family:'DM Sans','Segoe UI',sans-serif;background:var(--canvas);color:var(--ink)}
@@ -27,14 +27,22 @@
     .error{color:var(--coral);font-weight:600;min-height:20px}.empty{color:var(--muted);text-align:center;padding:28px}
     table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);font-size:14px}
     .right{text-align:right}.demo{background:#fff7e6;border:1px solid #ecd9a8;border-radius:10px;padding:12px 16px;margin-bottom:18px}
+    .bridge{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--green-soft);border:1px solid #cfe6da;border-radius:14px;padding:16px 20px;margin-bottom:18px}
+    .bridge p{margin:4px 0 0;color:var(--muted)}.bridge a{font-weight:700;color:var(--green);text-decoration:none;white-space:nowrap}
+    .filters{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 18px}.filter{border:1px solid var(--line);background:#fff;border-radius:99px;padding:8px 14px;font:inherit;font-weight:700;cursor:pointer;color:var(--muted)}
+    .filter[aria-pressed="true"]{background:var(--forest);color:#fff;border-color:var(--forest)}
+    .summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-bottom:18px}
+    .stat{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px}.stat span{font-size:11px;letter-spacing:.8px;color:var(--muted);font-weight:800}.stat b{display:block;font-size:22px;margin:4px 0}.stat small{color:var(--muted)}
+    .badge{display:inline-block;background:var(--green-soft);color:var(--green);border-radius:99px;padding:3px 9px;font-size:11px;font-weight:800;letter-spacing:.5px}
+    .badge.past{background:#eef1f0;color:var(--muted)}.badge.current{background:#fff3d6;color:#8a6414}
     @media(max-width:640px){main{padding:20px 14px}h1{font-size:24px}header{padding:14px 16px}}
   </style>
 </head>
 <body>
   <header>
     <a href="/">← GestiMénage</a>
-    <strong>Vacances</strong>
-    <span class="tag">MODULE · PROTOTYPE</span>
+    <strong>Voyages</strong>
+    <span class="tag">OPTION · MODULE</span>
   </header>
   <main>
     {% if demo_mode %}<p class="demo">Mode démo, lecture seule : les écrans sont consultables, aucune modification n'est enregistrée.</p>{% endif %}

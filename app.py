@@ -13591,6 +13591,85 @@ def _module_expense_transaction(db: sqlite3.Connection, transaction_id: int):
     return dict(row) if row else None
 
 
+def _module_trip_history(db: sqlite3.Connection) -> dict:
+    """Service cœur (lecture seule) : historique de la section Voyages.
+
+    Le module Voyages complète cette section sans la remplacer : il peut
+    afficher le pont de navigation et associer un de ses voyages à une
+    fiche historique existante, sans jamais écrire dans ``trips`` ni
+    additionner le dépensé historique à ses propres totaux.
+    """
+    rows = db.execute(
+        """SELECT t.id, t.label, t.destination, t.country, t.start_date,
+                  t.end_date, t.status, t.budget, t.spent, t.travelers,
+                  t.notes, t.updated_at, t.project_id,
+                  p.label AS project_label
+           FROM trips t
+           LEFT JOIN household_projects p ON p.id = t.project_id
+           ORDER BY COALESCE(NULLIF(t.start_date, ''), '9999-12-31') DESC, t.id DESC
+           LIMIT 200"""
+    ).fetchall()
+    return {
+        "section_enabled": bool(_sidebar_options(db).get("voyages")),
+        "trips": [dict(row) for row in rows],
+    }
+
+
+def _module_create_trip_history(db: sqlite3.Connection, fields: dict) -> dict:
+    """Service cœur : crée la fiche Voyages historique d'un nouveau voyage.
+
+    L'option Voyages refondue est l'écran unique, mais la fiche historique
+    et son projet lié restent créés par le cœur, avec ses règles de
+    synchronisation, pour préserver les données et les automatisations.
+    """
+    start_date = str(fields.get("start_date") or "")
+    end_date = str(fields.get("end_date") or "")
+    today = date.today().isoformat()
+    if end_date and end_date < today:
+        status = "Terminé"
+    elif start_date and start_date <= today and (not end_date or end_date >= today):
+        status = "En cours"
+    else:
+        status = "Projet"
+    participants = clean_text(fields.get("participants"), 300)
+    travelers = max(1, len([part for part in participants.split(",") if part.strip()]))
+    trip_fields = _trip_payload(db, {
+        "label": fields.get("title"),
+        "destination": fields.get("destination"),
+        "country": "",
+        "member_id": None,
+        "trip_type": "Vacances",
+        "start_date": start_date,
+        "end_date": end_date,
+        "budget": fields.get("budget") or 0,
+        "spent": 0,
+        "travelers": travelers,
+        "transport": "",
+        "status": status,
+        "rating": 0,
+        "notes": fields.get("notes") or "",
+    })
+    columns = ("label", "destination", "country", "member_id", "trip_type", "start_date", "end_date",
+               "budget", "spent", "travelers", "transport", "status", "rating", "notes")
+    cursor = db.execute(
+        f"INSERT INTO trips({', '.join(columns)}) VALUES({', '.join('?' for _ in columns)})",
+        tuple(trip_fields[column] for column in columns),
+    )
+    trip_id = cursor.lastrowid
+    project_id = _create_project_for_trip(db, trip_id, trip_fields)
+    db.execute("UPDATE trips SET project_id=? WHERE id=?", (project_id, trip_id))
+    row = db.execute(
+        """SELECT t.id, t.label, t.destination, t.country, t.start_date,
+                  t.end_date, t.status, t.budget, t.spent, t.travelers,
+                  t.notes, t.updated_at, t.project_id,
+                  p.label AS project_label
+           FROM trips t LEFT JOIN household_projects p ON p.id = t.project_id
+           WHERE t.id = ?""",
+        (trip_id,),
+    ).fetchone()
+    return dict(row)
+
+
 # Modules internes en liste blanche (voir plugins/__init__.py et docs/MODULES.md).
 # Un module qui échoue à se charger est signalé et n'empêche pas le démarrage.
 plugins.register_modules(app, plugins.ModuleContext(
@@ -13602,6 +13681,8 @@ plugins.register_modules(app, plugins.ModuleContext(
     csrf_token=_csrf_token,
     list_expense_transactions=_module_expense_transactions,
     get_expense_transaction=_module_expense_transaction,
+    list_trip_history=_module_trip_history,
+    create_trip_history=_module_create_trip_history,
 ))
 
 init_db_all()

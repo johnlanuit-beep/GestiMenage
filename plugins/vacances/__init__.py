@@ -1,25 +1,35 @@
-"""Module Vacances : voyages du foyer, budget et dépenses rattachées.
+"""Option Voyages : voyages passés et à venir, budget et dépenses réelles.
 
 Premier module interne de GestiMénage (voir docs/MODULES.md et l'issue
-GitHub n°2). Il complète la section Voyages existante sans la remplacer :
-ici, on suit un voyage comme un budget, en rattachant de vraies opérations
-du foyer au lieu de ressaisir un montant dépensé.
+GitHub n°2). Nom technique historique : ``vacances`` (identifiant, routes
+et tables inchangés) ; libellé utilisateur : « Voyages », comme l'option
+que le gestionnaire active ou non pour son foyer.
+
+Refonte en une seule option : activé, le plugin affiche l'option
+Voyages et les données de l'ancien développement (historique, statuts,
+projet lié) y sont reprises et restent visibles ; désactivé, toute
+l'option disparaît, données conservées en base. On contrôle les voyages
+passés, en cours et à venir comme des budgets, en rattachant de vraies
+opérations du foyer, sans double comptage.
 """
 
 from __future__ import annotations
 
 MANIFEST = {
     "id": "vacances",
-    "label": "Vacances",
-    "version": "0.1.0",
+    "label": "Voyages",
+    "version": "0.2.0",
     "core_requires": ">=1.6.0,<2.0.0",
     "description": (
-        "Voyages du foyer : budget prévisionnel, participants et dépenses "
-        "réelles rattachées aux opérations du ménage."
+        "Option Voyages activable par foyer : contrôler et gérer les "
+        "voyages passés, en cours et à venir, budget prévisionnel et "
+        "dépenses réelles rattachées aux opérations. Reprend les "
+        "données Voyages déjà en base ; désactivée, l'option disparaît "
+        "sans perte de données."
     ),
     "default_enabled": False,
     "demo_enabled": True,
-    "menu": {"label": "Vacances", "href": "/vacances", "group": "projets"},
+    "menu": {"label": "Voyages", "href": "/vacances", "group": "projets"},
     "settings": {"activation": "par foyer, dans Paramètres > Modules"},
 }
 
@@ -38,6 +48,7 @@ def init_schema(db) -> None:
             participants TEXT NOT NULL DEFAULT '',
             budget REAL NOT NULL DEFAULT 0,
             notes TEXT NOT NULL DEFAULT '',
+            core_trip_id INTEGER,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
@@ -54,6 +65,22 @@ def init_schema(db) -> None:
         CREATE INDEX IF NOT EXISTS ix_vacances_depenses_voyage
             ON vacances_depenses(household_id, voyage_id);
         """
+    )
+    # Migration douce des bases créées par le prototype 0.1.0 : association
+    # facultative, un-à-un, à une fiche de l'historique Voyages du cœur.
+    # Pas de clé étrangère vers la table du cœur : le module reste découplé
+    # et une fiche historique supprimée laisse simplement un lien orphelin
+    # ignoré à l'affichage.
+    columns = {
+        row[1] for row in db.execute("PRAGMA table_info(vacances_voyages)")
+    }
+    if "core_trip_id" not in columns:
+        db.execute(
+            "ALTER TABLE vacances_voyages ADD COLUMN core_trip_id INTEGER"
+        )
+    db.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS ix_vacances_voyages_core_trip "
+        "ON vacances_voyages(core_trip_id) WHERE core_trip_id IS NOT NULL"
     )
 
 

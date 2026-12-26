@@ -1,9 +1,19 @@
 {% extends "vacances/base.html" %}
-{% block title %}Vacances{% endblock %}
+{% block title %}Voyages{% endblock %}
 {% block content %}
-<p class="eyebrow">MODULE VACANCES</p>
-<h1>Voyages du foyer</h1>
-<p class="subtitle">Budget prévisionnel par voyage et dépenses réelles rattachées à vos opérations, sans ressaisie.</p>
+<p class="eyebrow">OPTION VOYAGES · MODULE ACTIVABLE PAR FOYER</p>
+<h1>Voyages passés et à venir</h1>
+<p class="subtitle">Contrôlez et gérez vos voyages passés, en cours et à venir : budget prévisionnel et dépenses réelles rattachées à vos opérations, sans ressaisie ni double comptage. Les voyages déjà en base sont repris ici, avec leur statut et leur projet lié.</p>
+
+<div class="summary" id="tripSummary" aria-label="Totaux par période"></div>
+
+<nav class="filters" aria-label="Filtrer les voyages par période">
+  <button type="button" class="filter" data-period="all" aria-pressed="true">Tous</button>
+  <button type="button" class="filter" data-period="upcoming" aria-pressed="false">À venir</button>
+  <button type="button" class="filter" data-period="current" aria-pressed="false">En cours</button>
+  <button type="button" class="filter" data-period="past" aria-pressed="false">Passés</button>
+  <button type="button" class="filter" data-period="undated" aria-pressed="false">Sans date</button>
+</nav>
 
 <section class="panel">
   <h2>Nouveau voyage</h2>
@@ -24,14 +34,20 @@
 </section>
 
 <div class="grid" id="tripGrid"></div>
-<p class="empty" id="tripEmpty" hidden>Aucun voyage pour le moment. Créez le premier ci-dessus.</p>
+<p class="empty" id="tripEmpty" hidden>Aucun voyage dans cette période pour le moment.</p>
 {% endblock %}
 {% block scripts %}
 <script>
+  let allTrips = [];
+  let activePeriod = 'all';
   function tripCard(trip) {
     const dates = [trip.start_date, trip.end_date].filter(Boolean).join(' → ') || 'Dates à définir';
-    return `<a class="card" href="/vacances/${trip.id}">
-      <h2>${esc(trip.title)}</h2>
+    const history = trip.history_trip
+      ? `<div class="meta" style="margin-top:8px">${esc(trip.history_trip.status || '')}${trip.history_trip.project_label ? ` · Projet : ${esc(trip.history_trip.project_label)}` : ''}</div>`
+      : '';
+    const inner = `
+      <span class="badge ${esc(trip.period)}">${esc(trip.period_label)}</span>
+      <h2 style="margin-top:8px">${esc(trip.title)}</h2>
       <div class="meta">${esc(trip.destination || 'Destination à définir')} · ${esc(dates)}</div>
       <div class="meta">${esc(trip.participants || '')}</div>
       <div class="amounts">
@@ -40,14 +56,38 @@
         <div><span>RESTE</span><b>${euro(trip.remaining)}</b></div>
       </div>
       <div class="bar"><i style="width:${trip.progress}%"></i></div>
-      <div class="meta" style="margin-top:8px">${trip.expenses_count} dépense(s) rattachée(s)</div>
-    </a>`;
+      <div class="meta" style="margin-top:8px">${trip.virtual ? 'Données historiques reprises' : `${trip.expenses_count} dépense(s) rattachée(s)`}</div>
+      ${history}`;
+    return trip.virtual
+      ? `<article class="card">${inner}</article>`
+      : `<a class="card" href="/vacances/${trip.id}">${inner}</a>`;
+  }
+  function renderSummary(summary) {
+    const order = ['upcoming', 'current', 'past', 'all'];
+    document.getElementById('tripSummary').innerHTML = order.map(key => {
+      const item = summary[key] || {label:key, count:0, budget:0, spent:0, remaining:0};
+      return `<article class="stat"><span>${esc(item.label.toUpperCase())} · ${item.count}</span><b>${euro(item.spent)}</b><small>dépensés sur ${euro(item.budget)} · reste ${euro(item.remaining)}</small></article>`;
+    }).join('');
+  }
+  function renderTrips() {
+    const visible = activePeriod === 'all'
+      ? allTrips
+      : allTrips.filter(trip => trip.period === activePeriod);
+    document.getElementById('tripGrid').innerHTML = visible.map(tripCard).join('');
+    document.getElementById('tripEmpty').hidden = visible.length > 0;
+    document.querySelectorAll('[data-period]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.period === activePeriod));
+    });
   }
   async function loadTrips() {
     const data = await api('/api/modules/vacances/trips');
-    document.getElementById('tripGrid').innerHTML = data.trips.map(tripCard).join('');
-    document.getElementById('tripEmpty').hidden = data.trips.length > 0;
+    allTrips = data.trips || [];
+    renderSummary(data.summary || {});
+    renderTrips();
   }
+  document.querySelectorAll('[data-period]').forEach(button => {
+    button.addEventListener('click', () => { activePeriod = button.dataset.period; renderTrips(); });
+  });
   document.getElementById('tripForm').addEventListener('submit', async event => {
     event.preventDefault();
     const form = new FormData(event.target);

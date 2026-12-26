@@ -1,9 +1,10 @@
 {% extends "vacances/base.html" %}
 {% block title %}Voyage{% endblock %}
 {% block content %}
-<p class="eyebrow">MODULE VACANCES</p>
+<p class="eyebrow">OPTION VOYAGES</p>
 <h1 id="tripTitle">Voyage</h1>
 <p class="subtitle" id="tripMeta"></p>
+<p class="meta" id="tripHistory"></p>
 
 <section class="panel">
   <div class="amounts" style="margin-top:0">
@@ -47,7 +48,11 @@
     document.getElementById('tripTitle').textContent = trip.title;
     const dates = [trip.start_date, trip.end_date].filter(Boolean).join(' → ') || 'Dates à définir';
     document.getElementById('tripMeta').textContent =
-      [trip.destination, dates, trip.participants].filter(Boolean).join(' · ');
+      [trip.period_label, trip.destination, dates, trip.participants].filter(Boolean).join(' · ');
+    const history = trip.history_trip;
+    document.getElementById('tripHistory').textContent = history
+      ? `Fiche historique reprise : ${history.status || ''}${history.project_label ? ` · Projet lié : ${history.project_label}` : ''}`
+      : '';
     document.getElementById('tripBudget').textContent = euro(trip.budget);
     document.getElementById('tripSpent').textContent = euro(trip.spent);
     document.getElementById('tripRemaining').textContent = euro(trip.remaining);

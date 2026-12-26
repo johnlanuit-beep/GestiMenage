@@ -296,7 +296,7 @@ L’écran **Projets** (menu latéral, **sous Emprunts**, séparé par un trait)
 
 ## Voyages du ménage et des membres (option facultative)
 
-L’écran **Voyages** (menu latéral, sous Projets) est une **option facultative**, désactivée par défaut : activez-la dans **Paramètres › Options des sections**. Il conserve l’historique des voyages du ménage et de ses membres — vacances, week-ends, city trips, voyages familiaux ou d’affaires, aventures, pèlerinages.
+L’option **Voyages** (menu latéral, sous Projets) est **pilotée par le plugin Voyages**, désactivé par défaut : activez-la dans **Paramètres › Modules**. Activée, elle affiche les voyages passés, en cours et à venir, données déjà en base reprises ; désactivée, toute l’option disparaît, données conservées. Les fiches historiques décrites ci-dessous (statuts, projet lié, souvenirs) restent la base de données de l’option refondue.
 
 - **Champs** : nom, **destination** et **pays**, **type de voyage**, **périmètre** (commun au foyer ou membre), **dates de départ et de retour**, **budget prévu** et **montant dépensé**, **nombre de voyageurs**, **moyen de transport**, **statut** (Projet, En cours, Terminé, Annulé), **note** de 0 à 5 étoiles et note libre.
 - **Calculs** : durée en **jours** et **nuits**, reste à dépenser, part du budget consommée et **dépassement** signalé si le dépensé dépasse le budget. La carte affiche une jauge de budget (corail en dépassement).
@@ -307,11 +307,11 @@ L’écran **Voyages** (menu latéral, sous Projets) est une **option facultativ
 - **Souvenirs** : un voyage **Terminé** ou **Annulé** reste affiché à titre informatif (badge « Souvenir », bordure pointillée, note en étoiles, notes) sans analyse de financement.
 - **Suppression** : supprimer un voyage supprime le projet qu’il a créé ; un projet préexistant (voyage créé par l’automatisation d’un projet) est conservé. Supprimer un projet supprime le voyage lié. Un projet de type Voyage peut aussi créer le voyage automatiquement (bouton **⚙ Automatiser** du projet).
 
-## Modules internes et module Vacances (prototype)
+## Modules internes et option Voyages (prototype)
 
 GestiMénage peut grandir par **modules internes enfichables**, activables par foyer dans **Paramètres › Modules**, sans alourdir le cœur famille, ménage et comptes. Seuls les modules livrés avec l’application et présents dans la liste blanche du code sont chargés ; aucun plugin tiers téléchargé n’est exécuté. Un module désactivé disparaît du menu et de la Vue d’ensemble, ses données sont conservées, et un module en erreur n’empêche pas l’application de démarrer. Architecture et contrat : [docs/MODULES.md](docs/MODULES.md).
 
-Premier module, **Vacances** (désactivé par défaut) : liste et création de voyages du foyer (destination, dates, participants, budget prévisionnel), fiche voyage avec **dépensé et reste calculés depuis les opérations réelles rattachées** — on rattache une dépense déjà encodée au lieu de ressaisir un montant, donc aucun double comptage — et tuile « Prochain voyage » sur la Vue d’ensemble. Il complète l’écran Voyages existant sans le remplacer ; la convergence des deux écrans reste à décider avant production.
+Premier module, **Voyages** (désactivé par défaut) : refonte de l’ancien écran Voyages en une seule option pilotée par le plugin. Activée, elle affiche les voyages passés, en cours et à venir, données déjà en base reprises sans perte, avec **dépensé et reste calculés depuis les opérations réelles rattachées** — on rattache une dépense déjà encodée au lieu de ressaisir un montant, donc aucun double comptage — et tuile « Prochain voyage » sur la Vue d’ensemble. Désactivée, toute l’option disparaît, données conservées.
 
 ## Portraits, arbre de la famille et animaux du foyer
 

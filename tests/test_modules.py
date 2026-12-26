@@ -24,6 +24,9 @@ class ModuleVacancesTests(unittest.TestCase):
             db.execute("DELETE FROM vacances_depenses")
             db.execute("DELETE FROM vacances_voyages")
             db.execute("DELETE FROM transactions")
+            db.execute("DELETE FROM project_links")
+            db.execute("DELETE FROM trips")
+            db.execute("DELETE FROM household_projects")
             db.execute("DELETE FROM app_settings")
 
     def _enable(self, enabled=True):
@@ -58,6 +61,8 @@ class ModuleVacancesTests(unittest.TestCase):
         self.assertEqual(list(plugins.ALLOWED_MODULES), ["vacances"])
         manifests = plugins.manifests()
         self.assertEqual(manifests[0]["id"], "vacances")
+        self.assertEqual(manifests[0]["label"], "Voyages")
+        self.assertEqual(manifests[0]["menu"]["label"], "Voyages")
         self.assertTrue(manifests[0]["loaded"])
         self.assertTrue(plugins._core_compatible(">=1.6.0,<2.0.0"))
         self.assertFalse(plugins._core_compatible(">=99.0.0"))
@@ -151,6 +156,87 @@ class ModuleVacancesTests(unittest.TestCase):
         self._enable(True)
         trips = self.client.get("/api/modules/vacances/trips").get_json()["trips"]
         self.assertEqual([item["id"] for item in trips], [trip["id"]])
+
+    def _create_history_trip(self, label="Ancien voyage", start="2025-05-01",
+                             end="2025-05-08", budget=900, spent=850):
+        response = self.client.post("/api/trips", json={
+            "label": label, "destination": "Rome", "country": "Italie",
+            "trip_type": "City trip", "start_date": start, "end_date": end,
+            "budget": budget, "spent": spent, "travelers": 2,
+            "status": "Terminé", "notes": "Souvenir",
+        })
+        self.assertEqual(response.status_code, 201)
+        return response.get_json()
+
+    def test_refonte_anciennes_donnees_visibles_puis_masquees_sans_perte(self):
+        history = self._create_history_trip()
+        # Plugin désactivé : option fermée, données historiques intactes.
+        self.assertEqual(self.client.get("/vacances").status_code, 403)
+        self.assertEqual(len(self.client.get("/api/trips").get_json()), 1)
+
+        self._enable(True)
+        payload = self.client.get("/api/modules/vacances/trips").get_json()
+        self.assertEqual(len(payload["trips"]), 1)
+        trip = payload["trips"][0]
+        self.assertEqual(trip["title"], "Ancien voyage")
+        self.assertEqual(trip["core_trip_id"], history["id"])
+        self.assertEqual(trip["period"], "past")
+        self.assertEqual(trip["spent"], 850)
+        self.assertEqual(trip["spent_source"], "historique")
+        self.assertEqual(trip["history_trip"]["status"], "Terminé")
+        self.assertTrue(trip["history_trip"]["project_label"])
+        self.assertEqual(payload["summary"]["past"]["count"], 1)
+
+        # Reprise idempotente : relire ne duplique pas.
+        again = self.client.get("/api/modules/vacances/trips").get_json()
+        self.assertEqual(len(again["trips"]), 1)
+
+        # Désactivation : option masquée, rien n'est perdu.
+        self._enable(False)
+        self.assertEqual(self.client.get("/vacances").status_code, 403)
+        self.assertEqual(
+            self.client.get("/api/modules/vacances/trips").status_code, 403
+        )
+        self.assertEqual(len(self.client.get("/api/trips").get_json()), 1)
+        with budget_app.connect_db() as db:
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM vacances_voyages").fetchone()[0], 1
+            )
+
+        # Réactivation : tout redevient visible, toujours sans doublon.
+        self._enable(True)
+        trips = self.client.get("/api/modules/vacances/trips").get_json()["trips"]
+        self.assertEqual([item["title"] for item in trips], ["Ancien voyage"])
+
+    def test_refonte_periodes_et_creation_unifiee(self):
+        from datetime import date, timedelta
+        today = date.today()
+        self._create_history_trip(
+            "Passé", (today - timedelta(days=30)).isoformat(),
+            (today - timedelta(days=20)).isoformat(), 500, 450,
+        )
+        self._enable(True)
+        created = self.client.post("/api/modules/vacances/trips", json={
+            "title": "Futur voyage", "destination": "Lisbonne",
+            "start_date": (today + timedelta(days=60)).isoformat(),
+            "end_date": (today + timedelta(days=67)).isoformat(),
+            "participants": "John, Vanessa", "budget": 1200,
+        })
+        self.assertEqual(created.status_code, 201)
+        trip = created.get_json()["trip"]
+        self.assertEqual(trip["period"], "upcoming")
+        # Création unifiée : fiche historique et projet créés par le cœur.
+        self.assertIsNotNone(trip["core_trip_id"])
+        history = self.client.get("/api/trips").get_json()
+        self.assertEqual(
+            sorted(item["label"] for item in history),
+            ["Futur voyage", "Passé"],
+        )
+        payload = self.client.get("/api/modules/vacances/trips").get_json()
+        self.assertEqual(payload["summary"]["past"]["count"], 1)
+        self.assertEqual(payload["summary"]["upcoming"]["count"], 1)
+        self.assertEqual(payload["summary"]["all"]["count"], 2)
+        self.assertEqual(payload["summary"]["upcoming"]["budget"], 1200)
 
     def test_mode_demo_consultable_mais_lecture_seule(self):
         budget_app.app.config.update(DEMO_MODE=True)
