@@ -77,12 +77,12 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Natures par défaut | 26 (9 recettes, 17 dépenses) |
 | Modèles de courriers de location | 4 |
 | Variables de courriers | 20 |
-| Tests automatisés | 132 |
+| Tests automatisés | 133 |
 | Tolérance de retard de loyer | 5 jours ouvrables |
 | Ligne de paiement proposée avant l’échéance | 3 jours ouvrables |
 | Base par défaut de l’indice santé | 2013 |
 | Durée maximale d’un renting | 60 mois |
-| Lignes de code | `app.py` : 13510 · `static/js/app.js` : 12281 · `templates/index.html` : 1880 · `static/css/app.css` : 2166 · `tests/` : 8355 |
+| Lignes de code | `app.py` : 13510 · `static/js/app.js` : 12281 · `templates/index.html` : 1880 · `static/css/app.css` : 2166 · `tests/` : 8390 |
 <!-- AUTO:CONSTATS:END -->
 
 ## 2. Glossaire
@@ -1122,7 +1122,7 @@ Onglet **Facturation** de l’administration : un tableau de bord en haut (abonn
 - **Modifier un abonnement en cours (montant)** : un champ **date d’effet** accompagne le formulaire. Changer le montant, le cycle ou la formule **n’écrase rien** : une **période tarifaire** est ouverte à cette date (`abonnement_tarifs`), et l’historique des tarifs s’affiche sous le formulaire. Les échéances antérieures gardent donc leur montant, et le retard déjà constaté ne bouge pas. Un enregistrement sans changement de tarif n’ajoute aucune ligne. Une date d’effet antérieure au tarif en cours est ramenée à ce tarif (un tarif ne peut pas remplacer son prédécesseur avant sa date).
 - **Échéancier** (`tenancy.echeancier`) : les échéances sont générées depuis la date de début, à la cadence du cycle, jusqu’à aujourd’hui — ou jusqu’à la **prochaine échéance** déclarée si celle-ci est future. Chaque ligne reçoit le **tarif en vigueur à sa date** (`tarif_a`) et la part des paiements qui lui revient : **un paiement solde d’abord la dette la plus ancienne**. États : *Payée*, *Partiellement payée*, *En retard* (avec le nombre de jours), *À échoir*, *Sans montant*.
 - **Paiements** (`POST /api/admin/espaces/<clé>/versements`, `DELETE …/versements/<id>`) : date, montant, moyen, référence et note, saisis en une fois ; un paiement ne peut pas être daté dans le futur. La liste affiche date, montant, moyen, référence et note ; la suppression recalcule aussitôt l’échéancier.
-- **Situation** : dû à ce jour, payé, en retard, première échéance impayée (ou prochaine échéance), avance éventuelle.
+- **Situation** : dû à ce jour, payé, en retard, première échéance impayée (ou prochaine échéance), avance éventuelle. Un abonnement décrit **sans date de début** (cas d’un abonnement repris d’une version antérieure) n’a pas d’échéancier calculable : la tuile affiche alors **« À compléter »** et invite à saisir la date de début, au lieu d’annoncer « à jour ». Son tarif courant reste lisible (`tarifs_effectifs` synthétise la période sans rien écrire en base).
 - **Relances** (`GET /api/admin/espaces/<clé>/relance`, `POST …/relances`) : dès qu’une échéance est en retard, trois niveaux sont proposés — **relance amiable**, **rappel ferme**, **mise en demeure** — avec un **niveau suggéré** qui monte d’un cran à chaque relance déjà adressée depuis la première échéance impayée (plafonné à 3). Le texte est **calculé** depuis l’échéancier réel (jamais saisi à la main) : montant dû, échéances en retard avec leurs jours, mode de paiement et référence, IBAN de l’éditeur, date limite de règlement (`DELAI_RELANCE_JOURS` : 15, 10 puis 8 jours). Il reste modifiable avant envoi ; l’objet et le destinataire (le compte principal de l’espace) sont préremplis.
 - **Envoi** : **lettre PDF** (`?format=pdf`, module `courrier_pdf.py` — A4 Helvetica, sans dépendance externe : en-tête expéditeur, texte, pied de page paginé), **e-mail** via le `mailto:` de l’interface ou **envoi direct** par le serveur SMTP de l’éditeur. Si aucun serveur n’est configuré, l’envoi direct est refusé avec un message explicite et **rien n’est noté** au journal.
 - **Journal des relances** (`relances`) : date, niveau, support (e-mail ou courrier), destinataire, objet, texte conservé et montant réclamé. L’onglet affiche les relances déjà adressées à l’espace.
@@ -1790,7 +1790,7 @@ Les natures ci-dessous sont proposées par défaut ; l’interface les complète
 ## Annexe C — Catalogue des tests
 
 <!-- AUTO:TESTS:START -->
-Total : **132 tests** (`BudgetAppTests` · `AuthTests` · `DocumentationTests` · `DemoModeTests` · `ToolboxCalculatorTests` · `MultiClientTests`).
+Total : **133 tests** (`BudgetAppTests` · `AuthTests` · `DocumentationTests` · `DemoModeTests` · `ToolboxCalculatorTests` · `MultiClientTests`).
 
 | Classe | Test |
 | --- | --- |
@@ -1924,6 +1924,7 @@ Total : **132 tests** (`BudgetAppTests` · `AuthTests` · `DocumentationTests` �
 | `MultiClientTests` | `test_echeancier_retard_et_paiement_affecte_au_plus_ancien` |
 | `MultiClientTests` | `test_modifier_le_montant_cree_une_periode_tarifaire` |
 | `MultiClientTests` | `test_relance_email_pdf_et_journal` |
+| `MultiClientTests` | `test_abonnement_sans_debut_ni_tarif_historise_est_signale_incomplet` |
 | `MultiClientTests` | `test_facturation_reservee_au_super_admin` |
 | `MultiClientTests` | `test_interface_contenu_aide_nouveautes_support` |
 <!-- AUTO:TESTS:END -->

@@ -97,6 +97,7 @@ html[data-theme="dark"] .admin-btn-primary{color:#04231c}
 .admin-chip{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.01em}
 .admin-chip.ok{background:var(--green-soft);color:var(--green-dark)}
 .admin-chip.late{background:var(--coral-soft);color:var(--coral)}
+.admin-chip.wait{background:var(--gold-soft);color:var(--gold)}
 .admin-tuile-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
 .admin-tuile-card{margin-top:14px;padding:14px 15px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
 .admin-tuile-grid .admin-tuile-card{margin-top:0}

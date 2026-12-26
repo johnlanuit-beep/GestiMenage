@@ -373,9 +373,14 @@ function tuileFacturation(f) {
   const totaux = f.totaux || {};
   const meta = f.meta || state.facturationMeta || {};
   const cycles = meta.cycles || {};
-  const etat = totaux.a_jour
-    ? '<span class="admin-chip ok">À jour</span>'
-    : `<span class="admin-chip late">${totaux.nb_retard} échéance${totaux.nb_retard > 1 ? 's' : ''} en retard · ${money(totaux.retard)}</span>`;
+  // Une date de début manquante rend l’échéancier incalculable : annoncer « à jour »
+  // laisserait croire que tout est payé alors que rien n’est vérifiable.
+  const incomplet = Boolean(totaux.defini) && !totaux.complet;
+  const etat = incomplet
+    ? '<span class="admin-chip wait">À compléter</span>'
+    : totaux.a_jour
+      ? '<span class="admin-chip ok">À jour</span>'
+      : `<span class="admin-chip late">${totaux.nb_retard} échéance${totaux.nb_retard > 1 ? 's' : ''} en retard · ${money(totaux.retard)}</span>`;
 
   const echeances = (f.echeancier || []).map(ligne => `<tr class="echeance-${esc(ligne.statut)}">
       <td>${dateFmt(ligne.date)}</td>
@@ -387,7 +392,9 @@ function tuileFacturation(f) {
     ? `<div class="admin-table-wrap"><table class="admin-table">
         <thead><tr><th>Échéance</th><th>Montant</th><th>Payé</th><th>État</th></tr></thead>
         <tbody>${echeances}</tbody></table></div>`
-    : '<p class="admin-empty">Définissez un début d’abonnement et un montant pour obtenir l’échéancier.</p>';
+    : (incomplet
+      ? '<p class="admin-empty">Renseignez la <strong>date de début</strong> de l’abonnement (et son montant) pour calculer l’échéancier et savoir ce qui est dû.</p>'
+      : '<p class="admin-empty">Définissez un début d’abonnement et un montant pour obtenir l’échéancier.</p>');
 
   const tarifs = (f.tarifs || []).length > 1
     ? `<p class="admin-note">Historique des tarifs</p><ul class="admin-tarifs">${f.tarifs.map(t =>

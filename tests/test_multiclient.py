@@ -681,6 +681,41 @@ class MultiClientTests(unittest.TestCase):
         self.assertIn("SMTP", echec.get_json()["error"])
         self.assertEqual(len(admin.get("/api/admin/espaces/dupont/facturation").get_json()["relances"]), 1)
 
+    def test_abonnement_sans_debut_ni_tarif_historise_est_signale_incomplet(self):
+        """Un abonnement repris de l’ancienne interface : montant mais ni début ni période tarifaire."""
+        admin = self.client_connecte("admin@exemple.be", "mot-de-passe-admin")
+        entetes = self.entetes(admin)
+        # On écrit l’abonnement comme le faisait l’ancienne version (sans tarif historisé).
+        tenancy.abonnement_enregistrer("dupont", formule="Normal", montant=20, cycle="mensuel",
+                                       statut="actif")
+        base = sqlite3.connect(tenancy.chemin())
+        base.execute("DELETE FROM abonnement_tarifs WHERE societe_cle = 'dupont'")
+        base.execute("UPDATE abonnements SET debut = '' WHERE societe_cle = 'dupont'")
+        base.commit()
+        base.close()
+        fiche = admin.get("/api/admin/espaces/dupont/facturation").get_json()
+        self.assertEqual(fiche["echeancier"], [], "Sans date de début, aucune échéance n’est calculable")
+        self.assertTrue(fiche["totaux"]["defini"])
+        self.assertFalse(fiche["totaux"]["complet"],
+                         "La tuile doit signaler que l’échéancier ne peut pas être calculé")
+        # Le tarif courant reste lisible (période synthétisée, sans rien écrire en base).
+        self.assertEqual(len(fiche["tarifs"]), 1)
+        self.assertEqual(fiche["tarifs"][0]["montant"], 20)
+        self.assertEqual(tenancy.tarifs("dupont"), [], "Aucune ligne ne doit être inventée en base")
+        # Sans début, il n’y a rien à relancer (message explicite, pas un crash).
+        self.assertEqual(admin.get("/api/admin/espaces/dupont/relance").status_code, 400)
+        # Un abonnement avec début mais sans tarif historisé calcule quand même son échéancier.
+        tenancy.abonnement_enregistrer("dupont", formule="Normal", montant=20, cycle="mensuel",
+                                       debut=self._mois_relatif(2), statut="actif")
+        base = sqlite3.connect(tenancy.chemin())
+        base.execute("DELETE FROM abonnement_tarifs WHERE societe_cle = 'dupont'")
+        base.commit()
+        base.close()
+        fiche = admin.get("/api/admin/espaces/dupont/facturation").get_json()
+        self.assertTrue(fiche["totaux"]["complet"])
+        self.assertEqual(len(fiche["echeancier"]), 3)
+        self.assertEqual(fiche["totaux"]["retard"], 60)
+
     def test_facturation_reservee_au_super_admin(self):
         dupont = self.client_connecte("dupont@exemple.be", "mot-de-passe-dupont")
         for chemin in ("/api/admin/espaces/dupont/facturation", "/api/admin/espaces/dupont/relance",

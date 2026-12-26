@@ -845,9 +845,36 @@ def tarifs(cle: str) -> list[dict]:
         base.close()
 
 
-def tarif_a(cle: str, date_iso: str) -> dict:
+def tarifs_effectifs(cle: str, abo: dict | None = None) -> list[dict]:
+    """Tarifs utilisables pour les calculs, même sans période historisée.
+
+    Un abonnement enregistré AVANT l’historique des tarifs (ou repris d’une
+    version antérieure) n’a aucune ligne dans `abonnement_tarifs`. Sans ce
+    repli, son échéancier serait vide et la tuile annoncerait « à jour » à
+    tort. On synthétise donc sa période courante à partir de l’abonnement
+    lui-même — sans rien écrire en base.
+    """
+    liste = tarifs(cle)
+    if liste:
+        return liste
+    abo = abo if abo is not None else abonnement(cle)
+    montant = round(float(abo.get("montant") or 0), 2)
+    if montant <= 0:
+        return []
+    date_effet = (str(abo.get("debut") or "")[:10]
+                  or str(abo.get("prochaine_echeance") or "")[:10]
+                  or _aujourdhui())
+    return [{
+        "id": 0, "societe_cle": cle, "date_effet": date_effet,
+        "formule": abo.get("formule") or "", "montant": montant,
+        "cycle": abo.get("cycle") or "mensuel", "note": "", "cree_le": "",
+        "implicite": True,
+    }]
+
+
+def tarif_a(cle: str, date_iso: str, liste: list[dict] | None = None) -> dict:
     """Tarif en vigueur à une date donnée (dernier tarif pris effet avant elle)."""
-    lignes = tarifs(cle)
+    lignes = liste if liste is not None else tarifs_effectifs(cle)
     if not lignes:
         return {}
     choisi = lignes[0]
@@ -1009,10 +1036,12 @@ def echeancier(cle: str, jusqu_a: str = "", limite: int = 240) -> list[dict]:
     dette la plus ancienne, ce qui rend le retard lisible sans comptabilité.
     """
     abo = abonnement(cle)
-    liste_tarifs = tarifs(cle)
+    liste_tarifs = tarifs_effectifs(cle, abo)
     if not liste_tarifs:
         return []
-    depart = str(abo.get("debut") or liste_tarifs[0].get("date_effet") or "")[:10]
+    # La date de DÉBUT est la seule origine possible: sans elle, aucune échéance
+    # n’est calculable — on ne l’invente pas (cela créerait un faux retard).
+    depart = str(abo.get("debut") or "")[:10]
     if not depart:
         return []
     aujourd_hui = _aujourdhui()
@@ -1027,7 +1056,7 @@ def echeancier(cle: str, jusqu_a: str = "", limite: int = 240) -> list[dict]:
     for _ in range(limite):
         if (courante > fin) if inclusif else (courante >= fin):
             break
-        tarif = tarif_a(cle, courante)
+        tarif = tarif_a(cle, courante, liste_tarifs)
         cycle_ligne = str(tarif.get("cycle") or abo.get("cycle") or "mensuel")
         dates.append((courante, round(float(tarif.get("montant") or 0), 2), cycle_ligne))
         suivante = _ajouter_mois(courante, MOIS_CYCLE.get(cycle_ligne, 1))
@@ -1107,7 +1136,7 @@ def situation(cle: str) -> dict:
 
     return {
         "abonnement": abo,
-        "tarifs": tarifs(cle),
+        "tarifs": tarifs_effectifs(cle, abo),
         "echeancier": liste_echeances,
         "versements": liste_paiements,
         "relances": liste_relances,
@@ -1123,6 +1152,11 @@ def situation(cle: str) -> dict:
             "prochaine": date_prochaine,
             "niveau_suggere": niveau_suggere,
             "a_jour": not retard and total_du <= 0,
+            # Abonnement décrit mais sans échéancier calculable (date de début
+            # manquante, ou montant à zéro) : la tuile doit le DIRE au lieu
+            # d’annoncer « à jour », ce qui laisserait croire que tout est payé.
+            "defini": bool(abo.get("formule") or float(abo.get("montant") or 0) > 0),
+            "complet": bool(liste_echeances),
         },
     }
 
