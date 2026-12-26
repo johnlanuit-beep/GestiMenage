@@ -151,6 +151,16 @@ class DemoModeTests(unittest.TestCase):
         self.assertEqual(self.data["leisure_overview"]["status"], 200)
         self.assertEqual(self.data["household_events"]["status"], 200)
         self.assertGreaterEqual(self.data["household_events"]["count"], 8)
+        # Sauvegarde : état consultable, mais désactivée dans la démo (aucune copie, aucun téléchargement).
+        self.assertEqual(self.data["backup"]["status"], 200)
+        self.assertFalse(self.data["backup"]["enabled"])
+        self.assertTrue(self.data["backup"]["demo"])
+        self.assertEqual(self.data["backup"]["count"], 0)
+        self.assertEqual(self.data["backup_download"]["status"], 403)
+        self.assertTrue(self.data["backup_download"]["demo_readonly"])
+        # Alertes système consultables ; la démo n’expose pas d’alerte de sauvegarde.
+        self.assertEqual(self.data["alerts"]["status"], 200)
+        self.assertFalse(self.data["alerts"]["backup_alert"])
         self.assertEqual(self.data["root_after_login"]["status"], 200)
 
     def test_aucune_ecriture_n_est_possible(self):

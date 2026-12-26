@@ -71,6 +71,14 @@ class BudgetAppTests(unittest.TestCase):
             db.execute("DELETE FROM leisure_activities")
             db.execute("DELETE FROM household_events")
             db.execute("DELETE FROM members")
+        # Les copies de sauvegarde du test précédent ne doivent pas interférer,
+        # et le contrôle périodique de la sauvegarde automatique repart à zéro.
+        backup_dir = budget_app._backup_dir_path()
+        if backup_dir.exists():
+            for entry in backup_dir.iterdir():
+                if entry.is_file():
+                    entry.unlink()
+        budget_app._BACKUP_TICK_AT = 0.0
 
     def test_import_parser_recognizes_shifted_month_columns_and_sections(self):
         sheets = budget_app.parse_workbook(workbook_bytes())
@@ -6527,6 +6535,292 @@ class BudgetAppTests(unittest.TestCase):
             self.assertIn(marker, page)
         self.assertIn('data-tool="calculator"', page)
         self.assertIn('data-tool="notes"', page)
+
+    def test_sauvegarde_creation_liste_telechargement_et_suppression(self):
+        status = self.client.get("/api/backup").get_json()
+        self.assertTrue(status["enabled"])
+        self.assertFalse(status["demo"])
+        self.assertEqual(status["settings"], {"auto": False, "frequency": "daily", "keep": 7})
+        self.assertEqual((status["count"], status["backups"]), (0, []))
+        self.assertEqual([item["key"] for item in status["frequencies"]], ["daily", "weekly", "monthly"])
+        self.assertEqual(status["state"]["last_at"], "")
+
+        # Données réelles dans la base avant la copie.
+        self.assertEqual(self.client.post("/api/members", json={"name": "Camille"}).status_code, 201)
+        self.assertEqual(self.client.post("/api/transactions", json={
+            "date": "2026-03-05", "kind": "expense", "label": "Courses", "amount": 50,
+            "allocations": [{"category": "Courses", "amount": 50}],
+        }).status_code, 201)
+
+        # Créer une copie sur le serveur : fichier contrôlé, listé, annoncé.
+        created_response = self.client.post("/api/backup")
+        self.assertEqual(created_response.status_code, 201)
+        created = created_response.get_json()["created"]
+        self.assertRegex(created["name"], r"^gestimenage-manual-\d{8}-\d{6}(-\d+)?\.sqlite3$")
+        self.assertEqual(created["kind"], "manual")
+        self.assertGreater(created["size"], 0)
+        backup_path = budget_app._backup_dir_path() / created["name"]
+        self.assertTrue(backup_path.exists(), "La copie doit exister dans le dossier de sauvegarde")
+        # La copie contient bel et bien les données (ce n’est pas un fichier vide ou factice).
+        counts = budget_app._backup_validate_source(backup_path)
+        self.assertEqual(counts["members"], 1)
+        self.assertEqual(counts["transactions"], 1)
+
+        listed = self.client.get("/api/backup").get_json()
+        self.assertEqual(listed["count"], 1)
+        self.assertEqual(listed["backups"][0]["name"], created["name"])
+        self.assertEqual(listed["state"]["last_file"], created["name"])
+        self.assertEqual(listed["state"]["last_kind"], "manual")
+        self.assertTrue(listed["state"]["last_at_label"])
+
+        # Téléchargement d’une copie existante : en pièce jointe, au format SQLite.
+        download = self.client.get(f"/api/backup/{created['name']}/download")
+        self.assertEqual(download.status_code, 200)
+        self.assertIn("attachment", download.headers.get("Content-Disposition", ""))
+        self.assertIn(created["name"], download.headers.get("Content-Disposition", ""))
+        self.assertTrue(download.data.startswith(b"SQLite format 3\x00"))
+        download.close()  # referme le fichier (Windows le verrouille sinon).
+
+        # Téléchargement direct de la base (copie cohérente fabriquée à la demande).
+        direct = self.client.get("/api/backup/download")
+        self.assertEqual(direct.status_code, 200)
+        self.assertTrue(direct.data.startswith(b"SQLite format 3\x00"))
+        self.assertIn("attachment", direct.headers.get("Content-Disposition", ""))
+        self.assertGreater(len(direct.data), 1024)
+        direct.close()
+
+        # Réglages de l’automatisation, validés.
+        saved = self.client.put("/api/settings", json={"backup": {
+            "auto": True, "frequency": "weekly", "keep": 3}})
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(saved.get_json()["backup"], {"auto": True, "frequency": "weekly", "keep": 3})
+        self.assertEqual(self.client.get("/api/settings").get_json()["backup"],
+                         {"auto": True, "frequency": "weekly", "keep": 3})
+        for invalid in ({"frequency": "horaire"}, {"keep": 0}, {"keep": 31}, {"keep": "deux"},
+                        {"auto": "oui"}, {"keep": True}):
+            with self.subTest(reglage=invalid):
+                self.assertEqual(self.client.put("/api/settings", json={"backup": invalid}).status_code, 400)
+        self.assertEqual(self.client.put("/api/settings", json={"backup": "oui"}).status_code, 400)
+
+        # Suppression d’une copie : la base courante et les données ne bougent pas.
+        removed = self.client.delete(f"/api/backup/{created['name']}")
+        self.assertEqual(removed.status_code, 200)
+        self.assertEqual(removed.get_json()["deleted"], created["name"])
+        self.assertFalse(backup_path.exists())
+        self.assertEqual(self.client.get("/api/backup").get_json()["count"], 0)
+        # Plus aucune copie : l’état est recalé et l’alerte de sauvegarde revient.
+        self.assertEqual(removed.get_json()["state"]["last_at"], "")
+        self.assertEqual(removed.get_json()["state"]["last_file"], "")
+        alerts = self.client.get("/api/alerts").get_json()["alerts"]
+        self.assertIn("sauvegarde", [item["type"] for item in alerts])
+        self.assertEqual(self.client.delete(f"/api/backup/{created['name']}").status_code, 404)
+        # Nom hors du dossier de sauvegarde : refusé.
+        self.assertEqual(self.client.delete("/api/backup/..%2Fgestimenage.sqlite3").status_code, 404)
+        self.assertEqual(self.client.get("/api/backup/gestimenage-manual-20260101-000000.sqlite3/download").status_code, 404)
+        self.assertEqual(len(self.client.get("/api/members").get_json()), 1)
+
+    def test_sauvegarde_automatique_frequence_et_retention(self):
+        # Le contrôle périodique ne fausse pas les mesures de ce test.
+        budget_app._BACKUP_TICK_AT = budget_app.time.monotonic() + 10 ** 6
+        self.assertIsNone(budget_app._backup_run_if_due(), "Automatisation désactivée : rien à créer")
+        self.assertEqual(self.client.put("/api/settings", json={"backup": {
+            "auto": True, "frequency": "daily", "keep": 3}}).status_code, 200)
+
+        first = budget_app._backup_run_if_due()
+        self.assertIsNotNone(first, "La première sauvegarde automatique doit être créée")
+        self.assertEqual(first["kind"], "auto")
+        self.assertTrue((budget_app._backup_dir_path() / first["name"]).exists())
+        # La fréquence n’est pas encore écoulée : pas de nouvelle copie.
+        self.assertIsNone(budget_app._backup_run_if_due())
+
+        # Fréquence écoulée (dernière copie vieille de deux jours) : elle repart.
+        with budget_app.connect_db() as db:
+            state = budget_app._backup_state(db)
+            state["last_at"] = (budget_app.datetime.now()
+                                - budget_app.timedelta(days=2)).isoformat(timespec="seconds")
+            budget_app._set_setting(db, "backup_state", state)
+        second = budget_app._backup_run_if_due()
+        self.assertIsNotNone(second)
+        self.assertNotEqual(second["name"], first["name"])
+        self.assertEqual(self.client.get("/api/backup").get_json()["state"]["last_kind"], "auto")
+
+        # « Chaque mois » attend trente jours.
+        self.assertEqual(self.client.put("/api/settings", json={"backup": {
+            "auto": True, "frequency": "monthly", "keep": 3}}).status_code, 200)
+        self.assertIsNone(budget_app._backup_run_if_due())
+
+        # Rétention : on repart d’un dossier vide pour mesurer précisément quelles
+        # copies restent, et vérifier que la dernière « avant restauration » est protégée.
+        self.assertEqual(self.client.put("/api/settings", json={"backup": {
+            "auto": False, "frequency": "monthly", "keep": 2}}).status_code, 200)
+        for item in budget_app._backup_files():
+            item["path"].unlink()
+        reserved = budget_app._backup_create("avant-restauration")
+        directory = budget_app._backup_dir_path()
+        base = budget_app.time.time() - 500
+        manual_names = []
+        for index in range(3):
+            info = budget_app._backup_create("manual")
+            path = directory / info["name"]
+            os.utime(path, (base + index * 10, base + index * 10))
+            manual_names.append(info["name"])
+        budget_app._backup_prune(2)
+        remaining = [item["name"] for item in budget_app._backup_files()]
+        self.assertEqual(sorted(remaining), sorted([manual_names[1], manual_names[2], reserved["name"]]))
+        self.assertNotIn(manual_names[0], remaining, "La copie la plus ancienne doit être retirée")
+
+    def test_restauration_depuis_le_serveur_et_depuis_un_fichier(self):
+        budget_app._BACKUP_TICK_AT = budget_app.time.monotonic() + 10 ** 6
+        self.assertEqual(self.client.post("/api/members", json={"name": "Camille Avant"}).status_code, 201)
+        self.assertEqual(self.client.post("/api/transactions", json={
+            "date": "2026-03-05", "kind": "expense", "label": "Courses", "amount": 50,
+            "allocations": [{"category": "Courses", "amount": 50}],
+        }).status_code, 201)
+        created = self.client.post("/api/backup").get_json()["created"]
+        backup_path = budget_app._backup_dir_path() / created["name"]
+
+        # Données ajoutées APRÈS la copie : elles doivent disparaître à la restauration.
+        self.assertEqual(self.client.post("/api/members", json={"name": "Léa Après"}).status_code, 201)
+        self.assertEqual(self.client.post("/api/transactions", json={
+            "date": "2026-03-06", "kind": "expense", "label": "Après la copie", "amount": 70,
+            "allocations": [{"category": "Courses", "amount": 70}],
+        }).status_code, 201)
+        self.assertIn("Léa Après", [item["name"] for item in self.client.get("/api/members").get_json()])
+
+        # 1) Restauration depuis une copie du serveur.
+        restored = self.client.post("/api/backup/restore", json={"name": created["name"]})
+        self.assertEqual(restored.status_code, 200)
+        payload = restored.get_json()
+        self.assertTrue(payload["restored"])
+        self.assertEqual(payload["source"], created["name"])
+        self.assertEqual(payload["safety_backup"]["kind"], "avant-restauration")
+        self.assertGreaterEqual(payload["counts"]["members"], 1)
+        self.assertGreaterEqual(payload["counts"]["transactions"], 1)
+        member_names = [item["name"] for item in self.client.get("/api/members").get_json()]
+        self.assertEqual(member_names, ["Camille Avant"])
+        labels = [item["label"] for item in self.client.get("/api/transactions?year=2026&month=3").get_json()]
+        self.assertEqual(labels, ["Courses"])
+
+        # L’état garde la trace de la restauration ; la copie de sécurité est listée
+        # et contient l’état d’avant la restauration (les deux membres d’alors).
+        after = self.client.get("/api/backup").get_json()
+        self.assertTrue(after["state"]["restored_at"])
+        self.assertEqual(after["state"]["restored_from"], created["name"])
+        self.assertEqual(after["state"]["last_error"], "")
+        kinds = [item["kind"] for item in after["backups"]]
+        self.assertIn("avant-restauration", kinds)
+        safety = next(item for item in after["backups"] if item["kind"] == "avant-restauration")
+        safety_counts = budget_app._backup_validate_source(budget_app._backup_dir_path() / safety["name"])
+        self.assertEqual(safety_counts["members"], 2, "La copie de sécurité doit contenir l’état d’avant")
+        self.assertEqual(safety_counts["transactions"], 2)
+
+        # Les alertes restent calculables après restauration.
+        self.assertEqual(self.client.get("/api/alerts").status_code, 200)
+
+        # 2) Restauration depuis un fichier envoyé (comme un téléchargement sur le poste).
+        self.assertEqual(self.client.post("/api/members", json={"name": "Après fichier"}).status_code, 201)
+        upload = self.client.post("/api/backup/restore", data={
+            "file": (BytesIO(backup_path.read_bytes()), "gestimenage-poste.sqlite3"),
+        }, content_type="multipart/form-data")
+        self.assertEqual(upload.status_code, 200)
+        self.assertEqual(upload.get_json()["source"], "gestimenage-poste.sqlite3")
+        self.assertEqual([item["name"] for item in self.client.get("/api/members").get_json()], ["Camille Avant"])
+
+        # 3) Fichiers refusés, sans jamais toucher à la base en service.
+        not_sqlite = self.client.post("/api/backup/restore", data={
+            "file": (BytesIO(b"ceci n est pas une base"), "notes.txt")}, content_type="multipart/form-data")
+        self.assertEqual(not_sqlite.status_code, 400)
+        self.assertIn("SQLite", not_sqlite.get_json()["error"])
+        empty = self.client.post("/api/backup/restore", data={
+            "file": (BytesIO(b""), "vide.sqlite3")}, content_type="multipart/form-data")
+        self.assertEqual(empty.status_code, 400)
+        self.assertIn("vide", empty.get_json()["error"].lower())
+        # Base SQLite étrangère (sans les tables de GestiMénage).
+        directory = budget_app._backup_dir_path()
+        foreign_path = directory / "etrangere.sqlite3"
+        foreign = budget_app.sqlite3.connect(foreign_path)
+        foreign.execute("CREATE TABLE foo (id INTEGER)")
+        foreign.commit()
+        foreign.close()
+        foreign_bytes = foreign_path.read_bytes()
+        foreign_path.unlink()
+        foreign_response = self.client.post("/api/backup/restore", data={
+            "file": (BytesIO(foreign_bytes), "autre.sqlite3")}, content_type="multipart/form-data")
+        self.assertEqual(foreign_response.status_code, 400)
+        self.assertIn("tables", foreign_response.get_json()["error"])
+        unknown = self.client.post("/api/backup/restore", json={"name": "gestimenage-manual-20200101-000000.sqlite3"})
+        self.assertEqual(unknown.status_code, 400)
+        # La base en service est intacte après tous ces refus.
+        self.assertEqual([item["name"] for item in self.client.get("/api/members").get_json()], ["Camille Avant"])
+        self.assertEqual(len(self.client.get("/api/transactions?year=2026&month=3").get_json()), 1)
+
+    def test_alerte_sauvegarde_absente_en_echec_et_en_retard(self):
+        budget_app._BACKUP_TICK_AT = budget_app.time.monotonic() + 10 ** 6
+
+        # Aucune copie : alerte d’information qui renvoie vers les Paramètres.
+        alerts = self.client.get("/api/alerts").get_json()["alerts"]
+        missing = next((item for item in alerts if item["type"] == "sauvegarde"), None)
+        self.assertIsNotNone(missing)
+        self.assertEqual(missing["gravite"], "info")
+        self.assertIn("Aucune sauvegarde", missing["title"])
+        self.assertEqual(missing["view"], "parametres")
+
+        # Une copie créée : l’alerte s’éteint d’elle-même.
+        self.assertEqual(self.client.post("/api/backup").status_code, 201)
+        alerts = self.client.get("/api/alerts").get_json()["alerts"]
+        self.assertNotIn("sauvegarde", [item["type"] for item in alerts])
+
+        # Échec enregistré : alerte d’attention.
+        with budget_app.connect_db() as db:
+            state = budget_app._backup_state(db)
+            state["last_error"] = "disque plein"
+            state["last_error_at"] = budget_app.datetime.now().isoformat(timespec="seconds")
+            budget_app._set_setting(db, "backup_state", state)
+        alerts = self.client.get("/api/alerts").get_json()["alerts"]
+        failure = next((item for item in alerts if item["type"] == "sauvegarde"), None)
+        self.assertIsNotNone(failure)
+        self.assertEqual(failure["gravite"], "attention")
+        self.assertIn("échec", failure["title"].lower())
+        self.assertIn("disque plein", failure["message"])
+
+        # Échec effacé, automatisation quotidienne en retard (dernière copie il y a 5 jours).
+        with budget_app.connect_db() as db:
+            state = budget_app._backup_state(db)
+            state["last_error"] = ""
+            state["last_error_at"] = ""
+            state["last_at"] = (budget_app.datetime.now()
+                                - budget_app.timedelta(days=5)).isoformat(timespec="seconds")
+            budget_app._set_setting(db, "backup_state", state)
+            budget_app._set_setting(db, "backup", {"auto": True, "frequency": "daily", "keep": 5})
+        alerts = self.client.get("/api/alerts").get_json()["alerts"]
+        late = next((item for item in alerts if item["type"] == "sauvegarde"), None)
+        self.assertIsNotNone(late, "Une sauvegarde automatique en retard doit remonter")
+        self.assertIn("retard", late["title"].lower())
+        self.assertEqual(late["view"], "parametres")
+
+        # Une sauvegarde fraîche l’éteint : l’alerte suit l’état, rien n’est stocké.
+        with budget_app.connect_db() as db:
+            state = budget_app._backup_state(db)
+            state["last_at"] = budget_app.datetime.now().isoformat(timespec="seconds")
+            budget_app._set_setting(db, "backup_state", state)
+        alerts = self.client.get("/api/alerts").get_json()["alerts"]
+        self.assertNotIn("sauvegarde", [item["type"] for item in alerts])
+
+    def test_interface_sauvegarde_presente_dans_les_parametres(self):
+        page = self.client.get("/").get_data(as_text=True)
+        for marker in ('id="settingsBackupPanel"', 'id="backupAuto"', 'id="backupFrequency"',
+                       'id="backupKeep"', 'id="saveBackupSettings"', 'id="downloadBackup"',
+                       'id="createBackup"', 'id="restoreBackupFile"', 'id="restoreBackupUpload"',
+                       'id="backupState"', 'id="backupList"', 'id="backupBadge"'):
+            self.assertIn(marker, page)
+        script = (Path(__file__).resolve().parent.parent / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        for marker in ("function renderBackup", "function loadBackup", "function saveBackupSettings",
+                       "function createBackupOnServer", "function downloadBackupNow",
+                       "function restoreBackupFromServer", "function restoreBackupFromFile",
+                       "function runBackupRestore", "data-backup-restore", "data-backup-delete"):
+            self.assertIn(marker, script)
+        # La section est chargée à l’ouverture des Paramètres.
+        self.assertIn("renderSettings(data);\n    await loadBackup();", script)
 
 
 

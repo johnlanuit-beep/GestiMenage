@@ -489,6 +489,12 @@ avait eu lieu, restaurez la sauvegarde prise à l'étape 1.
 
 ## 5. Sauvegardes
 
+- **Depuis l'application** (Paramètres › **Sauvegarde de la base de données**) : bouton
+  *Télécharger la base sur ce poste* pour une copie hors serveur, *Créer une copie sur le serveur*
+  et **sauvegarde automatique** (Chaque jour / Chaque semaine / Chaque mois, nombre de copies
+  conservées réglable). Les copies sont déposées dans `instance/backups/` — donc **dans le dossier
+  déjà couvert par Hyper Backup** — et la restauration (fichier du poste ou copie du serveur) crée
+  d'abord une copie de sécurité « avant restauration ». Voir l'analyse fonctionnelle, § 5.11.8.
 - **Hyper Backup** (paquet Synology) : planifier la sauvegarde du dossier
   `/volume1/docker/gestimenage/instance` (la base + les caches). C'est le seul dossier à sauvegarder ;
   le reste se reconstruit depuis le projet PC.

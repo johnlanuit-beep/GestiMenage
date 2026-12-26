@@ -13,6 +13,7 @@ import secrets
 import smtplib
 import sqlite3
 import ssl
+import tempfile
 import time
 import unicodedata
 from urllib.parse import urlencode, urlparse
@@ -23,7 +24,7 @@ from email.utils import formataddr
 from pathlib import Path
 
 import requests
-from flask import Flask, jsonify, render_template, request, redirect, session, url_for
+from flask import Flask, jsonify, render_template, request, redirect, send_file, session, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -1675,6 +1676,7 @@ ALERT_TYPE_LABELS = {
     "echeance_emprunt": "Emprunts",
     "assurance_echeance": "Assurances",
     "releve": "Bilan du mois",
+    "sauvegarde": "Sauvegarde",
 }
 
 
@@ -2292,6 +2294,56 @@ def _compute_alerts(db: sqlite3.Connection) -> list[dict]:
                     "Montant sur compte du mois non saisi",
                     f"Le montant sur compte de {MONTHS[month_now - 1].lower()} {year_now} n’est pas renseigné : le solde du compte est calculé sans.",
                     "overview", "Voir la Vue d’ensemble"))
+    except Exception:
+        pass
+
+    # 11. Sauvegarde de la base : échec, retard, ou aucune copie.
+    try:
+        if not _demo_mode():
+            backup_settings = _backup_settings(db)
+            backup_state = _backup_state(db)
+            backup_files = _backup_files()
+            last_error = str(backup_state.get("last_error") or "").strip()
+            last_at = str(backup_state.get("last_at") or "").strip()
+            last_moment = None
+            if last_at:
+                try:
+                    last_moment = datetime.fromisoformat(last_at)
+                except ValueError:
+                    last_moment = None
+            if last_moment is None and backup_files:
+                try:
+                    last_moment = datetime.fromisoformat(backup_files[0]["created_at"])
+                except ValueError:
+                    last_moment = None
+            frequency_label = BACKUP_FREQUENCIES[backup_settings["frequency"]]["label"].lower()
+            frequency_days = BACKUP_FREQUENCIES[backup_settings["frequency"]]["days"]
+            if last_error:
+                alerts.append(_alert_entry(
+                    "sauvegarde", "attention", "sauvegarde",
+                    "Sauvegarde de la base en échec",
+                    f"La dernière sauvegarde a échoué : {last_error}. Vérifiez l’espace disque et les droits du dossier de sauvegarde dans Paramètres.",
+                    "parametres", "Ouvrir Paramètres"))
+            elif backup_settings["auto"]:
+                if last_moment is None:
+                    alerts.append(_alert_entry(
+                        "sauvegarde", "attention", "sauvegarde",
+                        "Sauvegarde automatique jamais exécutée",
+                        f"La sauvegarde automatique est activée ({frequency_label}) mais aucune copie n’a encore été créée. Vérifiez le dossier de sauvegarde dans Paramètres.",
+                        "parametres", "Ouvrir Paramètres"))
+                elif (datetime.now() - last_moment) > timedelta(days=frequency_days * BACKUP_ALERT_LATE_FACTOR):
+                    days_late = (datetime.now() - last_moment).days
+                    alerts.append(_alert_entry(
+                        "sauvegarde", "attention", "sauvegarde",
+                        "Sauvegarde automatique en retard",
+                        f"Dernière sauvegarde il y a {days_late} jour{'s' if days_late > 1 else ''} alors que la fréquence choisie est « {frequency_label} ». Vérifiez le dossier de sauvegarde dans Paramètres.",
+                        "parametres", "Ouvrir Paramètres"))
+            elif last_moment is None and not backup_files:
+                alerts.append(_alert_entry(
+                    "sauvegarde", "info", "sauvegarde",
+                    "Aucune sauvegarde de la base",
+                    "Aucune copie de la base n’a encore été créée. Paramètres › Sauvegarde permet de télécharger une copie sur ce poste et d’activer une sauvegarde automatique.",
+                    "parametres", "Ouvrir Paramètres"))
     except Exception:
         pass
 
@@ -8711,6 +8763,7 @@ def _settings_payload(db: sqlite3.Connection) -> dict:
             for key, value in EMAIL_PROVIDERS.items()
         ],
         "auth": _auth_payload(db),
+        "backup": _backup_settings(db),
     }
 
 
@@ -8945,6 +8998,39 @@ def update_settings():
                     return jsonify(error="Choisissez une valeur oui / non pour chaque option."), 400
                 merged_options[key] = value
             _set_setting(db, "sidebar_options", merged_options)
+        if "backup" in data:
+            raw_backup = data.get("backup")
+            if not isinstance(raw_backup, dict):
+                return jsonify(error="Paramètres de sauvegarde invalides."), 400
+            current_backup = _backup_settings(db)
+            if "auto" in raw_backup:
+                if not isinstance(raw_backup.get("auto"), bool):
+                    return jsonify(error="Choisissez une valeur oui / non pour la sauvegarde automatique."), 400
+                current_backup["auto"] = raw_backup["auto"]
+            if "frequency" in raw_backup:
+                frequency = clean_text(raw_backup.get("frequency"), 20)
+                if frequency not in BACKUP_FREQUENCIES:
+                    return jsonify(error="Choisissez une fréquence de sauvegarde valide (jour, semaine ou mois)."), 400
+                current_backup["frequency"] = frequency
+            if "keep" in raw_backup:
+                message_keep = (f"Le nombre de copies conservées doit être compris entre "
+                                f"{BACKUP_KEEP_MIN} et {BACKUP_KEEP_MAX}.")
+                raw_keep = raw_backup.get("keep")
+                if isinstance(raw_keep, bool):
+                    return jsonify(error=message_keep), 400
+                try:
+                    keep = int(raw_keep)
+                except (TypeError, ValueError):
+                    return jsonify(error=message_keep), 400
+                if not BACKUP_KEEP_MIN <= keep <= BACKUP_KEEP_MAX:
+                    return jsonify(error=message_keep), 400
+                current_backup["keep"] = keep
+            _set_setting(db, "backup", current_backup)
+            # La rétention s’applique immédiatement.
+            try:
+                _backup_prune(current_backup["keep"])
+            except OSError:
+                pass
         payload = _settings_payload(db)
     return jsonify(payload)
 
@@ -9010,6 +9096,562 @@ def delete_setting_category():
     return jsonify(payload)
 
 
+
+
+# ---------------------------------------------------------------------------
+# Sauvegarde et restauration de la base de données
+# ---------------------------------------------------------------------------
+# La base SQLite est le seul fichier de données : une sauvegarde est une copie
+# complète et cohérente de ce fichier (API de sauvegarde « en ligne » de SQLite,
+# donc lisible même pendant que l’application travaille). Les copies automatiques
+# sont déposées dans un dossier dédié, la copie « poste de travail » est
+# téléchargée par le navigateur, et la restauration remplace la base après
+# contrôle d’intégrité — jamais à l’aveugle.
+BACKUP_FREQUENCIES = {
+    "daily": {"label": "Chaque jour", "days": 1},
+    "weekly": {"label": "Chaque semaine", "days": 7},
+    "monthly": {"label": "Chaque mois", "days": 30},
+}
+BACKUP_KIND_LABELS = {
+    "auto": "Automatique",
+    "manual": "Manuelle",
+    "avant-restauration": "Avant restauration",
+}
+BACKUP_KEEP_MIN = 1
+BACKUP_KEEP_MAX = 30
+BACKUP_KEEP_DEFAULT = 7
+# Une sauvegarde automatique est signalée « en retard » après deux fois la fréquence.
+BACKUP_ALERT_LATE_FACTOR = 2
+BACKUP_TICK_SECONDS = 300
+BACKUP_REQUIRED_TABLES = ("members", "transactions", "app_settings")
+BACKUP_NAME_RE = re.compile(
+    r"^gestimenage-(auto|manual|avant-restauration)-\d{8}-\d{6}(?:-\d+)?\.sqlite3$"
+)
+_BACKUP_TICK_AT = 0.0
+
+
+def _backup_dir_path() -> Path:
+    """Dossier des copies : GESTIMENAGE_BACKUP_DIR, sinon « backups » à côté de la base."""
+    custom = os.environ.get("GESTIMENAGE_BACKUP_DIR", "").strip()
+    return Path(custom) if custom else Path(DB_PATH).parent / "backups"
+
+
+def _backup_settings(db: sqlite3.Connection) -> dict:
+    """Réglages de la sauvegarde automatique : activation, fréquence, copies conservées."""
+    raw = _get_setting(db, "backup", {}) or {}
+    if not isinstance(raw, dict):
+        raw = {}
+    frequency = str(raw.get("frequency") or "daily")
+    if frequency not in BACKUP_FREQUENCIES:
+        frequency = "daily"
+    try:
+        keep = int(raw.get("keep", BACKUP_KEEP_DEFAULT))
+    except (TypeError, ValueError):
+        keep = BACKUP_KEEP_DEFAULT
+    keep = max(BACKUP_KEEP_MIN, min(BACKUP_KEEP_MAX, keep))
+    return {"auto": raw.get("auto") is True, "frequency": frequency, "keep": keep}
+
+
+def _backup_state(db: sqlite3.Connection) -> dict:
+    """État de la dernière sauvegarde : dernier succès, dernier échec, restauration."""
+    raw = _get_setting(db, "backup_state", {}) or {}
+    if not isinstance(raw, dict):
+        raw = {}
+    state: dict[str, str] = {}
+    for key in ("last_at", "last_kind", "last_file", "last_error", "last_error_at",
+                "last_auto_at", "restored_at", "restored_from"):
+        value = raw.get(key)
+        state[key] = str(value) if value not in (None, "") else ""
+    return state
+
+
+def _bytes_fr(size: object) -> str:
+    try:
+        value = float(size or 0)
+    except (TypeError, ValueError):
+        value = 0.0
+    if value >= 1024 * 1024:
+        return f"{value / (1024 * 1024):.1f} Mo".replace(".", ",")
+    if value >= 1024:
+        return f"{value / 1024:.0f} Ko"
+    return f"{value:.0f} o"
+
+
+def _backup_stamp_label(value: str) -> str:
+    """Horodatage ISO rendu lisible (26/12/2026 à 14:35) ; vide si absent."""
+    try:
+        moment = datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return ""
+    return f"{moment.day:02d}/{moment.month:02d}/{moment.year} à {moment.hour:02d}:{moment.minute:02d}"
+
+
+def _backup_files() -> list[dict]:
+    """Copies présentes dans le dossier de sauvegarde, la plus récente d’abord."""
+    directory = _backup_dir_path()
+    if not directory.exists():
+        return []
+    items: list[dict] = []
+    try:
+        entries = list(directory.iterdir())
+    except OSError:
+        return []
+    for entry in entries:
+        match = BACKUP_NAME_RE.match(entry.name)
+        if not match:
+            continue
+        try:
+            if not entry.is_file():
+                continue
+            stats = entry.stat()
+        except OSError:
+            continue
+        moment = datetime.fromtimestamp(stats.st_mtime)
+        items.append({
+            "name": entry.name, "path": entry, "kind": match.group(1),
+            "kind_label": BACKUP_KIND_LABELS.get(match.group(1), match.group(1)),
+            "size": int(stats.st_size), "size_label": _bytes_fr(stats.st_size),
+            "created_at": moment.isoformat(timespec="seconds"),
+            "created_label": moment.strftime("%d/%m/%Y à %H:%M"),
+        })
+    items.sort(key=lambda item: (item["created_at"], item["name"]), reverse=True)
+    return items
+
+
+def _sqlite_snapshot_to(target: Path) -> None:
+    """Copie cohérente de la base vers un fichier : API backup de SQLite (à chaud)."""
+    source = sqlite3.connect(DB_PATH)
+    try:
+        destination = sqlite3.connect(target)
+        try:
+            source.backup(destination)
+            destination.commit()
+        finally:
+            destination.close()
+    finally:
+        source.close()
+
+
+def _sqlite_snapshot_bytes() -> bytes:
+    """Copie cohérente de la base en mémoire, prête à être téléchargée."""
+    source = sqlite3.connect(DB_PATH)
+    try:
+        memory = sqlite3.connect(":memory:")
+        try:
+            source.backup(memory)
+            if hasattr(memory, "serialize"):
+                return bytes(memory.serialize())
+        finally:
+            memory.close()
+    finally:
+        source.close()
+    # Repli pour un Python sans Connection.serialize : copie dans un fichier temporaire.
+    directory = _backup_dir_path()
+    directory.mkdir(parents=True, exist_ok=True)
+    handle, temp_name = tempfile.mkstemp(suffix=".sqlite3", dir=str(directory))
+    os.close(handle)
+    temp_path = Path(temp_name)
+    try:
+        _sqlite_snapshot_to(temp_path)
+        return temp_path.read_bytes()
+    finally:
+        try:
+            temp_path.unlink()
+        except OSError:
+            pass
+
+
+def _backup_validate_source(path: Path) -> dict:
+    """Contrôle qu’un fichier est une base GestiMénage saine ; rend le nombre de lignes clés.
+
+    Un fichier n’est JAMAIS restauré sans avoir passé ces contrôles : lisibilité
+    SQLite, intégrité, et présence des tables de l’application.
+    """
+    if not path.exists():
+        raise ValueError("Le fichier de sauvegarde est introuvable.")
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        raise ValueError("Le fichier de sauvegarde est illisible.") from exc
+    if size == 0:
+        raise ValueError("Le fichier de sauvegarde est vide.")
+    uri = f"file:{path.as_posix()}?mode=ro"
+    try:
+        connection = sqlite3.connect(uri, uri=True)
+    except sqlite3.Error as exc:
+        raise ValueError("Le fichier n’est pas une base SQLite lisible.") from exc
+    try:
+        connection.row_factory = sqlite3.Row
+        try:
+            check = connection.execute("PRAGMA integrity_check").fetchone()
+            verdict = str(check[0] if check else "").strip().lower()
+        except sqlite3.DatabaseError as exc:
+            raise ValueError("Le fichier n’est pas une base SQLite valide.") from exc
+        if verdict != "ok":
+            raise ValueError("La base de sauvegarde est endommagée : le contrôle d’intégrité a échoué.")
+        tables = {row[0] for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")}
+        missing = [name for name in BACKUP_REQUIRED_TABLES if name not in tables]
+        if missing:
+            raise ValueError("Ce fichier ne contient pas les tables de GestiMénage attendues.")
+        counts: dict[str, int] = {}
+        for table in ("members", "transactions", "savings_accounts", "properties", "loans"):
+            if table in tables:
+                counts[table] = int(connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] or 0)
+        return counts
+    finally:
+        connection.close()
+
+
+def _backup_create(kind: str) -> dict:
+    """Crée une copie de la base dans le dossier de sauvegarde et la contrôle."""
+    if kind not in BACKUP_KIND_LABELS:
+        raise ValueError("Type de sauvegarde inconnu.")
+    directory = _backup_dir_path()
+    directory.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    name = f"gestimenage-{kind}-{stamp}.sqlite3"
+    target = directory / name
+    suffix = 2
+    while target.exists():
+        name = f"gestimenage-{kind}-{stamp}-{suffix}.sqlite3"
+        target = directory / name
+        suffix += 1
+    _sqlite_snapshot_to(target)
+    # Une copie qui ne serait pas relisible ne doit jamais être annoncée comme réussie.
+    _backup_validate_source(target)
+    stats = target.stat()
+    moment = datetime.fromtimestamp(stats.st_mtime)
+    return {
+        "name": name, "kind": kind, "kind_label": BACKUP_KIND_LABELS[kind],
+        "size": int(stats.st_size), "size_label": _bytes_fr(stats.st_size),
+        "created_at": moment.isoformat(timespec="seconds"),
+        "created_label": moment.strftime("%d/%m/%Y à %H:%M"),
+    }
+
+
+def _backup_prune(keep: int) -> list[str]:
+    """Ne garde que les `keep` copies les plus récentes (la dernière « avant restauration » est protégée)."""
+    files = _backup_files()
+    protected = next((item["name"] for item in files if item["kind"] == "avant-restauration"), "")
+    removed: list[str] = []
+    kept = 0
+    for item in files:
+        if item["name"] == protected:
+            continue
+        kept += 1
+        if kept <= keep:
+            continue
+        try:
+            item["path"].unlink()
+            removed.append(item["name"])
+        except OSError:
+            pass
+    return removed
+
+
+def _backup_resolve(name: str) -> Path:
+    """Chemin d’une copie du serveur à partir de son nom (motif strictement contrôlé)."""
+    text = str(name or "").strip()
+    if not BACKUP_NAME_RE.match(text):
+        raise ValueError("Sauvegarde introuvable.")
+    directory = _backup_dir_path().resolve()
+    target = (directory / text).resolve()
+    if target.parent != directory or not target.is_file():
+        raise ValueError("Sauvegarde introuvable.")
+    return target
+
+
+def _backup_record(db: sqlite3.Connection, *, kind: str, info: dict | None = None, error: str = "") -> None:
+    """Note le résultat d’une sauvegarde (succès ou échec) : alimente le bandeau et l’alerte."""
+    state = _backup_state(db)
+    now_iso = datetime.now().isoformat(timespec="seconds")
+    if error:
+        state["last_error"] = str(error)[:300]
+        state["last_error_at"] = now_iso
+    elif info:
+        state["last_at"] = info["created_at"]
+        state["last_kind"] = kind
+        state["last_file"] = info["name"]
+        state["last_error"] = ""
+        state["last_error_at"] = ""
+        if kind == "auto":
+            state["last_auto_at"] = info["created_at"]
+    _set_setting(db, "backup_state", state)
+
+
+def _backup_sync_state(db: sqlite3.Connection) -> None:
+    """Recale l’état sur la copie la plus récente encore présente (après une suppression)."""
+    state = _backup_state(db)
+    files = _backup_files()
+    if files:
+        newest = files[0]
+        state["last_at"] = newest["created_at"]
+        state["last_kind"] = newest["kind"]
+        state["last_file"] = newest["name"]
+        if newest["kind"] == "auto":
+            state["last_auto_at"] = newest["created_at"]
+    else:
+        state["last_at"] = ""
+        state["last_kind"] = ""
+        state["last_file"] = ""
+        state["last_auto_at"] = ""
+    _set_setting(db, "backup_state", state)
+
+
+def _backup_auto_due(settings: dict, state: dict, now: datetime | None = None) -> bool:
+    """Vrai si la sauvegarde automatique est activée et que sa fréquence est écoulée."""
+    if not settings.get("auto"):
+        return False
+    moment = now or datetime.now()
+    last = state.get("last_at") or state.get("last_auto_at") or ""
+    if not last:
+        return True
+    try:
+        previous = datetime.fromisoformat(last)
+    except ValueError:
+        return True
+    delay = timedelta(days=BACKUP_FREQUENCIES[settings["frequency"]]["days"])
+    return (moment - previous) >= delay
+
+
+def _backup_run_if_due(force: bool = False) -> dict | None:
+    """Crée la sauvegarde automatique si elle est due ; n’interrompt jamais la requête."""
+    if _demo_mode():
+        return None
+    try:
+        with connect_db() as db:
+            settings = _backup_settings(db)
+            state = _backup_state(db)
+            if not force and not _backup_auto_due(settings, state):
+                return None
+    except Exception:
+        return None
+    try:
+        info = _backup_create("auto")
+        _backup_prune(settings["keep"])
+    except Exception as exc:
+        try:
+            with connect_db() as db:
+                _backup_record(db, kind="auto", error=str(exc) or exc.__class__.__name__)
+        except Exception:
+            pass
+        return None
+    try:
+        with connect_db() as db:
+            _backup_record(db, kind="auto", info=info)
+    except Exception:
+        pass
+    return info
+
+
+def _backup_auto_tick(force: bool = False) -> None:
+    """Contrôle périodique de la sauvegarde automatique (au plus une fois toutes les 5 minutes)."""
+    global _BACKUP_TICK_AT
+    if _demo_mode():
+        return
+    now = time.monotonic()
+    if not force and now - _BACKUP_TICK_AT < BACKUP_TICK_SECONDS:
+        return
+    _BACKUP_TICK_AT = now
+    try:
+        _backup_run_if_due()
+    except Exception:
+        pass
+
+
+def _backup_restore(source: Path, label: str = "") -> dict:
+    """Remplace la base par une sauvegarde, après contrôle et copie de sécurité."""
+    counts = _backup_validate_source(source)
+    safety = _backup_create("avant-restauration")
+    temp_target = Path(str(DB_PATH) + ".restore.tmp")
+    try:
+        with open(source, "rb") as reader, open(temp_target, "wb") as writer:
+            while True:
+                chunk = reader.read(1024 * 1024)
+                if not chunk:
+                    break
+                writer.write(chunk)
+        for suffix in ("-wal", "-shm", "-journal"):
+            sidecar = Path(str(DB_PATH) + suffix)
+            if sidecar.exists():
+                try:
+                    sidecar.unlink()
+                except OSError:
+                    pass
+        os.replace(temp_target, DB_PATH)
+    except Exception:
+        if temp_target.exists():
+            try:
+                temp_target.unlink()
+            except OSError:
+                pass
+        raise
+    # Un fichier restauré peut venir d’une version antérieure : on applique les migrations.
+    init_db()
+    now_iso = datetime.now().isoformat(timespec="seconds")
+    with connect_db() as db:
+        state = _backup_state(db)
+        state["restored_at"] = now_iso
+        state["restored_from"] = (label or source.name)[:160]
+        state["last_error"] = ""
+        state["last_error_at"] = ""
+        _set_setting(db, "backup_state", state)
+    return {"counts": counts, "safety_backup": safety, "restored_at": now_iso}
+
+
+def _backup_payload(db: sqlite3.Connection) -> dict:
+    """Tout ce qu’affiche la section « Sauvegarde » des Paramètres."""
+    settings = _backup_settings(db)
+    state = _backup_state(db)
+    demo = _demo_mode()
+    files = [] if demo else _backup_files()
+    public = [{key: value for key, value in item.items() if key != "path"} for item in files]
+    try:
+        database_size = DB_PATH.stat().st_size if DB_PATH.exists() else 0
+    except OSError:
+        database_size = 0
+    total_size = sum(item["size"] for item in public)
+    return {
+        "enabled": not demo,
+        "demo": demo,
+        "dir": "" if demo else str(_backup_dir_path()),
+        "database_size": int(database_size),
+        "database_size_label": _bytes_fr(database_size),
+        "total_size": total_size,
+        "total_size_label": _bytes_fr(total_size),
+        "settings": settings,
+        "frequencies": [{"key": key, "label": value["label"], "days": value["days"]}
+                        for key, value in BACKUP_FREQUENCIES.items()],
+        "keep_min": BACKUP_KEEP_MIN,
+        "keep_max": BACKUP_KEEP_MAX,
+        "auto_due": False if demo else _backup_auto_due(settings, state),
+        "state": {
+            **state,
+            "last_at_label": _backup_stamp_label(state.get("last_at", "")),
+            "last_error_at_label": _backup_stamp_label(state.get("last_error_at", "")),
+            "restored_at_label": _backup_stamp_label(state.get("restored_at", "")),
+        },
+        "backups": public,
+        "count": len(public),
+    }
+
+
+@app.get("/api/backup")
+def backup_status():
+    """État de la sauvegarde : réglages, copies présentes sur le serveur, dernier résultat."""
+    with connect_db() as db:
+        return jsonify(_backup_payload(db))
+
+
+@app.post("/api/backup")
+def backup_create_now():
+    """Crée tout de suite une copie de la base dans le dossier de sauvegarde du serveur."""
+    if _demo_mode():
+        return jsonify(error=DEMO_READONLY_MESSAGE, demo_readonly=True), 403
+    try:
+        info = _backup_create("manual")
+    except Exception as exc:
+        message = str(exc) or "le dossier de sauvegarde est inaccessible"
+        try:
+            with connect_db() as db:
+                _backup_record(db, kind="manual", error=message)
+        except Exception:
+            pass
+        return jsonify(error=f"La sauvegarde a échoué : {message}"), 500
+    with connect_db() as db:
+        settings = _backup_settings(db)
+        _backup_record(db, kind="manual", info=info)
+        try:
+            _backup_prune(settings["keep"])
+        except OSError:
+            pass
+        payload = _backup_payload(db)
+    payload["created"] = info
+    return jsonify(payload), 201
+
+
+@app.get("/api/backup/download")
+def backup_download():
+    """Télécharge sur le poste de travail une copie cohérente de la base (fichier .sqlite3)."""
+    if _demo_mode():
+        return jsonify(error="La sauvegarde n’est pas disponible en mode démo.", demo_readonly=True), 403
+    try:
+        content = _sqlite_snapshot_bytes()
+    except Exception as exc:
+        return jsonify(error=f"La copie de la base a échoué : {exc}"), 500
+    name = f"gestimenage-{datetime.now().strftime('%Y%m%d-%H%M%S')}.sqlite3"
+    return send_file(io.BytesIO(content), mimetype="application/vnd.sqlite3",
+                     as_attachment=True, download_name=name)
+
+
+@app.get("/api/backup/<name>/download")
+def backup_download_named(name: str):
+    """Télécharge une copie déjà présente dans le dossier de sauvegarde du serveur."""
+    if _demo_mode():
+        return jsonify(error="La sauvegarde n’est pas disponible en mode démo.", demo_readonly=True), 403
+    try:
+        path = _backup_resolve(name)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 404
+    return send_file(path, mimetype="application/vnd.sqlite3", as_attachment=True, download_name=path.name)
+
+
+@app.delete("/api/backup/<name>")
+def backup_delete(name: str):
+    """Retire une copie du dossier de sauvegarde (la base courante n’est pas modifiée)."""
+    try:
+        path = _backup_resolve(name)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 404
+    try:
+        path.unlink()
+    except OSError as exc:
+        return jsonify(error=f"Impossible de supprimer cette copie : {exc}"), 500
+    with connect_db() as db:
+        _backup_sync_state(db)
+        payload = _backup_payload(db)
+    payload["deleted"] = path.name
+    return jsonify(payload)
+
+
+@app.post("/api/backup/restore")
+def backup_restore():
+    """Restaure la base depuis un fichier envoyé du poste ou une copie présente sur le serveur."""
+    if _demo_mode():
+        return jsonify(error=DEMO_READONLY_MESSAGE, demo_readonly=True), 403
+    upload = request.files.get("file")
+    temp_path = None
+    try:
+        if upload is not None and upload.filename:
+            directory = _backup_dir_path()
+            directory.mkdir(parents=True, exist_ok=True)
+            temp_path = directory / "restauration-entrante.tmp"
+            upload.save(temp_path)
+            label = clean_text(upload.filename, 160)
+            source = temp_path
+        else:
+            data = request.get_json(silent=True) or {}
+            label = clean_text(data.get("name"), 160)
+            source = _backup_resolve(label)
+        result = _backup_restore(source, label=label)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except Exception as exc:
+        return jsonify(error=f"La restauration a échoué : {exc}"), 500
+    finally:
+        if temp_path is not None and temp_path.exists():
+            try:
+                temp_path.unlink()
+            except OSError:
+                pass
+    with connect_db() as db:
+        payload = _backup_payload(db)
+    payload.update({
+        "restored": True, "source": label, "counts": result["counts"],
+        "restored_at": result["restored_at"], "safety_backup": result["safety_backup"],
+    })
+    return jsonify(payload)
 
 
 def _smtp_send_email(config: dict, recipient: str, subject: str, body: str) -> str:
@@ -11415,6 +12057,16 @@ def _auth_guard():
         if not sent or not expected or not hmac.compare_digest(str(sent), str(expected)):
             return jsonify(error="Jeton de sécurité invalide. Rechargez la page."), 403
     return None
+
+
+@app.before_request
+def _backup_tick_guard():
+    """Sauvegarde automatique : vérifiée au fil des requêtes (au plus toutes les 5 minutes).
+
+    Enregistrée après la garde d’authentification : elle ne s’exécute que sur une
+    requête autorisée. Le mode démo est ignoré (base fictive en lecture seule).
+    """
+    _backup_auto_tick()
 
 
 @app.get("/login")

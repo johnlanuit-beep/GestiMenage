@@ -667,6 +667,18 @@ function bindEvents() {
   $('#saveSettingsEmail').addEventListener('click', saveSettingsEmail);
   $('#pivotDay')?.addEventListener('change', updatePivotPreview);
   $('#savePivotDay')?.addEventListener('click', savePivotDay);
+  $('#saveBackupSettings')?.addEventListener('click', saveBackupSettings);
+  $('#createBackup')?.addEventListener('click', createBackupOnServer);
+  $('#downloadBackup')?.addEventListener('click', () => downloadBackupNow());
+  $('#restoreBackupUpload')?.addEventListener('click', restoreBackupFromFile);
+  $('#backupList')?.addEventListener('click', event => {
+    const download = event.target.closest('[data-backup-download]');
+    if (download) { downloadBackupNow(download.dataset.backupDownload); return; }
+    const restore = event.target.closest('[data-backup-restore]');
+    if (restore) { restoreBackupFromServer(restore.dataset.backupRestore); return; }
+    const remove = event.target.closest('[data-backup-delete]');
+    if (remove) deleteBackupFile(remove.dataset.backupDelete);
+  });
   $('#addCategory')?.addEventListener('click', addOperationCategory);
   $('#newCategoryName')?.addEventListener('keydown', event => {
     if (event.key === 'Enter') { event.preventDefault(); addOperationCategory(); }
@@ -7745,6 +7757,7 @@ async function loadSettings() {
     state.settings = data;
     state.settingsLoaded = true;
     renderSettings(data);
+    await loadBackup();
   } catch (error) {
     showToast(error.message, true);
   }
@@ -11745,6 +11758,231 @@ function openToolWindow(name) {
   });
   win.dispatchEvent(new CustomEvent('tool-focus'));
   win.querySelector('input, textarea')?.focus({ preventScroll: true });
+}
+
+/* ==== Sauvegarde & restauration de la base (Paramètres) ==== */
+
+function renderBackup(payload) {
+  if (!payload) return;
+  const settings = payload.settings || {};
+  const badge = $('#backupBadge');
+  const frequency = (payload.frequencies || []).find(item => item.key === settings.frequency);
+  if (badge) {
+    badge.textContent = !payload.enabled
+      ? 'DÉMO'
+      : (settings.auto ? `AUTO · ${(frequency?.label || 'Quotidienne').toUpperCase()}` : 'MANUELLE');
+  }
+  const auto = $('#backupAuto');
+  if (auto) auto.checked = Boolean(settings.auto);
+  const frequencySelect = $('#backupFrequency');
+  if (frequencySelect) {
+    const list = payload.frequencies || [];
+    if (!frequencySelect.options.length) {
+      frequencySelect.innerHTML = list.map(item => `<option value="${escapeHtml(item.key)}">${escapeHtml(item.label)}</option>`).join('');
+    }
+    frequencySelect.value = settings.frequency || 'daily';
+  }
+  const keep = $('#backupKeep');
+  if (keep) {
+    keep.min = String(payload.keep_min || 1);
+    keep.max = String(payload.keep_max || 30);
+    keep.value = String(settings.keep || 7);
+  }
+  const dirHint = $('#backupDirHint');
+  if (dirHint) dirHint.textContent = payload.dir ? `Dossier des copies sur le serveur : ${payload.dir}` : '';
+  const demoNote = $('#backupDemoNote');
+  if (demoNote) demoNote.hidden = Boolean(payload.enabled);
+  ['#saveBackupSettings', '#downloadBackup', '#createBackup', '#restoreBackupUpload'].forEach(selector => {
+    const button = $(selector);
+    if (button) button.disabled = !payload.enabled;
+  });
+  const fileInput = $('#restoreBackupFile');
+  if (fileInput) fileInput.disabled = !payload.enabled;
+
+  // Dernier résultat : dernière sauvegarde ou dernier échec, taille de la base, nombre de copies.
+  const stateBox = $('#backupState');
+  if (stateBox) {
+    const info = payload.state || {};
+    const parts = [];
+    if (info.last_error) {
+      parts.push(`Dernière sauvegarde en échec${info.last_error_at_label ? ` (${info.last_error_at_label})` : ''} : ${info.last_error}`);
+    } else if (info.last_at) {
+      const kind = info.last_kind === 'auto' ? 'automatique'
+        : (info.last_kind === 'avant-restauration' ? 'avant restauration' : 'manuelle');
+      parts.push(`Dernière sauvegarde ${kind} : ${info.last_at_label}.`);
+    } else {
+      parts.push('Aucune sauvegarde effectuée pour le moment.');
+    }
+    if (info.restored_at) {
+      parts.push(`Dernière restauration : ${info.restored_at_label}${info.restored_from ? ` (${info.restored_from})` : ''}.`);
+    }
+    parts.push(`Base actuelle : ${payload.database_size_label} · copies sur le serveur : ${payload.count} (${payload.total_size_label}).`);
+    if (payload.enabled && settings.auto) {
+      parts.push(payload.auto_due
+        ? 'Sauvegarde automatique due : elle sera créée au prochain passage (dans les cinq minutes).'
+        : 'Sauvegarde automatique active.');
+    }
+    stateBox.textContent = parts.join(' ');
+    stateBox.classList.toggle('is-error', Boolean(info.last_error));
+  }
+
+  // Liste des copies présentes sur le serveur.
+  const list = $('#backupList');
+  const countLabel = $('#backupListCount');
+  if (countLabel) {
+    countLabel.textContent = payload.count
+      ? `${payload.count} copie${payload.count === 1 ? '' : 's'} · ${payload.total_size_label}`
+      : '';
+  }
+  if (list) {
+    const backups = payload.backups || [];
+    if (!backups.length) {
+      list.innerHTML = `<p class="backup-empty">${payload.enabled
+        ? 'Aucune copie sur le serveur pour le moment. « Créer une copie sur le serveur » en dépose une immédiatement.'
+        : 'Mode démo : la sauvegarde n’est pas disponible.'}</p>`;
+    } else {
+      list.innerHTML = backups.map(item => `<div class="backup-row">
+        <div class="backup-row-main">
+          <span class="backup-kind kind-${escapeHtml(item.kind || 'manual')}">${escapeHtml(item.kind_label || '')}</span>
+          <div><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.created_label || '')} · ${escapeHtml(item.size_label || '')}</small></div>
+        </div>
+        <div class="backup-row-actions">
+          <button type="button" class="text-action" data-backup-download="${escapeHtml(item.name)}">Télécharger</button>
+          <button type="button" class="text-action" data-backup-restore="${escapeHtml(item.name)}">Restaurer</button>
+          <button type="button" class="text-action danger" data-backup-delete="${escapeHtml(item.name)}">Supprimer</button>
+        </div>
+      </div>`).join('');
+    }
+  }
+}
+
+async function loadBackup() {
+  try {
+    const payload = await api('/api/backup');
+    renderBackup(payload);
+  } catch (error) {
+    // La sauvegarde ne doit jamais empêcher l’affichage des Paramètres.
+  }
+}
+
+async function saveBackupSettings() {
+  const status = $('#backupSettingsStatus');
+  if (status) status.textContent = 'Enregistrement…';
+  try {
+    await api('/api/settings', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ backup: {
+        auto: Boolean($('#backupAuto')?.checked),
+        frequency: $('#backupFrequency')?.value || 'daily',
+        keep: Number($('#backupKeep')?.value || 7),
+      } }),
+    });
+    if (status) status.textContent = 'Automatisation enregistrée.';
+    showToast('Sauvegarde automatique mise à jour.');
+    await loadBackup();
+    loadAlerts();
+  } catch (error) {
+    if (status) status.textContent = '';
+    showToast(error.message, true);
+  }
+}
+
+async function createBackupOnServer() {
+  const status = $('#backupStatus');
+  if (state.readOnly) { showToast(READONLY_MESSAGE, true); return; }
+  if (status) status.textContent = 'Copie en cours…';
+  try {
+    const payload = await api('/api/backup', { method: 'POST' });
+    renderBackup(payload);
+    if (status) status.textContent = payload.created ? `Copie créée : ${payload.created.name}` : 'Copie créée.';
+    showToast('Copie de la base créée sur le serveur.');
+    loadAlerts();
+  } catch (error) {
+    if (status) status.textContent = '';
+    showToast(error.message, true);
+    await loadBackup();
+  }
+}
+
+async function downloadBackupNow(name = '') {
+  const status = $('#backupStatus');
+  if (state.readOnly) { showToast(READONLY_MESSAGE, true); return; }
+  const url = name ? `/api/backup/${encodeURIComponent(name)}/download` : '/api/backup/download';
+  if (status) status.textContent = 'Préparation de la copie…';
+  try {
+    const response = await fetch(url, { headers: CSRF_TOKEN ? { 'X-Gesti-CSRF': CSRF_TOKEN } : {} });
+    if (response.status === 401) { window.location.href = '/login'; return; }
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || 'Le téléchargement de la copie a échoué.');
+    }
+    const blob = await response.blob();
+    const disposition = response.headers.get('Content-Disposition') || '';
+    const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);
+    const fileName = match ? decodeURIComponent(match[1]) : (name || 'gestimenage.sqlite3');
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 4000);
+    if (status) status.textContent = `Copie téléchargée : ${fileName}`;
+    showToast('Copie de la base téléchargée sur ce poste.');
+  } catch (error) {
+    if (status) status.textContent = '';
+    showToast(error.message, true);
+  }
+}
+
+async function deleteBackupFile(name) {
+  if (!name) return;
+  if (!confirm(`Supprimer la copie « ${name} » ? La base actuelle n’est pas modifiée.`)) return;
+  try {
+    const payload = await api(`/api/backup/${encodeURIComponent(name)}`, { method: 'DELETE' });
+    renderBackup(payload);
+    showToast('Copie supprimée.');
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
+async function restoreBackupFromServer(name) {
+  if (!name) return;
+  const question = `Restaurer la base depuis la copie « ${name} » ?\n\nToutes les données enregistrées après cette copie seront perdues. Une copie de sécurité de la base actuelle est créée juste avant.`;
+  if (!confirm(question)) return;
+  await runBackupRestore('/api/backup/restore', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+  });
+}
+
+async function restoreBackupFromFile() {
+  const input = $('#restoreBackupFile');
+  const file = input?.files?.[0];
+  if (!file) { showToast('Choisissez d’abord un fichier de sauvegarde (.sqlite3).', true); return; }
+  const question = `Restaurer la base depuis le fichier « ${file.name} » ?\n\nToutes les données enregistrées après cette copie seront perdues. Une copie de sécurité de la base actuelle est créée juste avant.`;
+  if (!confirm(question)) return;
+  const body = new FormData();
+  body.append('file', file);
+  await runBackupRestore('/api/backup/restore', { method: 'POST', body });
+}
+
+async function runBackupRestore(url, options) {
+  const status = $('#restoreBackupStatus');
+  if (status) status.textContent = 'Restauration en cours…';
+  try {
+    const payload = await api(url, options);
+    if (status) status.textContent = 'Base restaurée. Rechargement de l’application…';
+    showToast('Base restaurée : l’application se recharge.');
+    // La base a changé : un rechargement complet repart des données restaurées.
+    setTimeout(() => window.location.reload(), 900);
+    return payload;
+  } catch (error) {
+    if (status) status.textContent = '';
+    showToast(error.message, true);
+    return null;
+  }
 }
 
 init().catch(error=>showToast(error.message,true));

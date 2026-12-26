@@ -71,18 +71,18 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Indicateur | Valeur |
 | --- | --- |
 | Écrans de l’application | 14 |
-| Routes HTTP / API | 138 |
+| Routes HTTP / API | 144 |
 | Tables SQL | 30 |
 | Colonnes SQL | 407 |
 | Natures par défaut | 26 (9 recettes, 17 dépenses) |
 | Modèles de courriers de location | 4 |
 | Variables de courriers | 20 |
-| Tests automatisés | 108 |
+| Tests automatisés | 113 |
 | Tolérance de retard de loyer | 5 jours ouvrables |
 | Ligne de paiement proposée avant l’échéance | 3 jours ouvrables |
 | Base par défaut de l’indice santé | 2013 |
 | Durée maximale d’un renting | 60 mois |
-| Lignes de code | `app.py` : 11732 · `static/js/app.js` : 11750 · `templates/index.html` : 1795 · `static/css/app.css` : 2077 · `tests/` : 7338 |
+| Lignes de code | `app.py` : 12384 · `static/js/app.js` : 11988 · `templates/index.html` : 1840 · `static/css/app.css` : 2105 · `tests/` : 7642 |
 <!-- AUTO:CONSTATS:END -->
 
 ## 2. Glossaire
@@ -107,6 +107,9 @@ Le glossaire ci-dessous est la référence des termes employés dans l’interfa
 | **Synchronisation du solde (compte des opérations)** | Action manuelle (bouton ⟳ sur la ligne d’un compte courant désigné « Opérations du ménage ») qui remplace le solde du compte par le solde du mois en cours calculé dans Opérations (montant sur compte + recettes − dépenses). Jamais automatique ; grisée dès que plusieurs comptes sont désignés pour les opérations du ménage. | Mon ménage, Opérations |
 | **Avis & conseil (assistant budget)** | Tuile d’analyse de la Vue d’ensemble : répartition des recettes et dépenses introduites, tendances par rapport au mois − 1, au mois − 2 et à l’année, observations classées par ton, et statistiques annuelles (mois difficiles, moyennes, principales natures). Elle décrit les chiffres sans porter de jugement. | Vue d’ensemble |
 | **Alerte système** | Point à traiter calculé à la demande par `GET /api/alerts` : loyers non payés, liquidité, dette, déficit, opérations à valider, dépenses non classées, échéance d’emprunt, police d’assurance échue, montant sur compte manquant. Une alerte est un **état** : elle disparaît dès que la situation est réglée, sans « marquer comme lu ». | Barre supérieure (cloche) |
+| **Sauvegarde de la base** | Copie complète et cohérente du fichier SQLite (API de sauvegarde en ligne de SQLite). Elle se télécharge sur le poste de travail (`GET /api/backup/download`) ou se dépose sur le serveur dans `instance/backups/`, manuellement ou automatiquement selon la fréquence choisie. Chaque copie est relue et contrôlée (intégrité, tables de l’application). | Paramètres › Sauvegarde |
+| **Restauration** | Remplacement de la base en service par une sauvegarde (fichier du poste ou copie du serveur), après contrôle d’intégrité et création d’une copie de sécurité `avant-restauration`. Les données postérieures à la copie sont perdues ; les migrations sont réappliquées. | Paramètres › Sauvegarde |
+| **Sauvegarde automatique** | Copie déposée sur le serveur à la fréquence choisie (Chaque jour, Chaque semaine, Chaque mois), vérifiée au fil des requêtes (au plus toutes les 5 minutes) sans tâche planifiée externe ; nombre de copies conservées réglable (1 à 30). Une sauvegarde en retard, en échec ou absente déclenche une **alerte système**. | Paramètres › Sauvegarde, cloche Alertes |
 | **Boîte à outils** | Menu de la barre supérieure ouvrant des fenêtres flottantes de calcul (calculatrice, dates, épargne, pourcentage) et de prise de notes, sans appel réseau. | Barre supérieure (menu Boîte à outils) || **Membre** | Personne du foyer (prénom/nom, place dans la famille, statut à charge, situation familiale, date de naissance). Peut être propriétaire de comptes, de biens et d’emprunts. | Mon ménage |
 | **Foyer (commun)** | Propriétaire ou emprunteur collectif, distinct des membres, noté « Commun (foyer) » ou « Comptes communs ». | Mon ménage, Emprunts |
 | **Projet** | Projet de vie du ménage ou d’un membre (mariage, voyage, achat, club de sport, cours artistique, célébration…). Porte un objectif, un budget prévu, un montant dépensé, une priorité, une date cible et un seuil de dépassement. | Projets |
@@ -866,6 +869,20 @@ Le panneau **NAVIGATION › Options des sections** permet d’activer ou de masq
 - Une section désactivée **disparaît du menu** ; ses données sont conservées et réapparaissent dès que l’option est réactivée. Si la vue en cours est masquée, l’application revient à la Vue d’ensemble. Lorsque toutes les sections d’une famille du menu sont masquées, le **titre de la famille** disparaît également.
 - **API** : `GET /api/settings` renvoie `sidebar_options` (objet booléen par section) et `sidebar_options_meta` (libellé, description, valeur par défaut). `PUT /api/settings` accepte `{"sidebar_options": {"voyages": true}}` : fusion avec les valeurs courantes ; clé inconnue ou valeur non booléenne → HTTP 400.
 
+#### 5.11.8 Sauvegarde et restauration de la base
+
+Le panneau **SAUVEGARDE & RESTAURATION › Sauvegarde de la base de données**, en bas des Paramètres, gère la copie et la remise en état de la base SQLite — le seul fichier de données de l’application.
+
+- **Une sauvegarde = une copie complète et cohérente** de la base, fabriquée par l’API de sauvegarde « en ligne » de SQLite (`Connection.backup`) : elle est donc lisible même pendant que l’application travaille, sans arrêt de service.
+- **Copie sur le poste de travail** (bouton *Télécharger la base sur ce poste*) : `GET /api/backup/download` fabrique une copie en mémoire et la renvoie en pièce jointe (`gestimenage-AAAAMMJJ-HHMMSS.sqlite3`). Le navigateur l’enregistre dans son dossier de téléchargement. C’est la copie de secours **hors serveur**.
+- **Copies sur le serveur** (bouton *Créer une copie sur le serveur*) : `POST /api/backup` dépose une copie dans le dossier de sauvegarde — `instance/backups/` par défaut, ou `GESTIMENAGE_BACKUP_DIR` si la variable est définie. Chaque copie est **relue et contrôlée** juste après sa création (intégrité SQLite + présence des tables de l’application) : une copie illisible n’est jamais annoncée comme réussie. Nommage : `gestimenage-{auto|manual|avant-restauration}-AAAAMMJJ-HHMMSS.sqlite3`.
+- **Sauvegarde automatique** : case **Activer la sauvegarde automatique**, **fréquence** au choix (Chaque jour, Chaque semaine, Chaque mois) et nombre de **copies conservées** (1 à 30, 7 par défaut). Le contrôle est fait **au fil des requêtes** (`_backup_auto_tick`, au plus une fois toutes les 5 minutes) : dès que la fréquence est écoulée depuis la dernière sauvegarde, une copie `auto` est créée ; aucune tâche planifiée externe n’est nécessaire. En mode démo, l’automatisation ne s’exécute jamais.
+- **Rétention** : seules les N copies les plus récentes sont conservées (le réglage s’applique aussitôt) ; la dernière copie **« avant restauration »** est toujours protégée d’une suppression automatique.
+- **Liste des copies** : nom, type (Automatique / Manuelle / Avant restauration), date et taille ; actions **Télécharger** (`GET /api/backup/<nom>/download`), **Restaurer**, **Supprimer** (`DELETE /api/backup/<nom>`). Le nom est validé par un motif strict et le chemin résolu doit rester dans le dossier de sauvegarde : aucune traversée de dossier n’est possible.
+- **Restauration** (bouton *Restaurer depuis ce fichier* pour un fichier du poste, ou *Restaurer* sur une copie du serveur) : `POST /api/backup/restore` (multipart `file`, ou JSON `{"name": "…"}`). Déroulement : **contrôle** du fichier (lisibilité SQLite, `PRAGMA integrity_check`, présence des tables `members`, `transactions`, `app_settings`), **copie de sécurité `avant-restauration`** de la base en service, puis remplacement **atomique** de la base (`os.replace`, fichiers `-wal`/`-shm`/`-journal` retirés) et application des **migrations** (`init_db`) pour accepter une copie issue d’une version antérieure. Un fichier vide, illisible, endommagé ou étranger à GestiMénage est refusé (HTTP 400) **sans jamais toucher** à la base en service. L’interface demande confirmation avant d’agir, puis recharge l’application.
+- **État affiché** : dernière sauvegarde (date, type, taille), dernier échec éventuel avec son message, dernière restauration, taille de la base, nombre et poids des copies, dossier utilisé.
+- **API** : `GET /api/backup` (état complet : `enabled`, `dir`, `settings`, `frequencies`, `state`, `backups`, `count`, `auto_due`), `POST /api/backup`, `GET /api/backup/download`, `GET /api/backup/<nom>/download`, `DELETE /api/backup/<nom>`, `POST /api/backup/restore`. `GET`/`PUT /api/settings` portent le réglage `backup` : `{"auto": true, "frequency": "daily|weekly|monthly", "keep": 7}` (valeur non booléenne, fréquence inconnue ou nombre hors bornes → HTTP 400).
+
 ### 5.12 Mode démo public (lecture seule)
 
 Le mode démo sert à montrer l’application à un prospect sans lui donner accès à de vraies données ni à la moindre écriture.
@@ -882,6 +899,7 @@ Le mode démo sert à montrer l’application à un prospect sans lui donner acc
   3. **Session** : `_auth_session_valid` n’accepte que `method = "demo"` ; une session « mot de passe » ou « Google » (y compris forgée) n’ouvre aucun accès.
 - **Interface** : bandeau permanent « MODE DÉMO — base fictive en lecture seule » en tête de l’espace de travail, mention **Ghest (démo) · Consultation seule** dans la barre latérale, boutons de création de la coquille désactivés. `api()` court-circuite tout appel non-`GET` et affiche « Mode démo — lecture seule : aucune modification n’est possible. ». Les **options des sections** et le **thème** peuvent être essayés localement pour la visite, sans être enregistrés (`saveSidebarOptions`, `chooseTheme`). La génération automatique des récurrences est désactivée.
 - **Consultation** : tous les écrans restent accessibles et alimentés — Vue d’ensemble, Opérations, Récurrences, Mon ménage, Patrimoine, Locations & rentes, Emprunts, Projets, Voyages, Paramètres — avec les options des sections **toutes activées**.
+- **Sauvegarde** : l’état est consultable (`GET /api/backup` → `enabled: false`, `demo: true`, aucune copie), mais la création, le téléchargement et la restauration sont refusés (403 `demo_readonly`) ; l’automatisation ne s’exécute jamais et aucune alerte de sauvegarde n’est émise.
 - **Déploiement** : service `gestimenage-demo` de `docker-compose.yml` (port 5056 → 5055, `GESTIMENAGE_DEMO=1`, volume nommé `gestimenage-demo-data` monté sur `/app/instance-demo`), exposé sur le portail public derrière le proxy inversé HTTPS ; l’instance de production reste séparée.
 
 ### 5.13 Système d’aide en ligne
@@ -1014,7 +1032,7 @@ Cloche **Alertes** de la barre supérieure : compteur global et compteur par gra
 - **Alertes calculées, jamais stockées** : chaque requête recalcule la situation. Une alerte est un **état** (loyers non payés, liquidité faible, dette élevée…), pas un évènement : elle **disparaît d’elle-même** dès que la situation est réglée. Il n’y a donc ni « marquer comme lu », ni historique d’alertes.
 - **Gravités** : `urgent`, `attention`, `info` (ordre d’affichage `ALERT_GRAVITY_ORDER`).
 - **Isolation** : chaque source est protégée ; une source en erreur n’empêche jamais les autres de remonter.
-- **Sources** : loyers non enregistrés (bail en cours, échéance dépassée) ; aucun compte des opérations désigné ; liquidité faible (solde négatif ou inférieur à un demi-mois de dépenses) ; dette élevée (capital restant dû rapporté aux recettes des douze derniers mois, seuils `ADVICE_DEBT_RATIO_ATTENTION` 4 et `ADVICE_DEBT_RATIO_URGENT` 8) ou mensualités lourdes (part des recettes, seuil `ADVICE_DEBT_PAYMENT_SHARE` 40 %) ; déficit du dernier mois renseigné ; opérations à valider ; dépenses « À classer » ; échéances d’emprunt non enregistrées depuis plus de sept jours (`ADVICE_ALERT_LOAN_GRACE_DAYS`) ; polices d’assurance actives dont la date de fin est dépassée ; montant sur compte du mois non saisi.
+- **Sources** : loyers non enregistrés (bail en cours, échéance dépassée) ; aucun compte des opérations désigné ; liquidité faible (solde négatif ou inférieur à un demi-mois de dépenses) ; dette élevée (capital restant dû rapporté aux recettes des douze derniers mois, seuils `ADVICE_DEBT_RATIO_ATTENTION` 4 et `ADVICE_DEBT_RATIO_URGENT` 8) ou mensualités lourdes (part des recettes, seuil `ADVICE_DEBT_PAYMENT_SHARE` 40 %) ; déficit du dernier mois renseigné ; opérations à valider ; dépenses « À classer » ; échéances d’emprunt non enregistrées depuis plus de sept jours (`ADVICE_ALERT_LOAN_GRACE_DAYS`) ; polices d’assurance actives dont la date de fin est dépassée ; montant sur compte du mois non saisi ; **sauvegarde de la base** : dernier échec enregistré (`attention`), sauvegarde automatique jamais exécutée ou en retard (délai supérieur à `BACKUP_ALERT_LATE_FACTOR` × la fréquence, `attention`), ou aucune copie créée alors que l’automatisation est désactivée (`info`). L’alerte de sauvegarde renvoie vers **Paramètres**.
 - Chaque alerte porte un **identifiant**, une **gravité** (`gravite`), un **type** et le libellé de l’écran concerné (`type_label`), un **titre**, un **message** chiffré, la **vue** à ouvrir (`view`) et le **libellé de l’action** (`action`). `counts` donne le total par gravité.
 
 ### 5.19 Boîte à outils
@@ -1406,11 +1424,22 @@ Toutes les routes renvoient du JSON, sauf `/` et `/login` (HTML) et les redirect
 
 | Méthode | Chemin | Fonction | Rôle |
 | --- | --- | --- | --- |
-| `GET` | `/api/settings` | `get_settings` | Lit les réglages (thème, palette, e-mail sans mot de passe, courriers, jour pivot, natures, connexion) |
-| `PUT` | `/api/settings` | `update_settings` | Met à jour les réglages (thème, palette, e-mail, courriers, jour pivot, natures) |
+| `GET` | `/api/settings` | `get_settings` | Lit les réglages (thème, palette, e-mail sans mot de passe, courriers, jour pivot, natures, connexion, sauvegarde) |
+| `PUT` | `/api/settings` | `update_settings` | Met à jour les réglages (thème, palette, e-mail, courriers, jour pivot, natures, sauvegarde automatique) |
 | `POST` | `/api/settings/categories` | `add_setting_category` | Ajoute une nature d’opération : doublons refusés, synonymes ou termes proches signalés. |
 | `DELETE` | `/api/settings/categories` | `delete_setting_category` | Retire une nature ajoutée par le gestionnaire (les opérations existantes sont conservées). |
 | `POST` | `/api/settings/email/test` | `test_settings_email` | Envoie un e-mail de test avec la configuration SMTP |
+
+#### Sauvegarde et restauration
+
+| Méthode | Chemin | Fonction | Rôle |
+| --- | --- | --- | --- |
+| `GET` | `/api/backup` | `backup_status` | État de la sauvegarde : réglages, copies présentes sur le serveur, dernier résultat. |
+| `POST` | `/api/backup` | `backup_create_now` | Crée tout de suite une copie de la base dans le dossier de sauvegarde du serveur. |
+| `GET` | `/api/backup/download` | `backup_download` | Télécharge sur le poste de travail une copie cohérente de la base (fichier .sqlite3). |
+| `GET` | `/api/backup/<name>/download` | `backup_download_named` | Télécharge une copie déjà présente dans le dossier de sauvegarde du serveur. |
+| `DELETE` | `/api/backup/<name>` | `backup_delete` | Retire une copie du dossier de sauvegarde (la base courante n’est pas modifiée). |
+| `POST` | `/api/backup/restore` | `backup_restore` | Restaure la base depuis un fichier envoyé du poste ou une copie présente sur le serveur. |
 <!-- AUTO:ROUTES:END -->
 
 ### 8.2 Conventions de réponse
@@ -1473,6 +1502,7 @@ Ouvrir http://127.0.0.1:5055. En production locale ou NAS : serveur WSGI **Waitr
 - `instance/indice_sante_cache.json` : cache de l’indice santé (7 jours).
 - `instance/marche_cache.json.gz` : cache des prix Statbel (30 jours).
 - Les fichiers `instance/gestimenage.avant-*.bak` sont des sauvegardes antérieures.
+- `instance/backups/` : copies créées par la fonctionnalité **Sauvegarde** (Paramètres, § 5.11.8) — `GESTIMENAGE_BACKUP_DIR` permet de les loger ailleurs. Comme le dossier est dans `instance/`, il est monté sur le NAS (`./instance:/app/instance`) et conservé avec les données ; la rétention (nombre de copies) s’applique à chaque nouvelle sauvegarde.
 - Une sauvegarde consiste à copier le dossier `instance/` (application arrêtée ou copie cohérente de SQLite). La suppression de `secret_key` déconnecte tous les appareils.
 
 ### 10.4 Supervision
@@ -1559,7 +1589,7 @@ Le générateur PDF utilise `reportlab` (voir `requirements-docs.txt`), nécessa
 | 2026-12-24 | **Option Santé : praticiens et ligne du temps médicale** | Nouvel écran **Santé** (option latérale activée par défaut, réglable dans Paramètres › Options des sections). **Annuaire des praticiens de la famille** (`health_practitioners`) : médecin traitant, généraliste, spécialiste, pédiatre, kinésithérapeute, dentiste… avec spécialité, lieu, téléphone, e-mail, adresse, notes. **Ligne du temps médicale par membre** (`health_records`) : type (pathologie, maladie, traitement, hospitalisation, chirurgie, vaccination, allergie, suivi, autre), intitulé, dates de début et de fin, statut (en cours / terminé), praticien, diagnostic, traitement suivi, notes ; suivis en cours d’abord. **Fiche médicale du membre** : synthèse pathologies et antécédents, traitements suivis, allergies, praticiens impliqués. Accès direct depuis le bouton **Santé** de chaque membre. Les animaux ne sont pas concernés. |
 | 2026-12-25 | **Vue d’ensemble par défaut sur le mois en cours et assistant budget** | La Vue d’ensemble s’ouvre sur le **mois en cours** (jour pivot compris) au lieu de l’année. Nouvelle tuile **Avis & conseil** alimentée par `GET /api/dashboard` (`advice`) : répartition des recettes et des dépenses introduites, tendances mois − 1, mois − 2 et année, observations classées par ton (`positive`, `watch`, `info`), et sur la période **Année** des statistiques de budget (mois suivis, mois manquants, moyenne, mois difficiles, meilleur et pire mois, trois principales natures de dépense, montants non classés, opérations à valider). Aucune donnée modifiée. |
 | 2026-12-25 | **Alertes système calculées et boîte à outils** | Cloche **Alertes** dans la barre supérieure (`GET /api/alerts`) : loyers non enregistrés, absence de compte des opérations, liquidité faible, dette élevée ou mensualités lourdes, déficit du dernier mois renseigné, opérations à valider, dépenses « À classer », échéances d’emprunt non enregistrées, polices d’assurance échues, montant sur compte non saisi. Alertes **calculées à la demande**, jamais stockées : elles disparaissent d’elles-mêmes dès que la situation est réglée (pas de « marquer comme lu »), chacune avec gravité (urgent, attention, information) et lien vers l’écran concerné. **Boîte à outils** dans la barre supérieure : calculatrice, calcul de dates, projection d’épargne, pourcentage de variation et notes rapides, en **fenêtres flottantes** mémorisées, sans aucun appel réseau. |
-## Annexe A — Variables des courriers de location
+| 2026-12-26 | **Sauvegarde et restauration de la base (Paramètres)** | Nouvelle section **Sauvegarde de la base de données** dans les Paramètres. **Copie sur le poste de travail** (téléchargement d’une copie cohérente `gestimenage-AAAA-MM-JJ-HHMMSS.sqlite3`, `GET /api/backup/download`). **Copies sur le serveur** dans `instance/backups/` (`POST /api/backup`, `GET /api/backup`, `DELETE /api/backup/<nom>`, `GET /api/backup/<nom>/download`), chacune relue et contrôlée après création. **Sauvegarde automatique** avec fréquence au choix (jour, semaine, mois) et nombre de copies conservées (1–30) : vérifiée au fil des requêtes, au plus toutes les 5 minutes, sans tâche planifiée. **Restauration** depuis un fichier du poste ou une copie du serveur (`POST /api/backup/restore`) : contrôle d’intégrité et des tables, copie de sécurité `avant-restauration` créée d’abord, remplacement atomique de la base, migrations réappliquées ; un fichier invalide est refusé sans toucher à la base. **Alerte système** `sauvegarde` en cas d’échec, de retard ou d’absence de copie. Réglages `backup` dans `/api/settings` (`auto`, `frequency`, `keep`). Tout est désactivé en mode démo. |## Annexe A — Variables des courriers de location
 
 Variables reconnues dans les modèles de courriers (substitution automatique lors de la génération) :
 
@@ -1601,7 +1631,7 @@ Les natures ci-dessous sont proposées par défaut ; l’interface les complète
 ## Annexe C — Catalogue des tests
 
 <!-- AUTO:TESTS:START -->
-Total : **108 tests** (`BudgetAppTests` · `AuthTests` · `DocumentationTests` · `DemoModeTests` · `ToolboxCalculatorTests`).
+Total : **113 tests** (`BudgetAppTests` · `AuthTests` · `DocumentationTests` · `DemoModeTests` · `ToolboxCalculatorTests`).
 
 | Classe | Test |
 | --- | --- |
@@ -1694,6 +1724,11 @@ Total : **108 tests** (`BudgetAppTests` · `AuthTests` · `DocumentationTests` �
 | `BudgetAppTests` | `test_navigation_grouped_and_dedicated_accounts_view` |
 | `BudgetAppTests` | `test_assistant_budget_avis_tendances_et_statistiques_annuelles` |
 | `BudgetAppTests` | `test_alertes_systeme_calculees_et_extinction` |
+| `BudgetAppTests` | `test_sauvegarde_creation_liste_telechargement_et_suppression` |
+| `BudgetAppTests` | `test_sauvegarde_automatique_frequence_et_retention` |
+| `BudgetAppTests` | `test_restauration_depuis_le_serveur_et_depuis_un_fichier` |
+| `BudgetAppTests` | `test_alerte_sauvegarde_absente_en_echec_et_en_retard` |
+| `BudgetAppTests` | `test_interface_sauvegarde_presente_dans_les_parametres` |
 | `AuthTests` | `test_auth_requires_login_session_csrf_and_logout` |
 | `AuthTests` | `test_login_page_shows_demo_link_when_configured` |
 | `AuthTests` | `test_auth_password_change_invalidates_other_sessions` |

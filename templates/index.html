@@ -666,6 +666,51 @@
               </div>
             </section>
           </div>
+          <section class="panel settings-backup-panel" id="settingsBackupPanel">
+            <div class="panel-heading"><div><div class="section-kicker">SAUVEGARDE &amp; RESTAURATION</div><h2>Sauvegarde de la base de données</h2></div><span class="panel-badge" id="backupBadge">MANUELLE</span></div>
+            <p class="settings-text">Toutes vos données tiennent dans une seule base SQLite. Une sauvegarde est une <strong>copie complète et cohérente</strong> de cette base : téléchargez-la sur ce poste de travail, ou laissez l’application en déposer une sur le serveur à la fréquence de votre choix. En cas de souci, une restauration remet la base dans l’état de la copie choisie — une copie de sécurité de la base actuelle est toujours créée juste avant.</p>
+            <p class="settings-note" id="backupDemoNote" hidden>Mode démo — lecture seule : la sauvegarde et la restauration sont désactivées.</p>
+            <div class="backup-grid">
+              <div class="backup-block">
+                <h3>Sauvegarde automatique</h3>
+                <label class="option-toggle">
+                  <input type="checkbox" id="backupAuto">
+                  <span class="option-toggle-body"><strong>Activer la sauvegarde automatique</strong><small>Une copie de la base est déposée dans le dossier de sauvegarde de l’application, sans intervention de votre part. Elle est vérifiée à chaque utilisation de l’application.</small></span>
+                  <span class="switch" aria-hidden="true"></span>
+                </label>
+                <div class="form-grid">
+                  <label class="field"><span>Fréquence</span><select id="backupFrequency" aria-label="Fréquence de la sauvegarde automatique"></select></label>
+                  <label class="field"><span>Copies conservées</span><input id="backupKeep" type="number" min="1" max="30" value="7" aria-label="Nombre de copies conservées"></label>
+                </div>
+                <div class="settings-actions">
+                  <button type="button" class="button button-primary" id="saveBackupSettings">Enregistrer l’automatisation</button>
+                  <span class="settings-status" id="backupSettingsStatus" role="status"></span>
+                </div>
+                <p class="settings-text backup-dir" id="backupDirHint"></p>
+              </div>
+              <div class="backup-block">
+                <h3>Copie sur ce poste de travail</h3>
+                <p class="settings-text">Le fichier <code>.sqlite3</code> est enregistré dans le dossier de téléchargement de votre navigateur. Conservez-le hors du serveur : c’est votre copie de secours.</p>
+                <div class="settings-actions">
+                  <button type="button" class="button button-primary" id="downloadBackup">Télécharger la base sur ce poste</button>
+                  <button type="button" class="button button-quiet" id="createBackup">Créer une copie sur le serveur</button>
+                  <span class="settings-status" id="backupStatus" role="status"></span>
+                </div>
+                <h3>Restaurer</h3>
+                <p class="settings-text">Choisissez un fichier <code>.sqlite3</code> téléchargé depuis GestiMénage, ou une copie présente dans la liste ci-dessous. La base actuelle est remplacée : toutes les modifications postérieures à la copie sont perdues.</p>
+                <div class="settings-actions">
+                  <input type="file" id="restoreBackupFile" accept=".sqlite3,.db,.sqlite" class="backup-file-input" aria-label="Fichier de sauvegarde à restaurer">
+                  <button type="button" class="button button-quiet" id="restoreBackupUpload">Restaurer depuis ce fichier</button>
+                  <span class="settings-status" id="restoreBackupStatus" role="status"></span>
+                </div>
+              </div>
+            </div>
+            <p class="settings-text backup-state" id="backupState" role="status"></p>
+            <div class="backup-list-wrap">
+              <div class="backup-list-head"><h3>Copies sur le serveur</h3><span class="settings-status" id="backupListCount"></span></div>
+              <div class="backup-list" id="backupList" aria-live="polite"></div>
+            </div>
+          </section>
           <section class="panel settings-letters-panel" id="settingsLettersPanel">
             <div class="panel-heading"><div><div class="section-kicker">LOCATIONS &amp; RENTES</div><h2>Gestion des lettres et documents location</h2></div><span class="panel-badge" id="letterTemplateBadge">MODÈLE</span></div>
             <p class="settings-text">Ajustez le texte par défaut des courriers adressés au locataire. Les variables entre accolades sont remplacées automatiquement ; le gestionnaire peut encore modifier le texte dans l’aperçu avant d’imprimer ou d’envoyer le courrier par e-mail.</p>

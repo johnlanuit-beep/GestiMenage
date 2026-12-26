@@ -405,6 +405,7 @@ ROUTE_GROUPS = [
     ("Import Excel", lambda path: path.startswith("/api/import")),
     ("Indice santé", lambda path: path.startswith("/api/health-index")),
     ("Paramètres et e-mail", lambda path: path.startswith("/api/settings")),
+    ("Sauvegarde et restauration", lambda path: path.startswith("/api/backup")),
 ]
 
 ROUTE_ROLES = {
@@ -466,8 +467,8 @@ ROUTE_ROLES = {
     ("POST", "/api/import/preview"): "Analyse un classeur Excel et produit l’aperçu d’import",
     ("POST", "/api/import/commit"): "Confirme l’import Excel (création des opérations)",
     ("GET", "/api/health-index/latest"): "Dernier indice santé Statbel (cache 7 jours)",
-    ("GET", "/api/settings"): "Lit les réglages (thème, palette, e-mail sans mot de passe, courriers, jour pivot, natures, connexion)",
-    ("PUT", "/api/settings"): "Met à jour les réglages (thème, palette, e-mail, courriers, jour pivot, natures)",
+    ("GET", "/api/settings"): "Lit les réglages (thème, palette, e-mail sans mot de passe, courriers, jour pivot, natures, connexion, sauvegarde)",
+    ("PUT", "/api/settings"): "Met à jour les réglages (thème, palette, e-mail, courriers, jour pivot, natures, sauvegarde automatique)",
     ("POST", "/api/settings/email/test"): "Envoie un e-mail de test avec la configuration SMTP",
     ("GET", "/api/loans"): "Liste les emprunts avec leur suivi (capital restant, progression)",
     ("GET", "/api/loans/<int:loan_id>"): "Détail d’un emprunt, échéancier et versements",

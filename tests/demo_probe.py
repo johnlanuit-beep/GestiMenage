@@ -113,6 +113,20 @@ def main() -> int:
     payload = response.get_json()
     result["transactions_current_period"] = {"status": response.status_code,
                                              "count": len(payload) if isinstance(payload, list) else None}
+    # Sauvegarde : l’état est consultable, mais tout est désactivé (base fictive, lecture seule).
+    response = client.get("/api/backup")
+    payload = response.get_json() or {}
+    result["backup"] = {"status": response.status_code, "enabled": payload.get("enabled"),
+                        "demo": payload.get("demo"), "count": payload.get("count")}
+    response = client.get("/api/backup/download")
+    result["backup_download"] = {"status": response.status_code,
+                                 "demo_readonly": (response.get_json() or {}).get("demo_readonly")}
+    # Alertes système : consultables, sans alerte de sauvegarde (la démo n’en gère pas).
+    response = client.get("/api/alerts")
+    payload = response.get_json() or {}
+    result["alerts"] = {"status": response.status_code, "count": payload.get("count"),
+                        "backup_alert": any(item.get("type") == "sauvegarde"
+                                            for item in (payload.get("alerts") or []))}
     response = client.get(f"/api/dashboard?year={period[:4]}&period=year")
     result["dashboard"] = {"status": response.status_code}
     for name, url in (("insurance_overview", f"/api/insurance/overview?year={period[:4]}"),
@@ -149,6 +163,9 @@ def main() -> int:
             "date": "2026-01-01", "kind": "Autre", "title": "Sonde"}),
         "POST /api/members/1/departure": client.post("/api/members/1/departure", json={
             "date": "2026-01-01", "kind": "Départ volontaire"}),
+        "POST /api/backup": client.post("/api/backup"),
+        "POST /api/backup/restore": client.post("/api/backup/restore", json={"name": "x"}),
+        "DELETE /api/backup/x": client.delete("/api/backup/gestimenage-manual-20260101-000000.sqlite3"),
     }
     result["writes"] = {
         name: {"status": response.status_code, "demo_readonly": (response.get_json() or {}).get("demo_readonly")}
