@@ -105,7 +105,7 @@ En mode démo, un module marqué `demo_enabled` est consultable en lecture
 seule : la garde du cœur refuse toute écriture et SQLite est ouvert en
 lecture seule.
 
-## Option Voyages refondue et intégrée (module 0.3.0)
+## Option Voyages refondue et intégrée (module 0.5.0)
 
 Direction validée par John le 26 décembre 2026 : refondre le plugin
 avec l'ancien développement Voyages en **une seule option cohérente**,
@@ -144,11 +144,43 @@ plutôt que deux écrans qui se complètent.
   intégrés ; les gabarits de page autonome ont été supprimés.
 - Tables `vacances_voyages` et `vacances_depenses`, isolées par
   `household_id` en plus de la séparation des bases par foyer.
+- Dossier voyage complet (0.4.0, demandes de John du 26 décembre au
+  soir) : statut modifiable (Idée, Planifié, Réservé, En cours,
+  Terminé, Annulé) depuis carte et fiche, modification et suppression ;
+  sources de financement ouvertes (`vacances_financements`), lignes
+  libres typées (compte courant, épargne ou fonds propres, compte
+  commun, emprunt ou crédit, voyage gagné ou offert, remboursement ou
+  participation, autre) avec montant apporté et rattachement facultatif
+  à une opération ou un compte existant via les services lecture seule
+  `list_transactions` et `list_accounts` du cœur, jamais obligatoire ;
+  écart financement moins dépenses sur la fiche.
+- Équilibre forcé par voyage : dépensé affiché égal au budget estimé,
+  badge « Équilibré, indicatif », reste 0, dépenses rattachées toujours
+  visibles sans piloter le total, désactivable sans perte. Pensé pour
+  les voyages anciens non traçables dans la base.
+- Étapes et escales facultatives (`vacances_etapes`) : nom, lieu,
+  dates, budget propre, dépenses rattachées à l'étape ou au voyage
+  (`etape_id` sur `vacances_depenses`), budget et dépensé par étape.
+- Infos pratiques facultatives sur le voyage : agence, compagnie,
+  aéroports départ et arrivée, numéro de réservation, commentaires.
+  Souvenirs (`vacances_souvenirs`) en libellé plus lien ou référence
+  d'album, sans héberger d'images en base.
+- Gestion complète (0.5.0) : modifier, supprimer avec confirmation
+  (sans toucher aux opérations du foyer) et archiver un voyage depuis
+  la carte ou la fiche. L'archivage (`archived_at`) est distinct du
+  statut : un voyage Terminé archivé sort de la liste principale, des
+  totaux courants et de la tuile Prochain voyage, mais reste
+  consultable avec tout son dossier dans le filtre Archives ;
+  désarchiver restaure exactement l'état antérieur, statut compris.
+- Migrations douces et idempotentes : colonnes et tables ajoutées aux
+  bases déjà déployées sans perte ; une fiche déjà reprise appartient
+  au module et la resynchronisation historique n'écrase plus ses champs
+  édités.
 
 ## Limites du prototype
 
-- Pas de modification ni de suppression d'un voyage après création.
 - Pas de répartition entre participants, documents, checklist ni rappels.
+- Pas de photos hébergées : souvenirs en liens ou références seulement.
 - Pas de création d'opération depuis le module : on rattache l'existant.
 - Pas de plugins tiers, pas de marketplace, pas de signature de code.
 - L'ancien écran Voyages reste dans le code mais n'est plus affiché :

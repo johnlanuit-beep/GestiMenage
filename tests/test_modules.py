@@ -22,6 +22,9 @@ class ModuleVacancesTests(unittest.TestCase):
         budget_app.app.config.update(AUTH_REQUIRED=False, DEMO_MODE=False)
         with budget_app.connect_db() as db:
             db.execute("DELETE FROM vacances_depenses")
+            db.execute("DELETE FROM vacances_financements")
+            db.execute("DELETE FROM vacances_souvenirs")
+            db.execute("DELETE FROM vacances_etapes")
             db.execute("DELETE FROM vacances_voyages")
             db.execute("DELETE FROM transactions")
             db.execute("DELETE FROM project_links")
@@ -280,6 +283,243 @@ class ModuleVacancesTests(unittest.TestCase):
         self.assertIn("routeFromHash", app_js)
         self.assertNotIn("window.location.href = '/vacances'", app_js)
 
+    def test_dossier_statut_modification_suppression(self):
+        self._enable(True)
+        trip = self._create_trip()
+        self.assertEqual(trip["status"], "planifie")
+        patched = self.client.patch(
+            f"/api/modules/vacances/trips/{trip['id']}", json={"status": "termine"})
+        self.assertEqual(patched.status_code, 200)
+        self.assertEqual(patched.get_json()["trip"]["status_label"], "Terminé")
+        bad = self.client.patch(
+            f"/api/modules/vacances/trips/{trip['id']}", json={"status": "perdu"})
+        self.assertEqual(bad.status_code, 400)
+
+        updated = self.client.put(f"/api/modules/vacances/trips/{trip['id']}", json={
+            "title": "Bretagne en famille", "destination": "Dinard",
+            "start_date": "2020-07-10", "end_date": "2020-07-17",
+            "participants": "John, Vanessa", "budget": 1800, "status": "termine",
+            "agency": "Agence locale", "company": "SNCF",
+            "departure_airport": "Bruxelles (BRU)",
+            "arrival_airport": "Rennes (RNS)",
+            "booking_reference": "ABC123", "comments": "Très beau séjour.",
+        })
+        self.assertEqual(updated.status_code, 200)
+        saved = updated.get_json()["trip"]
+        self.assertEqual(saved["title"], "Bretagne en famille")
+        self.assertEqual(saved["agency"], "Agence locale")
+        self.assertEqual(saved["booking_reference"], "ABC123")
+        # La resynchronisation historique n'écrase pas le dossier modifié.
+        listed = self.client.get("/api/modules/vacances/trips").get_json()["trips"]
+        self.assertEqual(listed[0]["title"], "Bretagne en famille")
+        self.assertEqual(listed[0]["budget"], 1800)
+
+        deleted = self.client.delete(f"/api/modules/vacances/trips/{trip['id']}")
+        self.assertEqual(deleted.status_code, 200)
+        self.assertEqual(
+            self.client.get(f"/api/modules/vacances/trips/{trip['id']}").status_code, 404)
+
+    def test_dossier_financement_ouvert_et_equilibre_force(self):
+        self._enable(True)
+        created = self.client.post("/api/modules/vacances/trips", json={
+            "title": "Voyage en Afrique", "destination": "Kenya",
+            "start_date": "2010-08-01", "end_date": "2010-08-21",
+            "budget": 15000, "status": "termine",
+        })
+        trip = created.get_json()["trip"]
+        # Sources libres, sans aucun rattachement en base.
+        for payload in (
+            {"source_type": "gagne", "label": "Voyage gagné, concours", "amount": 3000},
+            {"source_type": "compte_commun", "label": "Compte mariage", "amount": 2000},
+            {"source_type": "emprunt", "label": "Financement emprunté", "amount": 5000},
+            {"source_type": "epargne", "label": "Épargne vacances", "amount": 4000},
+        ):
+            response = self.client.post(
+                f"/api/modules/vacances/trips/{trip['id']}/financements", json=payload)
+            self.assertEqual(response.status_code, 201)
+        # Source rattachée à une opération et un compte existants.
+        operation = self._create_expense("Acompte safari", 1000)
+        with budget_app.connect_db() as db:
+            cursor = db.execute(
+                "INSERT INTO savings_accounts(name, bank, account_type) "
+                "VALUES('Vacances', 'Fortis', 'Épargne')")
+            account_id = cursor.lastrowid
+        linked = self.client.post(
+            f"/api/modules/vacances/trips/{trip['id']}/financements", json={
+                "source_type": "compte_courant", "label": "Acompte",
+                "amount": 1000, "transaction_id": operation["id"],
+                "account_id": account_id,
+            })
+        self.assertEqual(linked.status_code, 201)
+        detail = self.client.get(f"/api/modules/vacances/trips/{trip['id']}").get_json()
+        self.assertEqual(detail["trip"]["funding_total"], 15000)
+        self.assertEqual(detail["trip"]["funding_count"], 5)
+        self.assertEqual(detail["financements"][0]["source_label"], "Voyage gagné ou offert")
+        self.assertTrue(detail["accounts"])
+
+        # Équilibre forcé : dépensé indicatif = budget, reste 0.
+        forced = self.client.patch(
+            f"/api/modules/vacances/trips/{trip['id']}", json={"force_balance": 1})
+        saved = forced.get_json()["trip"]
+        self.assertTrue(saved["force_balance"])
+        self.assertEqual(saved["spent"], 15000)
+        self.assertEqual(saved["remaining"], 0)
+        self.assertEqual(saved["spent_source"], "equilibre")
+        self.assertEqual(saved["funding_gap"], 0)
+        # Retour sans perte.
+        unforced = self.client.patch(
+            f"/api/modules/vacances/trips/{trip['id']}", json={"force_balance": 0})
+        self.assertEqual(unforced.get_json()["trip"]["spent"], 0)
+        detail = self.client.get(f"/api/modules/vacances/trips/{trip['id']}").get_json()
+        self.assertEqual(len(detail["financements"]), 5)
+        # Modification et suppression d'une source.
+        source_id = detail["financements"][0]["id"]
+        edited = self.client.put(
+            f"/api/modules/vacances/trips/{trip['id']}/financements/{source_id}",
+            json={"amount": 3500})
+        self.assertEqual(edited.get_json()["trip"]["funding_total"], 15500)
+        removed = self.client.delete(
+            f"/api/modules/vacances/trips/{trip['id']}/financements/{source_id}")
+        self.assertEqual(removed.get_json()["trip"]["funding_total"], 12000)
+
+    def test_dossier_etapes_souvenirs_et_depenses_par_etape(self):
+        self._enable(True)
+        trip = self._create_trip()
+        etape = self.client.post(
+            f"/api/modules/vacances/trips/{trip['id']}/etapes", json={
+                "name": "Saint-Malo", "place": "Intra-muros",
+                "start_date": "2027-07-10", "end_date": "2027-07-13",
+                "budget": 700,
+            })
+        self.assertEqual(etape.status_code, 201)
+        etape_id = etape.get_json()["id"]
+        hotel = self._create_expense("Hôtel Saint-Malo", 420)
+        linked = self.client.post(
+            f"/api/modules/vacances/trips/{trip['id']}/expenses",
+            json={"transaction_id": hotel["id"], "etape_id": etape_id})
+        self.assertEqual(linked.status_code, 201)
+        detail = self.client.get(f"/api/modules/vacances/trips/{trip['id']}").get_json()
+        self.assertEqual(detail["etapes"][0]["spent"], 420)
+        self.assertEqual(detail["etapes"][0]["remaining"], 280)
+        self.assertEqual(detail["expenses"][0]["etape_id"], etape_id)
+        # Réaffectation au voyage entier, puis modification d'étape.
+        link_id = detail["expenses"][0]["link_id"]
+        moved = self.client.put(
+            f"/api/modules/vacances/trips/{trip['id']}/expenses/{link_id}",
+            json={"etape_id": ""})
+        self.assertEqual(moved.status_code, 200)
+        edited = self.client.put(
+            f"/api/modules/vacances/trips/{trip['id']}/etapes/{etape_id}",
+            json={"budget": 800})
+        self.assertEqual(edited.status_code, 200)
+        # Souvenirs : lien et référence libre, schéma refusé si exotique.
+        souvenir = self.client.post(
+            f"/api/modules/vacances/trips/{trip['id']}/souvenirs", json={
+                "label": "Album photos", "reference": "https://photos.example/album"})
+        self.assertEqual(souvenir.status_code, 201)
+        bad = self.client.post(
+            f"/api/modules/vacances/trips/{trip['id']}/souvenirs", json={
+                "label": "X", "reference": "javascript://alert(1)"})
+        self.assertEqual(bad.status_code, 400)
+        souvenir_id = souvenir.get_json()["id"]
+        self.client.put(
+            f"/api/modules/vacances/trips/{trip['id']}/souvenirs/{souvenir_id}",
+            json={"label": "Album famille"})
+        detail = self.client.get(f"/api/modules/vacances/trips/{trip['id']}").get_json()
+        self.assertEqual(detail["souvenirs"][0]["label"], "Album famille")
+        self.assertEqual(detail["etapes"][0]["budget"], 800)
+        # Suppression d'étape : la dépense reste au voyage.
+        self.client.put(
+            f"/api/modules/vacances/trips/{trip['id']}/expenses/{link_id}",
+            json={"etape_id": etape_id})
+        self.client.delete(f"/api/modules/vacances/trips/{trip['id']}/etapes/{etape_id}")
+        detail = self.client.get(f"/api/modules/vacances/trips/{trip['id']}").get_json()
+        self.assertEqual(detail["etapes"], [])
+        self.assertEqual(detail["trip"]["spent"], 420)
+        self.assertIsNone(detail["expenses"][0]["etape_id"])
+        self.client.delete(
+            f"/api/modules/vacances/trips/{trip['id']}/souvenirs/{souvenir_id}")
+        detail = self.client.get(f"/api/modules/vacances/trips/{trip['id']}").get_json()
+        self.assertEqual(detail["souvenirs"], [])
+
+
+    def test_archivage_masque_totaux_archives_et_desarchivage(self):
+        self._enable(True)
+        trip = self._create_trip()
+        self.client.patch(
+            f"/api/modules/vacances/trips/{trip['id']}", json={"status": "termine"})
+        hotel = self._create_expense()
+        self.client.post(
+            f"/api/modules/vacances/trips/{trip['id']}/expenses",
+            json={"transaction_id": hotel["id"]})
+        self.client.post(
+            f"/api/modules/vacances/trips/{trip['id']}/financements",
+            json={"source_type": "epargne", "label": "Épargne", "amount": 1500})
+        self.client.post(
+            f"/api/modules/vacances/trips/{trip['id']}/etapes",
+            json={"name": "Saint-Malo", "budget": 700})
+        self.client.post(
+            f"/api/modules/vacances/trips/{trip['id']}/souvenirs",
+            json={"label": "Album", "reference": "https://photos.example/a"})
+        other = self.client.post("/api/modules/vacances/trips", json={
+            "title": "Autre voyage", "budget": 500,
+            "start_date": "2027-09-01", "end_date": "2027-09-05",
+        }).get_json()["trip"]
+
+        archived = self.client.patch(
+            f"/api/modules/vacances/trips/{trip['id']}", json={"archived": 1})
+        self.assertEqual(archived.status_code, 200)
+        saved = archived.get_json()["trip"]
+        self.assertTrue(saved["archived"])
+        self.assertTrue(saved["archived_at"])
+        # Statut distinct de l'archivage : Terminé est conservé.
+        self.assertEqual(saved["status"], "termine")
+
+        payload = self.client.get("/api/modules/vacances/trips").get_json()
+        self.assertEqual([item["id"] for item in payload["trips"]], [other["id"]])
+        self.assertEqual(
+            [item["id"] for item in payload["archived_trips"]], [trip["id"]])
+        self.assertEqual(payload["summary"]["all"]["count"], 1)
+        self.assertEqual(payload["summary"]["all"]["budget"], 500)
+        self.assertEqual(payload["archived_summary"]["all"]["count"], 1)
+        self.assertEqual(payload["archived_summary"]["all"]["spent"], 420)
+        summary = self.client.get("/api/modules/vacances/summary").get_json()
+        self.assertEqual(summary["next_trip"]["id"], other["id"])
+        self.assertEqual(summary["summary"]["all"]["count"], 1)
+
+        # Archives consultables avec tout le dossier.
+        detail = self.client.get(f"/api/modules/vacances/trips/{trip['id']}").get_json()
+        self.assertTrue(detail["trip"]["archived"])
+        self.assertEqual(len(detail["expenses"]), 1)
+        self.assertEqual(len(detail["financements"]), 1)
+        self.assertEqual(len(detail["etapes"]), 1)
+        self.assertEqual(len(detail["souvenirs"]), 1)
+
+        # Isolation : un autre foyer ne peut ni voir ni désarchiver.
+        with budget_app.connect_db() as db:
+            db.execute(
+                "INSERT INTO vacances_voyages(household_id, title, budget, archived_at) "
+                "VALUES('autre-foyer', 'Secret archivé', 999, '2026-01-01')")
+            other_id = db.execute(
+                "SELECT id FROM vacances_voyages WHERE household_id='autre-foyer'"
+            ).fetchone()["id"]
+        payload = self.client.get("/api/modules/vacances/trips").get_json()
+        self.assertNotIn(other_id, [i["id"] for i in payload["archived_trips"]])
+        self.assertEqual(self.client.patch(
+            f"/api/modules/vacances/trips/{other_id}", json={"archived": 0}
+        ).status_code, 404)
+
+        # Désarchivage : restauration exacte, statut compris.
+        restored = self.client.patch(
+            f"/api/modules/vacances/trips/{trip['id']}", json={"archived": 0})
+        saved = restored.get_json()["trip"]
+        self.assertFalse(saved["archived"])
+        self.assertEqual(saved["archived_at"], "")
+        self.assertEqual(saved["status"], "termine")
+        payload = self.client.get("/api/modules/vacances/trips").get_json()
+        self.assertEqual(payload["archived_trips"], [])
+        self.assertEqual(payload["summary"]["all"]["count"], 2)
+
     def test_mode_demo_consultable_mais_lecture_seule(self):
         budget_app.app.config.update(DEMO_MODE=True)
         try:
@@ -291,6 +531,9 @@ class ModuleVacancesTests(unittest.TestCase):
             )
             self.assertEqual(created.status_code, 403)
             self.assertTrue(created.get_json()["demo_readonly"])
+            archived = self.client.patch(
+                "/api/modules/vacances/trips/1", json={"archived": 1})
+            self.assertEqual(archived.status_code, 403)
         finally:
             budget_app.app.config.update(DEMO_MODE=False)
 

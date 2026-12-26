@@ -28,7 +28,7 @@
       <div class="modal-head">
         <div>
           <span class="section-kicker">OPTION VOYAGES</span>
-          <h2 id="vacancesDialogTitle">Nouveau voyage</h2>
+          <h2 id="vacancesDialogTitle" data-vacances-dialog-title>Nouveau voyage</h2>
         </div>
         <button type="button" class="icon-button" data-vacances-close aria-label="Fermer">×</button>
       </div>
@@ -52,12 +52,43 @@
           <label class="field field-wide"><span>Participants</span>
             <input name="participants" maxlength="300" placeholder="Ex. John, Vanessa, Nathan">
           </label>
+          <label class="field"><span>Statut</span>
+            <select name="status">
+              <option value="idee">Idée</option>
+              <option value="planifie">Planifié</option>
+              <option value="reserve">Réservé</option>
+              <option value="en_cours">En cours</option>
+              <option value="termine">Terminé</option>
+              <option value="annule">Annulé</option>
+            </select>
+          </label>
+          <label class="field"><span>Agence de voyage</span>
+            <input name="agency" maxlength="160" placeholder="Ex. TUI, agence locale…">
+          </label>
+          <label class="field"><span>Compagnie</span>
+            <input name="company" maxlength="160" placeholder="Ex. Brussels Airlines">
+          </label>
+          <label class="field"><span>Aéroport de départ</span>
+            <input name="departure_airport" maxlength="80" placeholder="Ex. Bruxelles (BRU)">
+          </label>
+          <label class="field"><span>Aéroport d’arrivée</span>
+            <input name="arrival_airport" maxlength="80" placeholder="Ex. Lisbonne (LIS)">
+          </label>
+          <label class="field"><span>N° de réservation</span>
+            <input name="booking_reference" maxlength="120">
+          </label>
+          <label class="field field-wide"><span>Commentaires</span>
+            <textarea name="comments" maxlength="2000" rows="3" placeholder="Infos pratiques, idées, points d’attention…"></textarea>
+          </label>
+          <label class="field field-wide module-check-field">
+            <span><input type="checkbox" name="force_balance" value="1"> Forcer l’équilibre (dépensé indicatif = budget estimé)</span>
+          </label>
         </div>
         <p class="form-error" data-vacances-form-error role="alert"></p>
       </div>
       <div class="modal-foot">
         <button type="button" class="button button-quiet" data-vacances-close>Annuler</button>
-        <button type="submit" class="button button-primary">Créer le voyage</button>
+        <button type="submit" class="button button-primary" data-vacances-submit>Créer le voyage</button>
       </div>
     </form>
   </dialog>

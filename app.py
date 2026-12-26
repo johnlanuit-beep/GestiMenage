@@ -13616,6 +13616,24 @@ def _module_trip_history(db: sqlite3.Connection) -> dict:
     }
 
 
+def _module_transactions(db: sqlite3.Connection) -> list[dict]:
+    """Service cœur (lecture seule) : opérations rattachables à un financement."""
+    rows = db.execute(
+        "SELECT id, date, label, origin, member, kind, ABS(amount) AS amount "
+        "FROM transactions ORDER BY date DESC, id DESC LIMIT 300"
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def _module_accounts(db: sqlite3.Connection) -> list[dict]:
+    """Service cœur (lecture seule) : comptes du foyer, sans solde exposé."""
+    rows = db.execute(
+        "SELECT id, name, bank, account_type FROM savings_accounts "
+        "WHERE active = 1 ORDER BY position, name LIMIT 200"
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def _module_create_trip_history(db: sqlite3.Connection, fields: dict) -> dict:
     """Service cœur : crée la fiche Voyages historique d'un nouveau voyage.
 
@@ -13684,6 +13702,8 @@ plugins.register_modules(app, plugins.ModuleContext(
     get_expense_transaction=_module_expense_transaction,
     list_trip_history=_module_trip_history,
     create_trip_history=_module_create_trip_history,
+    list_transactions=_module_transactions,
+    list_accounts=_module_accounts,
 ))
 
 init_db_all()
