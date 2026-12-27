@@ -13762,6 +13762,84 @@ def _module_create_leisure_history(db: sqlite3.Connection, fields: dict) -> dict
     return record or {"id": cursor.lastrowid}
 
 
+
+def _module_project_history(db: sqlite3.Connection) -> dict:
+    """Service cœur (lecture seule) : historique Projets.
+
+    Le module Projets refond l'ancienne section en une seule option :
+    il reprend ses fiches, étapes, journal de suivi et liens, dont le
+    voyage lié, sans écrire dans ``household_projects`` ni additionner
+    le dépensé historique à ses propres totaux.
+    """
+    projects = []
+    for row in db.execute(
+        """SELECT p.*, m.name AS member_name FROM household_projects p
+           LEFT JOIN members m ON m.id = p.member_id
+           ORDER BY p.id LIMIT 200"""
+    ).fetchall():
+        item = dict(row)
+        item["budget"] = round(float(item.get("budget") or 0), 2)
+        item["spent"] = round(float(item.get("spent") or 0), 2)
+        item["steps"] = _project_step_rows(db, item["id"])
+        item["events"] = _project_event_rows(db, item["id"])
+        item["links"] = _project_link_rows(db, item["id"])
+        trip = db.execute(
+            "SELECT id, label, destination, status FROM trips WHERE project_id=?",
+            (item["id"],),
+        ).fetchone()
+        item["linked_trip"] = dict(trip) if trip is not None else None
+        projects.append(item)
+    return {
+        "section_enabled": bool(_sidebar_options(db).get("projets")),
+        "projects": projects,
+    }
+
+
+def _module_create_project_history(db: sqlite3.Connection, fields: dict) -> dict:
+    """Service cœur : crée la fiche Projets historique d'un nouveau projet.
+
+    L'option refondue est l'écran unique, mais la fiche historique
+    reste créée par le cœur, avec ses règles, pour préserver les
+    données, les automatisations et les liens existants.
+    """
+    type_map = {
+        "maison": "Privé", "jardin": "Privé", "equipement": "Privé",
+        "administratif": "Privé", "famille": "Vie / famille", "autre": "Privé",
+    }
+    status_map = {
+        "idee": "À l’étude", "planifie": "À l’étude", "en_cours": "En cours",
+        "en_pause": "En pause", "termine": "Réalisé", "annule": "Arrêté",
+    }
+    project_fields = _project_payload(db, {
+        "label": fields.get("title"),
+        "category": fields.get("category") or type_map.get(fields.get("project_type"), "Privé"),
+        "member_id": fields.get("member_id"),
+        "objective": fields.get("objective") or "",
+        "budget": fields.get("budget") or 0,
+        "spent": 0,
+        "priority": fields.get("priority") or "Moyenne",
+        "start_date": fields.get("start_date") or "",
+        "target_date": fields.get("target_date") or "",
+        "status": status_map.get(fields.get("status"), "À l’étude"),
+        "notes": fields.get("comments") or "",
+    })
+    cursor = db.execute(
+        "INSERT INTO household_projects(label,category,member_id,objective,budget,spent,priority,start_date,"
+        "target_date,overshoot_pct,status,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            project_fields["label"], project_fields["category"], project_fields["member_id"],
+            project_fields["objective"], project_fields["budget"], project_fields["spent"],
+            project_fields["priority"], project_fields["start_date"], project_fields["target_date"],
+            project_fields["overshoot_pct"], project_fields["status"], project_fields["notes"],
+        ),
+    )
+    record = next(
+        (row for row in _module_project_history(db)["projects"]
+         if row["id"] == cursor.lastrowid), None
+    )
+    return record or {"id": cursor.lastrowid}
+
+
 # Modules internes en liste blanche (voir plugins/__init__.py et docs/MODULES.md).
 # Un module qui échoue à se charger est signalé et n'empêche pas le démarrage.
 plugins.register_modules(app, plugins.ModuleContext(
@@ -13780,6 +13858,8 @@ plugins.register_modules(app, plugins.ModuleContext(
     list_leisure_history=_module_leisure_history,
     create_leisure_history=_module_create_leisure_history,
     list_members=_module_members,
+    list_project_history=_module_project_history,
+    create_project_history=_module_create_project_history,
 ))
 
 init_db_all()

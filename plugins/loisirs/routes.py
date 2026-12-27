@@ -477,15 +477,17 @@ def create_blueprint(context):
             item["transaction_id"]
             for item in db.execute("SELECT transaction_id FROM loisirs_depenses").fetchall()
         }
-        # Une opération déjà rattachée à un voyage n'est pas re-proposée :
-        # pas de double comptage entre modules.
-        try:
-            ids.update(
-                item["transaction_id"]
-                for item in db.execute("SELECT transaction_id FROM vacances_depenses").fetchall()
-            )
-        except Exception:
-            pass
+        # Une opération déjà rattachée à un voyage ou un projet n'est
+        # pas re-proposée : pas de double comptage entre modules.
+        for table in ("vacances_depenses", "projets_depenses"):
+            try:
+                ids.update(
+                    item["transaction_id"]
+                    for item in db.execute(
+                        f"SELECT transaction_id FROM {table}").fetchall()
+                )
+            except Exception:
+                pass
         return ids
 
     @blueprint.get("/api/modules/loisirs/view")
@@ -716,7 +718,7 @@ def create_blueprint(context):
                 return jsonify(error="Opération introuvable ou non rattachable."), 404
             if transaction_id in _linked_transaction_ids(db):
                 return jsonify(
-                    error="Cette opération est déjà rattachée à une activité ou un voyage."
+                    error="Cette opération est déjà rattachée à une activité, un voyage ou un projet."
                 ), 409
             db.execute(
                 "INSERT INTO loisirs_depenses(household_id, activite_id, transaction_id) "

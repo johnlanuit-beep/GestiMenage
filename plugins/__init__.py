@@ -30,6 +30,7 @@ CORE_VERSION = "1.6.0"
 
 # Liste blanche : seuls ces modules peuvent être chargés, dans cet ordre.
 ALLOWED_MODULES = {
+    "projets": "plugins.projets",
     "vacances": "plugins.vacances",
     "loisirs": "plugins.loisirs",
 }
@@ -60,6 +61,10 @@ class ModuleContext:
     list_leisure_history: Callable = lambda db: {"section_enabled": False, "activities": []}
     create_leisure_history: Callable = None
     list_members: Callable = lambda db: []
+    # Historique Projets du cœur, en lecture seule, étapes, suivi et
+    # liens (dont voyage lié) compris.
+    list_project_history: Callable = lambda db: {"section_enabled": False, "projects": []}
+    create_project_history: Callable = None
 
 
 def _version_tuple(value: str) -> tuple[int, ...]:

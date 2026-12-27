@@ -82,7 +82,7 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Ligne de paiement proposée avant l’échéance | 3 jours ouvrables |
 | Base par défaut de l’indice santé | 2013 |
 | Durée maximale d’un renting | 60 mois |
-| Lignes de code | `app.py` : 13793 · `static/js/app.js` : 12666 · `templates/index.html` : 1904 · `static/css/app.css` : 2237 · `tests/` : 8430 |
+| Lignes de code | `app.py` : 13873 · `static/js/app.js` : 12697 · `templates/index.html` : 1908 · `static/css/app.css` : 2294 · `tests/` : 8430 |
 <!-- AUTO:CONSTATS:END -->
 
 ## 2. Glossaire
@@ -1145,6 +1145,12 @@ Le menu de gauche est organisé en cinq **familles**. Chaque **légende de famil
 - **Ouverture automatique** : `setView()` appelle `ouvrirFamilleDeLaVue()` puis `appliquerFamillesNav()` ; un changement d’écran venu d’un lien (alerte, raccourci, bouton « Projets ») ouvre donc la famille concernée — on n’atterrit jamais sur une entrée repliée.
 - **Repère** : quand la famille de l’écran affiché est repliée, sa légende reste mise en évidence (`has-active`).
 - **Indépendance** : ce repli est une préférence d’**affichage**. Il ne touche ni aux options des sections (`sidebar_options`, qui masquent définitivement une section et sont, elles, enregistrées côté serveur), ni aux droits, ni aux données.
+
+### 5.27 Projets — module intégré, jalons attribués et baromètre de santé
+
+Option **Projets** (menu latéral, famille *Projets & loisirs*, en tête) **pilotée par le plugin Projets**, désactivé par défaut, activable par foyer dans **Paramètres › Modules**, intégrée au shell sans page séparée. Elle refond l'ancien écran (§ 5.8) : les projets déjà en base (`household_projects`, `project_steps`, `project_events`, `project_links`) sont repris de façon idempotente et visibles à l'activation, étapes reprises comme jalons, journal et liens visibles, **voyage lié compris** sans casser le lien voyage = projet ; dépensé historique affiché comme indicatif tant qu'aucune opération n'est rattachée, jamais additionné ; champs édités jamais écrasés par la resynchronisation. Désactivée, l'option disparaît sans perte, ancien écran compris. Création unifiée : la fiche historique est créée par le service du cœur.
+
+Cadrage ménage, pas construction : chaque projet est un **dossier** — nom, **objectif en une phrase**, type (Maison, Jardin, Équipement, Administratif, Famille, Autre), responsable et membres concernés, dates de début et cible, priorité, **statut modifiable** (Idée, Planifié, En cours, En pause, Terminé, Annulé) depuis carte et fiche, contact, référence, commentaires ; **jalons attribués** (libellé, date cible, membre, état À faire / En cours / Fait, retard calculé, avancement en pourcentage) ; budget estimé facultatif, **dépenses réelles rattachées de façon facultative**, sans double comptage avec Voyages et Loisirs ; **financement ouvert** typé (épargne ou fonds propres, compte commun, emprunt ou crédit, prime ou aide, revente, participation, autre) avec écart financement moins dépenses ; **équilibre forcé** indicatif pour les anciens projets créés sans détails budgétaires ; **retour sur investissement** optionnel (coût total, gain ou économie estimée par an, délai de retour calculé, pur indicatif) ; **baromètre de santé** graphique sur carte et fiche — jauge à trois zones, couleur globale vert / orange / rouge, trois signaux textuels avancement, délais, budget, lisible sans la seule couleur ; souvenirs en liens ; gestion complète modifier, supprimer, **archiver et désarchiver** (distinct du statut, hors totaux) ; filtres par période, statut, responsable et archives, totaux ; tuile **Prochains jalons** sur la Vue d'ensemble. Hors périmètre : Gantt, dépendances entre jalons, rappels, pièces jointes hébergées. Les fiches historiques du § 5.8 restent la base de données de l'option.
 
 ## 6. Règles de gestion transverses
 

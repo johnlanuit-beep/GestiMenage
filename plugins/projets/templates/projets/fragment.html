@@ -1,0 +1,113 @@
+{# Fragment de l'option Projets, inséré par le cœur dans le shell
+   GestiMénage. Ce n'est pas une page : aucun <html>, aucun en-tête,
+   aucun style propre au module. #}
+<div class="module-view module-projets" data-module-view="projets">
+  <div data-projets-root>
+    <div class="page-heading">
+      <div>
+        <p class="eyebrow">PROJETS &amp; LOISIRS · OPTION PROJETS</p>
+        <h1>Projets</h1>
+        <p class="page-subtitle">Les objectifs concrets du ménage et des membres : jalons attribués, budget, financement ouvert et baromètre de santé.</p>
+      </div>
+      <button type="button" class="button button-primary" data-projets-new>
+        <span class="plus">+</span>Ajouter un projet
+      </button>
+    </div>
+    <section class="panel property-empty">
+      <div class="empty-state">
+        <div class="empty-illustration">🎯</div>
+        <strong>Chargement des projets…</strong>
+        <span>La vue Projets se charge dans GestiMénage.</span>
+      </div>
+    </section>
+  </div>
+
+  <dialog class="modal modal-wide module-projets-modal" data-projets-dialog aria-labelledby="projetsDialogTitle">
+    <form data-projets-form novalidate>
+      <div class="modal-head">
+        <div>
+          <span class="section-kicker">OPTION PROJETS</span>
+          <h2 id="projetsDialogTitle" data-projets-dialog-title>Nouveau projet</h2>
+        </div>
+        <button type="button" class="icon-button" data-projets-close aria-label="Fermer">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <label class="field field-wide"><span>Nom du projet</span>
+            <input name="title" required maxlength="160" placeholder="Ex. Rénovation de la cuisine, panneaux solaires…">
+          </label>
+          <label class="field field-wide"><span>Objectif à atteindre</span>
+            <input name="objective" maxlength="600" placeholder="En une phrase : ce qui sera concret quand ce sera fait">
+          </label>
+          <label class="field"><span>Type</span>
+            <select name="project_type">
+              <option value="maison">Maison</option>
+              <option value="jardin">Jardin</option>
+              <option value="equipement">Équipement</option>
+              <option value="administratif">Administratif</option>
+              <option value="famille">Famille</option>
+              <option value="autre" selected>Autre</option>
+            </select>
+          </label>
+          <label class="field"><span>Responsable</span>
+            <select name="member_id" data-projets-member-select>
+              <option value="">Foyer entier</option>
+            </select>
+          </label>
+          <label class="field"><span>Membres concernés</span>
+            <input name="members_text" maxlength="300" placeholder="Ex. John, Vanessa">
+          </label>
+          <label class="field"><span>Statut</span>
+            <select name="status">
+              <option value="idee">Idée</option>
+              <option value="planifie" selected>Planifié</option>
+              <option value="en_cours">En cours</option>
+              <option value="en_pause">En pause</option>
+              <option value="termine">Terminé</option>
+              <option value="annule">Annulé</option>
+            </select>
+          </label>
+          <label class="field"><span>Priorité</span>
+            <select name="priority">
+              <option>Haute</option>
+              <option selected>Moyenne</option>
+              <option>Basse</option>
+            </select>
+          </label>
+          <label class="field"><span>Début</span>
+            <input name="start_date" type="date">
+          </label>
+          <label class="field"><span>Date cible</span>
+            <input name="target_date" type="date">
+          </label>
+          <label class="field"><span>Budget estimé (€, facultatif)</span>
+            <input name="budget" type="number" step="0.01" min="0" value="0">
+          </label>
+          <label class="field"><span>Gain ou économie estimée (€/an, facultatif)</span>
+            <input name="annual_gain" type="number" step="0.01" min="0" value="0">
+          </label>
+          <label class="field field-wide"><span>Retour sur investissement, notes</span>
+            <input name="roi_notes" maxlength="600" placeholder="Ex. Économie d'énergie estimée, prime déduite…">
+          </label>
+          <label class="field"><span>Contact</span>
+            <input name="contact" maxlength="300" placeholder="Artisan, agence, téléphone…">
+          </label>
+          <label class="field"><span>Référence</span>
+            <input name="reference" maxlength="200" placeholder="N° de devis, dossier, commande…">
+          </label>
+          <label class="field field-wide"><span>Commentaires</span>
+            <textarea name="comments" maxlength="2000" rows="3" placeholder="Infos pratiques, points d’attention…"></textarea>
+          </label>
+          <label class="field field-wide module-check-field">
+            <span><input type="checkbox" name="force_balance" value="1"> Forcer l’équilibre (dépensé indicatif = budget estimé, ancien projet sans détails)</span>
+          </label>
+        </div>
+        <p class="form-error" data-projets-form-error role="alert"></p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="button button-quiet" data-projets-close>Annuler</button>
+        <button type="submit" class="button button-primary" data-projets-submit>Créer le projet</button>
+      </div>
+    </form>
+  </dialog>
+</div>

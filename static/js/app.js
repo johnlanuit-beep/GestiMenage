@@ -161,9 +161,9 @@ function applySidebarOptions(options) {
   let hideActive = false;
   $$('.nav-item[data-option]').forEach(button => {
     const key = button.dataset.option;
-    // Voyages et Loisirs sont pilotés par leurs plugins, pas par les
-    // options des sections : l'ancien écran ne s'affiche plus.
-    const enabled = (key === 'voyages' || key === 'loisirs') ? false : merged[key] !== false;
+    // Projets, Voyages et Loisirs sont pilotés par leurs plugins, pas
+    // par les options des sections : l'ancien écran ne s'affiche plus.
+    const enabled = (key === 'projets' || key === 'voyages' || key === 'loisirs') ? false : merged[key] !== false;
     button.hidden = !enabled;
     if (!enabled && button.classList.contains('active')) hideActive = true;
   });
@@ -183,14 +183,14 @@ function renderSidebarOptions(options, meta) {
     { key: 'voyages', label: 'Voyages', hint: 'Gestion et historique des voyages du ménage et des membres.' },
     { key: 'sante', label: 'Santé', hint: 'Suivi médical des membres : praticiens, pathologies, traitements et ligne du temps.' },
   ];
-  list.innerHTML = entries.filter(entry => entry.key !== 'voyages' && entry.key !== 'loisirs').map(entry => `<label class="option-toggle">
+  list.innerHTML = entries.filter(entry => entry.key !== 'projets' && entry.key !== 'voyages' && entry.key !== 'loisirs').map(entry => `<label class="option-toggle">
     <input type="checkbox" data-sidebar-option="${escapeHtml(entry.key)}" ${merged[entry.key] !== false ? 'checked' : ''}>
     <span class="option-toggle-body"><strong>${escapeHtml(entry.label)}</strong><small>${escapeHtml(entry.hint || '')}</small></span>
     <span class="switch" aria-hidden="true"></span>
   </label>`).join('');
   const badge = $('#optionsBadge');
   if (badge) {
-    const visibleEntries = entries.filter(entry => entry.key !== 'voyages' && entry.key !== 'loisirs');
+    const visibleEntries = entries.filter(entry => entry.key !== 'projets' && entry.key !== 'voyages' && entry.key !== 'loisirs');
     const enabled = visibleEntries.filter(entry => merged[entry.key] !== false).length;
     badge.textContent = `${enabled} / ${visibleEntries.length} ACTIVES`;
   }
@@ -252,6 +252,9 @@ function moduleById(id) {
 }
 
 function moduleIconSvg(icon) {
+  if (icon === 'checklist') {
+    return '<svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.4 1.4 2.6-2.6M3.5 12l1.4 1.4 2.6-2.6M3.5 18l1.4 1.4 2.6-2.6"/></svg>';
+  }
   if (icon === 'play') {
     return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/></svg>';
   }
@@ -277,8 +280,8 @@ function renderModuleNav(modules) {
     if (state.vueActive === 'module' && state.moduleActive === entry.id) {
       button.classList.add('active');
     }
-    // Dans Projets & Loisirs, les modules suivent Projets dans l'ordre
-    // de la liste blanche : Voyages, puis Loisirs & activités.
+    // Dans Projets & Loisirs, les modules suivent l'ordre de la liste
+    // blanche : Projets, Voyages, puis Loisirs & activités.
     group.appendChild(button);
   });
 }
@@ -294,6 +297,10 @@ function applyModules(modules) {
   const loisirsPanel = $('#moduleLoisirsPanel');
   if (loisirs && loisirs.enabled) loadModuleLoisirsTile();
   else if (loisirsPanel) loisirsPanel.hidden = true;
+  const projets = moduleById('projets');
+  const projetsPanel = $('#moduleProjetsPanel');
+  if (projets && projets.enabled) loadModuleProjetsTile();
+  else if (projetsPanel) projetsPanel.hidden = true;
   if (state.vueActive === 'module') {
     const active = moduleById(state.moduleActive);
     if (!active || !active.enabled) setView('overview');
@@ -426,8 +433,9 @@ function routeFromHash() {
     showModuleView(moduleMatch[1], moduleMatch[2] || '');
     return;
   }
+  if (hash === 'projets') { showModuleView('projets', ''); return; }
   if (hash === 'loisirs') { showModuleView('loisirs', ''); return; }
-  const knownViews = ['transactions', 'recurring', 'household', 'comptes', 'patrimoine', 'locations', 'emprunts', 'assurances', 'projets', 'voyages', 'sante', 'aide', 'nouveautes', 'support', 'parametres'];
+  const knownViews = ['transactions', 'recurring', 'household', 'comptes', 'patrimoine', 'locations', 'emprunts', 'assurances', 'voyages', 'sante', 'aide', 'nouveautes', 'support', 'parametres'];
   setView(knownViews.includes(hash) ? hash : 'overview');
 }
 
@@ -506,6 +514,29 @@ async function loadModuleLoisirsTile() {
       : (data.upcoming_count
         ? `${data.upcoming_count} activité(s) à venir. Ouvrez Loisirs & activités pour les préparer.`
         : 'Aucune activité en cours. Ouvrez Loisirs & activités pour en ajouter une.');
+    panel.hidden = false;
+  } catch (error) {
+    panel.hidden = true;
+  }
+}
+
+async function loadModuleProjetsTile() {
+  const panel = $('#moduleProjetsPanel');
+  const text = $('#moduleProjetsText');
+  if (!panel || !text) return;
+  try {
+    const data = await api('/api/modules/projets/summary');
+    if (!data.enabled) { panel.hidden = true; return; }
+    const next = (data.next_milestones || []).map(item =>
+      `${item.label} (${item.project_title}${item.due_date ? `, ${fmtDate(item.due_date)}` : ''}${item.member_label && item.member_label !== 'Non attribué' ? `, ${item.member_label}` : ''})`).join(' · ');
+    const parts = [];
+    if (data.current_count) parts.push(`${data.current_count} projet(s) en cours`);
+    if (data.upcoming_count) parts.push(`${data.upcoming_count} à venir`);
+    if (data.overdue_count) parts.push(`${data.overdue_count} jalon(s) en retard`);
+    if (data.at_risk_count) parts.push(`${data.at_risk_count} projet(s) à risque`);
+    text.textContent = parts.length
+      ? `${parts.join(' · ')}${next ? ` — prochains jalons : ${next}` : ''}.`
+      : 'Aucun projet en cours. Ouvrez Projets pour définir un objectif concret.';
     panel.hidden = false;
   } catch (error) {
     panel.hidden = true;

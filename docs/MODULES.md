@@ -228,14 +228,91 @@ en une seule option cohérente, intégrée au shell.
 - Hors périmètre de ce lot : calendrier des séances une par une,
   présences, rappels, répartition entre participants.
 
+## Option Projets refondue et intégrée (module 0.1.0)
+
+Même approche que Voyages et Loisirs, validée par John le 27 décembre
+2026 : gestion de projet dans un cadre ménage, pas construction ni
+chantiers complexes, des objectifs concrets, des jalons à respecter
+et attribuer, un retour sur investissement mesurable si nécessaire,
+et un baromètre graphique de santé. Refondre le plugin avec l'ancien
+développement « Projets » en une seule option cohérente, intégrée au
+shell.
+
+- Le plugin pilote toute l'option : activé dans Paramètres > Modules,
+  l'entrée **Projets** s'affiche en tête de Projets & Loisirs, avant
+  Voyages et Loisirs & activités ; désactivé, plus aucune entrée,
+  ancien écran compris, routes en 403, données conservées. L'ancienne
+  option des sections latérales ne pilote plus Projets.
+- Données reprises de façon idempotente depuis `household_projects`,
+  `project_steps`, `project_events` et `project_links` via le service
+  lecture seule `list_project_history` du cœur, association
+  `core_project_id` : import des fiches inconnues, rapprochement d'un
+  projet manifestement identique, champs édités jamais écrasés par la
+  resynchronisation. Statuts historiques À l'étude, En cours, En
+  pause, Réalisé, Arrêté mappés vers Idée, En cours, En pause,
+  Terminé, Annulé ; catégories historiques conservées et mappées vers
+  les types Maison, Jardin, Équipement, Administratif, Famille, Autre.
+  Le dépensé historique reste affiché comme indicatif tant qu'aucune
+  opération n'est rattachée, jamais additionné. Étapes historiques
+  reprises comme jalons (`core_step_id`), journal de suivi et liens
+  visibles sur la fiche, **voyage lié compris** : un voyage reste un
+  projet du cœur, le lien n'est pas cassé, et la suppression du
+  dossier module ne supprime ni le projet historique, ni le voyage,
+  ni les opérations.
+- Création unifiée : un nouveau projet crée aussi sa fiche historique
+  par le service du cœur `create_project_history`, avec les règles du
+  cœur. Responsable ou foyer entier via `list_members`.
+- Dossier projet : nom, objectif en une phrase, type, responsable et
+  membres concernés, dates de début et cible, priorité, statut
+  modifiable (Idée, Planifié, En cours, En pause, Terminé, Annulé)
+  depuis carte et fiche, contact, référence, commentaires ; gestion
+  complète créer, modifier, supprimer avec confirmation, archiver et
+  désarchiver, archivage distinct du statut, hors liste et totaux
+  courants, consultable dans Archives avec tout le dossier. Un ancien
+  projet se crée sans tous les détails budgétaires : tout reste
+  modulable.
+- Jalons attribués (`projets_jalons`) : libellé, date cible, membre
+  attribué, état À faire / En cours / Fait éditable, montant prévu
+  facultatif, note, retard calculé, création, modification,
+  suppression ; avancement en pourcentage de jalons faits, prochain
+  jalon sur la carte, tuile « Prochains jalons » sur la Vue
+  d'ensemble avec retards et projets à risque.
+- Budget, financement, ROI : budget estimé facultatif, dépenses
+  réelles rattachées facultatives (`projets_depenses`), jamais
+  obligatoires, rattachement et détachement, pas de double comptage
+  avec Voyages et Loisirs (contrôle croisé dans les trois modules).
+  Financement ouvert (`projets_financements`) : épargne ou fonds
+  propres, compte commun, emprunt ou crédit, prime ou aide, revente,
+  participation, autre ; libellé, montant, rattachement optionnel à
+  une opération ou un compte, écart financement moins dépenses.
+  Équilibre forcé indicatif désactivable, badge « Équilibré,
+  indicatif », reste 0, pour les anciens projets. ROI optionnel
+  simple : coût total, gain ou économie estimée par an, délai de
+  retour calculé en années et mois, pur indicatif.
+- Baromètre de santé, sur carte et fiche : jauge graphique à trois
+  zones avec aiguille, couleur globale vert / orange / rouge (neutre
+  si annulé), et trois signaux textuels — avancement des jalons,
+  délais tenus ou en retard, budget sous contrôle, proche de la
+  limite (85 %) ou en dérive — lisible sans dépendre uniquement de la
+  couleur, libellés et détails en toutes lettres.
+- Suivi : filtres par période, statut, responsable et archives,
+  totaux par période ; souvenirs (`projets_souvenirs`) en liens ou
+  références, sans images en base. Démo lecture seule, fiches
+  historiques affichées en virtuel sans écriture.
+- Hors périmètre de ce lot : diagramme de Gantt, dépendances entre
+  jalons, rappels, pièces jointes hébergées, répartition des coûts
+  entre membres.
+
 ## Limites du prototype
 
 - Pas de répartition entre participants, documents, checklist ni rappels.
 - Loisirs : pas de calendrier des séances, présences ni rappels dans ce lot.
+- Projets : pas de Gantt, dépendances entre jalons ni rappels dans ce lot ;
+  le baromètre et le ROI sont indicatifs.
 - Pas de photos hébergées : souvenirs en liens ou références seulement.
 - Pas de création d'opération depuis le module : on rattache l'existant.
 - Pas de plugins tiers, pas de marketplace, pas de signature de code.
-- Les anciens écrans Voyages et Loisirs restent dans le code mais ne
+- Les anciens écrans Projets, Voyages et Loisirs restent dans le code mais ne
   sont plus affichés : leur suppression complète viendra après
   validation des refontes.
 
