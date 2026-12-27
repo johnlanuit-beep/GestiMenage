@@ -1,9 +1,22 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.11.0",
+  "version_actuelle": "1.11.1",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.11.1",
+      "date": "2026-12-27",
+      "type": "correctif",
+      "titre": "Menu : branche Projets & Loisirs conditionnelle",
+      "resume": "La branche Projets & Loisirs du menu latéral ne s'affiche que si au moins un des trois plugins liés, Projets, Voyages ou Loisirs & activités, est activé dans les Paramètres.",
+      "nouveautes": [],
+      "ameliorations": [
+        "Aucun des trois plugins activé : la branche disparaît du menu, plus de famille vide.",
+        "Au moins un plugin activé : la branche s'affiche avec uniquement les entrées des modules activés."
+      ],
+      "correctifs": []
+    },
     {
       "version": "1.11.0",
       "date": "2026-12-27",

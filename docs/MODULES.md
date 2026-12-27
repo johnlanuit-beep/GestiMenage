@@ -65,6 +65,11 @@ Le cœur, de son côté :
 1. construit l'entrée de menu depuis le manifeste, uniquement si le
    module est activé pour le foyer, dans la famille déclarée, avec
    l'état actif visuel et l'ouverture de la famille ;
+   une famille du menu sans aucune entrée visible disparaît : la
+   branche Projets & Loisirs, par exemple, ne s'affiche que si au
+   moins un de ses trois plugins, Projets, Voyages ou Loisirs &
+   activités, est activé, et ne montre alors que les entrées des
+   modules activés ;
 2. insère le **fragment HTML** du module dans l'hôte générique
    `#moduleViewHost`, au centre du shell : barre latérale gauche,
    barre supérieure, fil d'Ariane, thème clair/sombre et palettes
