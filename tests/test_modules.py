@@ -1200,5 +1200,79 @@ class ModuleProjetsTests(unittest.TestCase):
 
 
 
+
+class MenuProjetsLoisirsConditionnelTests(unittest.TestCase):
+    """Branche Projets & Loisirs : visible seulement si un plugin est actif."""
+
+    @classmethod
+    def setUpClass(cls):
+        budget_app.app.config.update(TESTING=True, AUTH_REQUIRED=False)
+        cls.client = budget_app.app.test_client()
+
+    def setUp(self):
+        budget_app.app.config.update(AUTH_REQUIRED=False, DEMO_MODE=False)
+        with budget_app.connect_db() as db:
+            db.execute("DELETE FROM app_settings")
+
+    def _modules(self, payload=None):
+        if payload is not None:
+            response = self.client.put(
+                "/api/settings", json={"modules_enabled": payload})
+            self.assertEqual(response.status_code, 200)
+            settings = response.get_json()
+        else:
+            settings = self.client.get("/api/settings").get_json()
+        return {m["id"]: m for m in settings["modules"]}
+
+    def _actifs_branche(self, modules):
+        return [mid for mid in ("projets", "vacances", "loisirs")
+                if modules[mid]["enabled"]
+                and modules[mid]["integration"]["group"] == "projets"]
+
+    def test_branche_masquee_sans_module_affichee_des_le_premier(self):
+        # Les trois plugins vivent dans la famille « projets » du menu.
+        for manifest in plugins.manifests():
+            if manifest["id"] in ("projets", "vacances", "loisirs"):
+                self.assertEqual(manifest["integration"]["group"], "projets")
+        # Aucun activé : aucune entrée à injecter, branche absente.
+        self.assertEqual(self._actifs_branche(self._modules()), [])
+        # Un seul activé : branche présente avec cette seule entrée.
+        modules = self._modules({"vacances": True})
+        self.assertEqual(self._actifs_branche(modules), ["vacances"])
+        # Les trois activés : trois entrées.
+        modules = self._modules(
+            {"projets": True, "vacances": True, "loisirs": True})
+        self.assertEqual(self._actifs_branche(modules),
+                         ["projets", "vacances", "loisirs"])
+        # Désactivation du dernier actif : la branche disparaît à nouveau.
+        modules = self._modules(
+            {"projets": False, "vacances": False, "loisirs": False})
+        self.assertEqual(self._actifs_branche(modules), [])
+
+    def test_shell_masque_les_familles_sans_entree_visible(self):
+        page = self.client.get("/").get_data(as_text=True)
+        # La branche démarre masquée : pas de famille vide avant le
+        # chargement des modules, le JS la révèle si un plugin est actif.
+        self.assertIn(
+            'data-nav-group="projets" id="nav-group-projets" hidden', page)
+        app_js = (Path(__file__).resolve().parent.parent
+                  / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("function appliquerVisibiliteFamillesNav()", app_js)
+        self.assertIn(
+            "famille.querySelector('.nav-item:not([hidden])')", app_js)
+        # Réévaluée après injection des entrées plugin et après les
+        # options de sections du cœur.
+        self.assertGreaterEqual(
+            app_js.count("appliquerVisibiliteFamillesNav();"), 2)
+
+    def test_demo_branche_visible_modules_consultables(self):
+        budget_app.app.config.update(DEMO_MODE=True)
+        try:
+            modules = self._modules()
+            self.assertEqual(self._actifs_branche(modules),
+                             ["projets", "vacances", "loisirs"])
+        finally:
+            budget_app.app.config.update(DEMO_MODE=False)
+
 if __name__ == "__main__":
     unittest.main()

@@ -110,6 +110,18 @@ function familleDeLaVue(nom) {
   return famille ? (famille.dataset.navGroup || '') : '';
 }
 
+// Une famille du menu sans aucune entrée visible disparaît : c'est le
+// cas de Projets & Loisirs quand aucun des trois plugins (Projets,
+// Voyages, Loisirs & activités) n'est activé pour le foyer. Dès
+// qu'au moins un module de la famille est activé, la branche revient
+// avec uniquement les entrées des modules activés.
+function appliquerVisibiliteFamillesNav() {
+  $$('.nav-group').forEach(famille => {
+    const visible = famille.querySelector('.nav-item:not([hidden])');
+    famille.hidden = !visible;
+  });
+}
+
 function appliquerFamillesNav(forcees) {
   const stockees = { ...navFamillesStockees(), ...(forcees || {}) };
   const active = familleDeLaVue(state.vueActive || 'overview');
@@ -123,7 +135,7 @@ function appliquerFamillesNav(forcees) {
   });
   const global = $('#navToggleAll');
   if (global) {
-    const toutesOuvertes = $$('.nav-group').every(famille => !famille.classList.contains('is-collapsed'));
+    const toutesOuvertes = $$('.nav-group:not([hidden])').every(famille => !famille.classList.contains('is-collapsed'));
     global.textContent = toutesOuvertes ? 'Tout replier' : 'Tout déplier';
     global.setAttribute('aria-pressed', toutesOuvertes ? 'true' : 'false');
   }
@@ -169,6 +181,7 @@ function applySidebarOptions(options) {
   });
   // Si la vue en cours est masquée, l’application revient à la Vue d’ensemble.
   if (hideActive) setView('overview');
+  appliquerVisibiliteFamillesNav();
   const separator = $('.nav-separator');
   if (separator) separator.hidden = merged.projets === false && merged.voyages === false && merged.sante === false;
 }
@@ -284,6 +297,7 @@ function renderModuleNav(modules) {
     // blanche : Projets, Voyages, puis Loisirs & activités.
     group.appendChild(button);
   });
+  appliquerVisibiliteFamillesNav();
 }
 
 function applyModules(modules) {
