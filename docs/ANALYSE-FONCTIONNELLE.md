@@ -82,7 +82,7 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Ligne de paiement proposée avant l’échéance | 3 jours ouvrables |
 | Base par défaut de l’indice santé | 2013 |
 | Durée maximale d’un renting | 60 mois |
-| Lignes de code | `app.py` : 13873 · `static/js/app.js` : 12711 · `templates/index.html` : 1908 · `static/css/app.css` : 2294 · `tests/` : 8430 |
+| Lignes de code | `app.py` : 13962 · `static/js/app.js` : 12879 · `templates/index.html` : 1984 · `static/css/app.css` : 2333 · `tests/` : 8435 |
 <!-- AUTO:CONSTATS:END -->
 
 ## 2. Glossaire
@@ -285,19 +285,19 @@ L’application est une **page unique** : la barre latérale bascule entre les v
 | **Voyages** | `view-voyages` | VOYAGES DU FOYER & DES MEMBRES · Gestion des voyages · Historique et gestion des voyages — vacances, week-ends, city trips, voyages d’affaires ou familiaux — du ménage ou d’un membre : de… |
 | **—** | `view-module` | SUIVI MÉDICAL DE LA FAMILLE · Santé · Praticiens de la famille et ligne du temps médicale de chaque membre — pathologies, traitements, hospitalisations et suivis. Seuls les membres humain… |
 | **Santé** | `view-sante` | SUIVI MÉDICAL DE LA FAMILLE · Santé · Praticiens de la famille et ligne du temps médicale de chaque membre — pathologies, traitements, hospitalisations et suivis. Seuls les membres humain… |
-| **Assurances** | `view-assurances` | CONTRATS DU FOYER & DES MEMBRES · Assurances · Vue d’ensemble « hélicoptère » : ce que le ménage paie, pour qui et sur quoi il est réellement assuré. Compagnies, courtiers et agences, pol… |
+| **Protection** | `view-assurances` | CONTRATS DU FOYER & DES MEMBRES · Assurances · Vue d’ensemble « hélicoptère » : ce que le ménage paie, pour qui et sur quoi il est réellement assuré. Compagnies, courtiers et agences, pol… |
 | **Loisirs & activités** | `view-loisirs` | ABONNEMENTS & ACTIVITÉS DU FOYER · Loisirs & activités · Abonnements et loisirs du ménage ou d’un membre — sport, arts, cinéma, danse, activité extra-scolaire… : formule (abonnement, cart… |
 | **Aide** | `view-aide` | CENTRE D’AIDE · Aide · Chaque fiche répond à une question concrète : où trouver l’écran, ce qu’il montre, ce qu’il faut faire. |
 | **Nouveautés** | `view-nouveautes` | MISES À JOUR · Nouveautés · La ligne du temps des versions livrées : ce que vous avez gagné, ce qui s’est amélioré, ce qui a été corrigé. |
 | **Support** | `view-support` | SUPPORT · Support · Un bug, une demande de correction, une nouvelle fonctionnalité, une question : échangez directement avec l’éditeur et suivez le traitement jusqu’à la clôture. |
-| **Paramètres** | `view-parametres` | RÉGLAGES DE L’APPLICATION · Paramètres · Apparence de l’application, configuration des envois d’e-mails et gestion des courriers de location. |
+| **Paramètres** | `view-parametres` | RÉGLAGES DE L’APPLICATION · Paramètres · Les réglages sont rangés par thèmes : visuel, produit et budget, plugins, connexion et mail, données et base. Aucune tuile n’a disparu. |
 <!-- AUTO:VIEWS:END -->
 
 **Organisation du menu latéral.** Les entrées sont regroupées en **quatre familles** précédées d’un titre :
 
 1. **BUDGET DU FOYER** — Vue d’ensemble, Opérations, Récurrences.
 2. **FOYER & PATRIMOINE** — Mon ménage, Comptes, Patrimoine, Locations & rentes, Emprunts (option).
-3. **PROTECTION & SANTÉ** — Assurances (option), Santé (option).
+3. **PROTECTION & SANTÉ** — Protection (plugin), Santé (plugin) ; branche affichée seulement si au moins un des deux est activé.
 4. **PROJETS & LOISIRS** — Projets (option), Voyages (option), Loisirs & activités (option).
 
 **Paramètres** est descendu **au bas de la colonne** et séparé du reste par un **trait linéaire** (`.nav-settings .nav-separator`), au-dessus du bloc de compte et de la mention de confidentialité. Quand toutes les sections d’une famille sont masquées (options des sections), le titre de cette famille disparaît aussi. La partie des groupes défile si la hauteur de fenêtre est insuffisante.
@@ -879,9 +879,7 @@ Le panneau **OPÉRATIONS › Natures d’opération** liste, pour les **recettes
 
 #### 5.11.7 Options des sections latérales
 
-Le panneau **NAVIGATION › Options des sections** permet d’activer ou de masquer les sections facultatives du menu latéral :
-
-- **Emprunts** (activé par défaut), **Assurances** (activé par défaut), **Projets** (activé par défaut), **Voyages** (désactivé par défaut), **Loisirs & activités** (piloté par le plugin, désactivé par défaut) et **Santé** (activé par défaut).
+Le panneau **Visuel › Options des sections** (Paramètres par thèmes, § 5.29) permet d’activer ou de masquer la section facultative **Emprunts** du menu latéral. Les options **Projets**, **Voyages**, **Loisirs & activités**, **Protection** et **Santé** se pilotent dans le thème **Plugins** (§ 5.28).
 - Une section désactivée **disparaît du menu** ; ses données sont conservées et réapparaissent dès que l’option est réactivée. Si la vue en cours est masquée, l’application revient à la Vue d’ensemble. Lorsque toutes les sections d’une famille du menu sont masquées, le **titre de la famille** disparaît également.
 - **API** : `GET /api/settings` renvoie `sidebar_options` (objet booléen par section) et `sidebar_options_meta` (libellé, description, valeur par défaut). `PUT /api/settings` accepte `{"sidebar_options": {"voyages": true}}` : fusion avec les valeurs courantes ; clé inconnue ou valeur non booléenne → HTTP 400.
 
@@ -929,7 +927,7 @@ Ce document est conçu pour alimenter l’aide en ligne :
 
 ### 5.14 Santé — suivi médical des membres
 
-Écran **Santé** (menu latéral, option facultative **Santé** activée par défaut, réglable dans Paramètres › Options des sections comme Emprunts, Projets et Voyages — § 5.11.7). Il ne traite que les **membres humains** du foyer : les animaux sont exclus.
+Option **Santé** (menu latéral, famille *Protection & santé*, pilotée par le plugin Santé — § 5.28 ; active au premier passage si l’ancienne section l’était). Il ne traite que les **membres humains** du foyer : les animaux sont exclus.
 
 #### 5.14.1 Annuaire des praticiens de la famille
 
@@ -961,7 +959,7 @@ Quatre compteurs : **praticiens référencés**, **entrées médicales** (et nom
 
 ### 5.15 Assurances — contrats, primes et vue « hélicoptère »
 
-Écran **Assurances** (menu latéral, famille *Protection & santé*, option facultative **Assurances** activée par défaut, réglable dans Paramètres › Options des sections). Objectif : savoir **ce que l’on paie** et **sur quoi l’on est vraiment assuré**, pour le ménage comme pour un membre, sans saisir le contenu des contrats, et faire le **lien avec les dépenses mensuelles**.
+Option **Protection** (menu latéral, famille *Protection & santé*, pilotée par le plugin Protection — § 5.28 ; active au premier passage si l’ancienne section Assurances l’était). Objectif : savoir **ce que l’on paie** et **sur quoi l’on est vraiment assuré**, pour le ménage comme pour un membre, sans saisir le contenu des contrats, et faire le **lien avec les dépenses mensuelles**.
 
 #### 5.15.1 Interlocuteurs : compagnies, courtiers et agences
 
@@ -990,7 +988,7 @@ Quatre compteurs : **praticiens référencés**, **entrées médicales** (et nom
 
 ### 5.16 Loisirs & activités — module intégré, dossier par activité
 
-Option **Loisirs & activités** (menu latéral, famille *Projets & loisirs*) **pilotée par le plugin Loisirs**, désactivé par défaut, activable par foyer dans **Paramètres › Modules**, intégrée au shell sans page séparée. Elle refond l’ancien écran : les abonnements, cartes et cours déjà en base (`leisure_activities`, `leisure_history`) sont repris de façon idempotente et visibles à l’activation, coût historique annualisé affiché comme dépensé indicatif tant qu’aucune opération n’est rattachée. Désactivée, l’option disparaît sans perte.
+Option **Loisirs & activités** (menu latéral, famille *Projets & loisirs*) **pilotée par le plugin Loisirs**, désactivé par défaut, activable par foyer dans **Paramètres › Plugins**, intégrée au shell sans page séparée. Elle refond l’ancien écran : les abonnements, cartes et cours déjà en base (`leisure_activities`, `leisure_history`) sont repris de façon idempotente et visibles à l’activation, coût historique annualisé affiché comme dépensé indicatif tant qu’aucune opération n’est rattachée. Désactivée, l’option disparaît sans perte.
 
 Chaque activité est un **dossier** : type (Sport, Culture, Musique, Cours, Club, Sortie, Autre), membre concerné ou famille entière, **statut modifiable** (Idée, Inscrit, En cours, En pause, Terminé, Annulé) depuis carte et fiche, rythme ponctuel ou récurrent, jour, horaire, lieu, saison ou période, club ou organisateur, contact, numéro de membre, commentaires ; budget par saison ou par an ; **dépenses réelles rattachées de façon facultative**, sans double comptage avec Voyages ; **financement ouvert** typé (compte courant, épargne, compte commun, participation, remboursement mutuelle ou employeur, activité offerte, autre) avec écart financement moins dépenses ; **équilibre forcé** indicatif ; souvenirs en liens ; gestion complète modifier, supprimer, **archiver et désarchiver** (distinct du statut, hors totaux) ; filtres par période, membre et type, totaux et coût récurrent mensuel ; tuile **Activités en cours** sur la Vue d’ensemble. Hors périmètre : calendrier des séances, présences, rappels, répartition entre participants. Les fiches historiques ci-dessous restent la base de données de l’option.
 
@@ -1148,9 +1146,21 @@ Le menu de gauche est organisé en cinq **familles**. Chaque **légende de famil
 
 ### 5.27 Projets — module intégré, jalons attribués et baromètre de santé
 
-Option **Projets** (menu latéral, famille *Projets & loisirs*, en tête) **pilotée par le plugin Projets**, désactivé par défaut, activable par foyer dans **Paramètres › Modules**, intégrée au shell sans page séparée. Elle refond l'ancien écran (§ 5.8) : les projets déjà en base (`household_projects`, `project_steps`, `project_events`, `project_links`) sont repris de façon idempotente et visibles à l'activation, étapes reprises comme jalons, journal et liens visibles, **voyage lié compris** sans casser le lien voyage = projet ; dépensé historique affiché comme indicatif tant qu'aucune opération n'est rattachée, jamais additionné ; champs édités jamais écrasés par la resynchronisation. Désactivée, l'option disparaît sans perte, ancien écran compris. Création unifiée : la fiche historique est créée par le service du cœur.
+Option **Projets** (menu latéral, famille *Projets & loisirs*, en tête) **pilotée par le plugin Projets**, désactivé par défaut, activable par foyer dans **Paramètres › Plugins**, intégrée au shell sans page séparée. Elle refond l'ancien écran (§ 5.8) : les projets déjà en base (`household_projects`, `project_steps`, `project_events`, `project_links`) sont repris de façon idempotente et visibles à l'activation, étapes reprises comme jalons, journal et liens visibles, **voyage lié compris** sans casser le lien voyage = projet ; dépensé historique affiché comme indicatif tant qu'aucune opération n'est rattachée, jamais additionné ; champs édités jamais écrasés par la resynchronisation. Désactivée, l'option disparaît sans perte, ancien écran compris. Création unifiée : la fiche historique est créée par le service du cœur.
 
 Cadrage ménage, pas construction : chaque projet est un **dossier** — nom, **objectif en une phrase**, type (Maison, Jardin, Équipement, Administratif, Famille, Autre), responsable et membres concernés, dates de début et cible, priorité, **statut modifiable** (Idée, Planifié, En cours, En pause, Terminé, Annulé) depuis carte et fiche, contact, référence, commentaires ; **jalons attribués** (libellé, date cible, membre, état À faire / En cours / Fait, retard calculé, avancement en pourcentage) ; budget estimé facultatif, **dépenses réelles rattachées de façon facultative**, sans double comptage avec Voyages et Loisirs ; **financement ouvert** typé (épargne ou fonds propres, compte commun, emprunt ou crédit, prime ou aide, revente, participation, autre) avec écart financement moins dépenses ; **équilibre forcé** indicatif pour les anciens projets créés sans détails budgétaires ; **retour sur investissement** optionnel (coût total, gain ou économie estimée par an, délai de retour calculé, pur indicatif) ; **baromètre de santé** graphique sur carte et fiche — jauge à trois zones, couleur globale vert / orange / rouge, trois signaux textuels avancement, délais, budget, lisible sans la seule couleur ; souvenirs en liens ; gestion complète modifier, supprimer, **archiver et désarchiver** (distinct du statut, hors totaux) ; filtres par période, statut, responsable et archives, totaux ; tuile **Prochains jalons** sur la Vue d'ensemble. Hors périmètre : Gantt, dépendances entre jalons, rappels, pièces jointes hébergées. Les fiches historiques du § 5.8 restent la base de données de l'option.
+
+### 5.28 Protection et Santé — modules intégrés, dossiers et échéances
+
+Options **Protection** et **Santé** (menu latéral, famille *Protection & santé*) **pilotées par deux plugins**, intégrées au shell sans page séparée, activables par foyer dans **Paramètres › Plugins**. Elles refondent les anciennes options (§ 5.15 Assurances, § 5.14 Santé) : compagnies, polices, historique des contrats, praticiens et entrées médicales déjà en base sont repris de façon idempotente et visibles à l’activation, champs édités jamais écrasés par la resynchronisation, fiches supprimées sans résurrection. Au premier passage, l’activation de chaque plugin reprend l’ancien réglage de section (actif par défaut) ; ensuite le choix explicite dans Plugins fait foi. Désactivé, un plugin masque son entrée et ses routes répondent 403, données conservées ; **aucun des deux activé, la branche Protection & Santé disparaît**, un seul activé, elle ne montre que celui-là. Création unifiée par les services du cœur, aucune écriture directe dans ses tables ; démo lecture seule, fiches historiques en virtuel.
+
+**Protection** : dossier par police — intitulé, type, numéro, membre ou ménage, titulaire, compagnie, courtier, dates de début, fin et **renouvellement** (explicite ou anniversaire calculé, signalé à 60 jours), **prime** et équivalents mensuel/annuel, jour de paiement, nature liée, couverture, commentaires ; **statut modifiable** (Active, Suspendue, Résiliée, Échue) ; annuaire des compagnies et courtiers (contact, téléphone, e-mail, adresse, site) ; **historique du contrat** ; **documents en liens ou références** ; **dépenses rattachées facultatives** sans double comptage avec les quatre autres modules, primes théoriques et dépenses réelles jamais additionnées ; gestion complète créer, modifier, supprimer, **archiver et désarchiver** (distinct du statut, hors totaux) ; filtres statut, membre, type, archives et recherche ; tuile **Prochains renouvellements** sur la Vue d’ensemble.
+
+**Santé** : annuaire des **praticiens** (spécialité, cabinet, téléphone, e-mail, adresse, commentaires) et **ligne du temps médicale par membre** — type, statut modifiable (En cours, Terminé), dates de début, fin et **prochain suivi** (signalé à 60 jours), praticien, diagnostic, traitement, commentaires ; **documents en liens ou références** ; **dépenses rattachées facultatives** sans double comptage ; gestion complète créer, modifier, supprimer, archiver et désarchiver ; filtres statut, membre, type, archives et recherche ; accès filtré par membre depuis Mon ménage ; tuile **Prochains suivis** sur la Vue d’ensemble. Hors périmètre : rappels automatiques, pièces jointes hébergées. Les fiches historiques des § 5.14 et 5.15 restent la base de données des options.
+
+### 5.29 Paramètres par thèmes
+
+L’écran **Paramètres** range ses dix tuiles en **cinq thèmes**, un thème ouvert à la fois, cartes de vue d’ensemble avec compteur de tuiles et **recherche d’un réglage** insensible aux accents (« pivot », « palette », « SMTP », « sauvegarde ») : **Visuel** (Options des sections, Thème de l’application, Palette de couleurs), **Produit et budget** (Début du mois budgétaire, Natures d’opération, Gestion des lettres et documents location), **Plugins** (activation par foyer des cinq modules), **Connexion et mail** (Configuration Email SMTP, Connexion à l’application), **Données et base** (Sauvegarde de la base de données). Aucune tuile ni fonction ne disparaît ; les anciens identifiants de panneaux restent valides en lien direct (`#parametres/settingsModulesPanel`), comme les liens par thème (`#parametres/theme-visuel`, `theme-produit`, `theme-plugins`, `theme-connexion`, `theme-donnees`). La démo reste en lecture seule : navigation et recherche consultables, enregistrements refusés.
 
 ## 6. Règles de gestion transverses
 

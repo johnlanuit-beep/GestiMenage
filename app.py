@@ -2377,7 +2377,7 @@ def _compute_alerts(db: sqlite3.Connection) -> list[dict]:
                 "assurance_echeance", "info", "assurance_echeance",
                 f"{len(rows)} police{'s' if len(rows) > 1 else ''} arrivée{'s' if len(rows) > 1 else ''} à échéance",
                 f"{names} : la date de fin est dépassée alors que la police est toujours « Active ». Vérifiez si elle a été renouvelée.",
-                "assurances", "Ouvrir Assurances"))
+                "protection", "Ouvrir Protection"))
     except Exception:
         pass
 
@@ -9617,8 +9617,16 @@ def _modules_payload(db: sqlite3.Connection) -> list[dict]:
         loaded = bool(entry.get("loaded", manifest.get("loaded")))
         if _demo_mode() and manifest.get("demo_enabled"):
             enabled = loaded
+        elif manifest["id"] in raw:
+            enabled = loaded and bool(raw.get(manifest["id"]))
+        elif manifest["id"] in ("protection", "sante"):
+            # Reprise de l'ancienne option latérale : Assurances et Santé
+            # étaient actives par défaut, elles ne disparaissent pas au
+            # passage en plugins tant que le foyer n'a pas tranché.
+            legacy_key = "assurances" if manifest["id"] == "protection" else "sante"
+            enabled = loaded and bool(_sidebar_options(db).get(legacy_key))
         else:
-            enabled = loaded and bool(raw.get(manifest["id"], manifest.get("default_enabled", False)))
+            enabled = loaded and bool(manifest.get("default_enabled", False))
         payload.append({
             "id": manifest["id"],
             "label": manifest.get("label", manifest["id"]),
@@ -13840,6 +13848,83 @@ def _module_create_project_history(db: sqlite3.Connection, fields: dict) -> dict
     return record or {"id": cursor.lastrowid}
 
 
+def _module_protection_history(db: sqlite3.Connection) -> dict:
+    """Service cœur (lecture seule) : historique Assurances.
+
+    Le module Protection refond l'ancienne section en une seule option :
+    compagnies, polices et historique des contrats sont repris sans
+    écrire dans les tables du cœur.
+    """
+    return {
+        "section_enabled": bool(_sidebar_options(db).get("assurances")),
+        "companies": _insurance_company_rows(db),
+        "policies": _insurance_policy_rows(db),
+    }
+
+
+def _module_create_protection_history(db: sqlite3.Connection, kind: str, fields: dict) -> dict:
+    """Service cœur : crée la fiche historique d'une compagnie ou police."""
+    if kind == "company":
+        clean = _insurance_company_payload(fields)
+        columns = INSURANCE_COMPANY_COLUMNS
+        cursor = db.execute(
+            f"INSERT INTO insurance_companies({', '.join(columns)}) "
+            f"VALUES({', '.join('?' for _ in columns)})",
+            tuple(clean[column] for column in columns),
+        )
+        return next((row for row in _insurance_company_rows(db)
+                     if row["id"] == cursor.lastrowid), {"id": cursor.lastrowid})
+    if kind == "policy":
+        clean = _insurance_policy_payload(fields)
+        columns = INSURANCE_POLICY_COLUMNS
+        cursor = db.execute(
+            f"INSERT INTO insurance_policies({', '.join(columns)}) "
+            f"VALUES({', '.join('?' for _ in columns)})",
+            tuple(clean[column] for column in columns),
+        )
+        return next((row for row in _insurance_policy_rows(db)
+                     if row["id"] == cursor.lastrowid), {"id": cursor.lastrowid})
+    raise ValueError("Type de fiche Protection inconnu.")
+
+
+def _module_sante_history(db: sqlite3.Connection) -> dict:
+    """Service cœur (lecture seule) : historique Santé.
+
+    Praticiens et ligne du temps médicale sont repris par le module
+    sans écrire dans les tables du cœur.
+    """
+    return {
+        "section_enabled": bool(_sidebar_options(db).get("sante")),
+        "practitioners": _practitioner_rows(db),
+        "records": _health_record_rows(db),
+    }
+
+
+def _module_create_sante_history(db: sqlite3.Connection, kind: str, fields: dict) -> dict:
+    """Service cœur : crée la fiche historique d'un praticien ou d'une entrée."""
+    if kind == "practitioner":
+        clean = _practitioner_payload(fields)
+        columns = PRACTITIONER_COLUMNS
+        cursor = db.execute(
+            f"INSERT INTO health_practitioners({', '.join(columns)}) "
+            f"VALUES({', '.join('?' for _ in columns)})",
+            tuple(clean[column] for column in columns),
+        )
+        return next((row for row in _practitioner_rows(db)
+                     if row["id"] == cursor.lastrowid), {"id": cursor.lastrowid})
+    if kind == "record":
+        clean = _health_record_payload(fields)
+        columns = HEALTH_RECORD_COLUMNS
+        cursor = db.execute(
+            f"INSERT INTO health_records({', '.join(columns)}) "
+            f"VALUES({', '.join('?' for _ in columns)})",
+            tuple(clean[column] for column in columns),
+        )
+        return next((row for row in _health_record_rows(db)
+                     if row["id"] == cursor.lastrowid), {"id": cursor.lastrowid})
+    raise ValueError("Type de fiche Santé inconnu.")
+
+
 # Modules internes en liste blanche (voir plugins/__init__.py et docs/MODULES.md).
 # Un module qui échoue à se charger est signalé et n'empêche pas le démarrage.
 plugins.register_modules(app, plugins.ModuleContext(
@@ -13860,6 +13945,10 @@ plugins.register_modules(app, plugins.ModuleContext(
     list_members=_module_members,
     list_project_history=_module_project_history,
     create_project_history=_module_create_project_history,
+    list_protection_history=_module_protection_history,
+    create_protection_history=_module_create_protection_history,
+    list_sante_history=_module_sante_history,
+    create_sante_history=_module_create_sante_history,
 ))
 
 init_db_all()

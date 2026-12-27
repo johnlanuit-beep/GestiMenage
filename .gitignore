@@ -15,3 +15,5 @@ _*
 !plugins/vacances/__init__.py
 !plugins/loisirs/__init__.py
 !plugins/projets/__init__.py
+!plugins/protection/__init__.py
+!plugins/sante/__init__.py

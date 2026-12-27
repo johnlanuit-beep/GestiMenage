@@ -1,0 +1,72 @@
+{# Fragment Protection intégré au shell : aucun <html>, aucun style propre. #}
+<div class="module-view module-protection" data-module-view="protection">
+  <div data-protection-root>
+    <div class="page-heading">
+      <div>
+        <p class="eyebrow">PROTECTION &amp; SANTÉ · OPTION PROTECTION</p>
+        <h1>Protection</h1>
+        <p class="page-subtitle">Compagnies, courtiers et polices d’assurance du foyer : primes, échéances, renouvellements et historique des contrats.</p>
+      </div>
+      <button type="button" class="button button-primary" data-protection-new-policy><span class="plus">+</span>Ajouter une police</button>
+    </div>
+    <section class="panel property-empty"><div class="empty-state">
+      <div class="empty-illustration">🛡</div><strong>Chargement des assurances…</strong>
+      <span>La vue Protection se charge dans GestiMénage.</span>
+    </div></section>
+  </div>
+
+  <dialog class="modal modal-wide module-protection-modal" data-protection-policy-dialog aria-labelledby="protectionPolicyDialogTitle">
+    <form data-protection-policy-form novalidate>
+      <div class="modal-head"><div>
+        <span class="section-kicker">OPTION PROTECTION</span>
+        <h2 id="protectionPolicyDialogTitle" data-protection-policy-dialog-title>Nouvelle police</h2>
+      </div><button type="button" class="icon-button" data-protection-close aria-label="Fermer">×</button></div>
+      <div class="modal-body"><div class="form-grid">
+        <label class="field field-wide"><span>Intitulé de la police</span><input name="label" required maxlength="140" placeholder="Ex. Habitation familiale"></label>
+        <label class="field"><span>Type de police</span><select name="policy_type" data-protection-policy-types></select></label>
+        <label class="field"><span>N° de police</span><input name="policy_number" maxlength="80"></label>
+        <label class="field"><span>Membre concerné</span><select name="member_id" data-protection-member-select><option value="">Ménage entier</option></select></label>
+        <label class="field"><span>Titulaire</span><input name="holder_name" maxlength="140"></label>
+        <label class="field"><span>Compagnie</span><select name="compagnie_id" data-protection-company-select><option value="">À définir</option></select></label>
+        <label class="field"><span>Courtier</span><select name="courtier_id" data-protection-broker-select><option value="">À définir</option></select></label>
+        <label class="field"><span>Souscription</span><input name="start_date" type="date"></label>
+        <label class="field"><span>Fin / échéance</span><input name="end_date" type="date"></label>
+        <label class="field"><span>Renouvellement</span><input name="renewal_date" type="date"></label>
+        <label class="field"><span>Statut</span><select name="status"><option>Active</option><option>Suspendue</option><option>Résiliée</option><option>Échue</option></select></label>
+        <label class="field"><span>Prime (€)</span><input name="premium" type="number" step="0.01" min="0" value="0"></label>
+        <label class="field"><span>Fréquence</span><select name="frequency"><option>Mensuel</option><option>Trimestriel</option><option>Semestriel</option><option>Annuel</option><option>Unique</option></select></label>
+        <label class="field"><span>Jour de paiement</span><input name="payment_day" type="number" min="1" max="31" value="1"></label>
+        <label class="field"><span>Nature d’opération</span><input name="category" maxlength="60" placeholder="Ex. Assurances"></label>
+        <label class="field field-wide"><span>Couverture</span><textarea name="coverage" maxlength="1600" rows="3" placeholder="Garanties, franchises, bénéficiaires…"></textarea></label>
+        <label class="field field-wide"><span>Commentaires</span><textarea name="notes" maxlength="1200" rows="3"></textarea></label>
+      </div><p class="form-error" data-protection-policy-form-error role="alert"></p></div>
+      <div class="modal-foot">
+        <button type="button" class="button button-quiet" data-protection-close>Annuler</button>
+        <button type="submit" class="button button-primary" data-protection-policy-submit>Créer la police</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal modal-wide module-protection-modal" data-protection-company-dialog aria-labelledby="protectionCompanyDialogTitle">
+    <form data-protection-company-form novalidate>
+      <div class="modal-head"><div>
+        <span class="section-kicker">INTERLOCUTEURS ASSURANCE</span>
+        <h2 id="protectionCompanyDialogTitle" data-protection-company-dialog-title>Nouvelle société</h2>
+      </div><button type="button" class="icon-button" data-protection-company-close aria-label="Fermer">×</button></div>
+      <div class="modal-body"><div class="form-grid">
+        <label class="field field-wide"><span>Nom</span><input name="name" required maxlength="120" placeholder="Ex. Ethias, Courtier Verstraete…"></label>
+        <label class="field"><span>Type</span><select name="company_type"><option>Assureur</option><option>Courtier</option><option>Agence</option><option>Banque / bancassurance</option><option>Comparateur</option><option>Autre</option></select></label>
+        <label class="field"><span>Contact</span><input name="contact_name" maxlength="120"></label>
+        <label class="field"><span>Téléphone</span><input name="phone" maxlength="40"></label>
+        <label class="field"><span>E-mail</span><input name="email" type="email" maxlength="120"></label>
+        <label class="field field-wide"><span>Adresse</span><input name="address" maxlength="240"></label>
+        <label class="field field-wide"><span>Site web</span><input name="website" maxlength="200"></label>
+        <label class="field field-wide"><span>Commentaires</span><textarea name="notes" maxlength="1000" rows="3"></textarea></label>
+      </div><p class="form-error" data-protection-company-form-error role="alert"></p></div>
+      <div class="modal-foot">
+        <button type="button" class="button button-quiet" data-protection-company-close>Annuler</button>
+        <button type="submit" class="button button-primary" data-protection-company-submit>Créer la société</button>
+      </div>
+    </form>
+  </dialog>
+</div>

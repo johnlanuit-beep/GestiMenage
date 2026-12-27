@@ -33,6 +33,8 @@ ALLOWED_MODULES = {
     "projets": "plugins.projets",
     "vacances": "plugins.vacances",
     "loisirs": "plugins.loisirs",
+    "protection": "plugins.protection",
+    "sante": "plugins.sante",
 }
 
 
@@ -65,6 +67,14 @@ class ModuleContext:
     # liens (dont voyage lié) compris.
     list_project_history: Callable = lambda db: {"section_enabled": False, "projects": []}
     create_project_history: Callable = None
+    # Historiques Protection (assurances) et Santé du cœur, en lecture
+    # seule ; création unifiée par le cœur, jamais d'écriture directe.
+    list_protection_history: Callable = lambda db: {
+        "section_enabled": False, "companies": [], "policies": []}
+    create_protection_history: Callable = None
+    list_sante_history: Callable = lambda db: {
+        "section_enabled": False, "practitioners": [], "records": []}
+    create_sante_history: Callable = None
 
 
 def _version_tuple(value: str) -> tuple[int, ...]:

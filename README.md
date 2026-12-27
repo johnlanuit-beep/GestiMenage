@@ -296,7 +296,7 @@ L’écran **Projets** (menu latéral, **sous Emprunts**, séparé par un trait)
 
 ## Voyages du ménage et des membres (option facultative)
 
-L’option **Voyages** (menu latéral, sous Projets) est **pilotée par le plugin Voyages**, désactivé par défaut : activez-la dans **Paramètres › Modules**. Activée, elle affiche les voyages passés, en cours et à venir, données déjà en base reprises ; désactivée, toute l’option disparaît, données conservées. Les fiches historiques décrites ci-dessous (statuts, projet lié, souvenirs) restent la base de données de l’option refondue.
+L’option **Voyages** (menu latéral, sous Projets) est **pilotée par le plugin Voyages**, désactivé par défaut : activez-la dans **Paramètres › Plugins**. Activée, elle affiche les voyages passés, en cours et à venir, données déjà en base reprises ; désactivée, toute l’option disparaît, données conservées. Les fiches historiques décrites ci-dessous (statuts, projet lié, souvenirs) restent la base de données de l’option refondue.
 
 - **Champs** : nom, **destination** et **pays**, **type de voyage**, **périmètre** (commun au foyer ou membre), **dates de départ et de retour**, **budget prévu** et **montant dépensé**, **nombre de voyageurs**, **moyen de transport**, **statut** (Projet, En cours, Terminé, Annulé), **note** de 0 à 5 étoiles et note libre.
 - **Calculs** : durée en **jours** et **nuits**, reste à dépenser, part du budget consommée et **dépassement** signalé si le dépensé dépasse le budget. La carte affiche une jauge de budget (corail en dépassement).
@@ -307,15 +307,17 @@ L’option **Voyages** (menu latéral, sous Projets) est **pilotée par le plugi
 - **Souvenirs** : un voyage **Terminé** ou **Annulé** reste affiché à titre informatif (badge « Souvenir », bordure pointillée, note en étoiles, notes) sans analyse de financement.
 - **Suppression** : supprimer un voyage supprime le projet qu’il a créé ; un projet préexistant (voyage créé par l’automatisation d’un projet) est conservé. Supprimer un projet supprime le voyage lié. Un projet de type Voyage peut aussi créer le voyage automatiquement (bouton **⚙ Automatiser** du projet).
 
-## Modules internes : options Projets, Voyages et Loisirs & activités
+## Modules internes : Projets, Voyages, Loisirs & activités, Protection et Santé
 
-GestiMénage peut grandir par **modules internes enfichables**, activables par foyer dans **Paramètres › Modules**, sans alourdir le cœur famille, ménage et comptes. Seuls les modules livrés avec l’application et présents dans la liste blanche du code sont chargés ; aucun plugin tiers téléchargé n’est exécuté. Un module désactivé disparaît du menu et de la Vue d’ensemble, ses données sont conservées, et un module en erreur n’empêche pas l’application de démarrer. Architecture et contrat : [docs/MODULES.md](docs/MODULES.md).
+GestiMénage peut grandir par **modules internes enfichables**, activables par foyer dans **Paramètres › Plugins**, sans alourdir le cœur famille, ménage et comptes. Seuls les modules livrés avec l’application et présents dans la liste blanche du code sont chargés ; aucun plugin tiers téléchargé n’est exécuté. Un module désactivé disparaît du menu et de la Vue d’ensemble, ses données sont conservées, et un module en erreur n’empêche pas l’application de démarrer. Architecture et contrat : [docs/MODULES.md](docs/MODULES.md).
 
 Deuxième module, **Voyages** (désactivé par défaut) : refonte de l’ancien écran Voyages en une seule option pilotée par le plugin, **intégrée dans l’application** — barre latérale visible, mêmes cartes, badges, jauges et formulaires que le reste de GestiMénage, sans page supplémentaire. Activée, elle affiche les voyages passés, en cours et à venir, données déjà en base reprises sans perte, avec **dépensé et reste calculés depuis les opérations réelles rattachées** — on rattache une dépense déjà encodée au lieu de ressaisir un montant, donc aucun double comptage — et tuile « Prochain voyage » sur la Vue d’ensemble. Chaque voyage est un **dossier complet** : statut modifiable (Idée à Terminé), modification, suppression et archivage (distinct du statut : hors liste et totaux, consultable dans Archives, désarchivage sans perte), **sources de financement ouvertes** même hors base (voyage gagné, emprunt, épargne, compte commun non renseigné) avec rattachement facultatif à une opération ou un compte, **équilibre forcé** indicatif pour les voyages anciens non traçables, **étapes** avec budgets, infos pratiques (agence, compagnie, aéroports, réservation, commentaires) et souvenirs en liens d’albums. Désactivée, toute l’option disparaît, données conservées.
 
 Premier module de la famille, **Projets** (désactivé par défaut, même approche) : refonte de l’ancien écran Projets en une seule option pilotée par le plugin, intégrée au shell, en tête de **Projets & Loisirs**. Gestion de projet dans un cadre ménage : objectif concret en une phrase, type (Maison, Jardin, Équipement, Administratif, Famille, Autre), responsable et membres concernés, statut modifiable (Idée, Planifié, En cours, En pause, Terminé, Annulé), **jalons attribués** avec date cible, membre et retard calculé, budget estimé et dépenses réelles rattachées de façon facultative sans double comptage avec Voyages et Loisirs, **financement ouvert** (épargne, compte commun, emprunt, prime ou aide, revente, participation…), **équilibre forcé** indicatif pour les anciens projets sans détails, **retour sur investissement** optionnel (coût total, gain estimé par an, délai de retour indicatif), **baromètre graphique de santé** sur carte et fiche (avancement, délais, budget, en vert / orange / rouge avec libellés textuels), souvenirs en liens, gestion complète modifier, supprimer, archiver, filtres par période, statut et responsable, et tuile « Prochains jalons » sur la Vue d’ensemble. Les projets déjà en base, leurs étapes, leur suivi et leurs liens — voyage lié compris — sont repris sans perte ; désactivée, l’option disparaît, données conservées.
 
 Troisième module, **Loisirs & activités** (désactivé par défaut, même approche) : refonte de l’ancien écran en une seule option pilotée par le plugin, intégrée au shell. Chaque activité est un **dossier** : type (Sport, Culture, Musique, Cours, Club, Sortie, Autre), membre concerné ou famille entière, statut modifiable (Idée, Inscrit, En cours, En pause, Terminé, Annulé), rythme ponctuel ou récurrent avec jour, horaire, lieu et saison, budget par saison ou par an, dépenses réelles rattachées de façon facultative, **financement ouvert** (participation, remboursement mutuelle ou employeur, activité offerte, compte commun…), **équilibre forcé** indicatif, souvenirs en liens, gestion complète modifier, supprimer, archiver, filtres par période, membre et type, et tuile « Activités en cours » sur la Vue d’ensemble. Les abonnements, cartes et cours déjà en base, avec leur historique, sont repris sans perte ; désactivée, l’option disparaît, données conservées.
+
+Quatrième et cinquième modules, **Protection** et **Santé** (même approche, famille *Protection & santé*) : refonte des anciennes options Assurances et Santé en deux plugins intégrés au shell. Au premier passage, leur activation reprend l’ancien réglage des sections (actives par défaut) ; ensuite, elle se pilote dans **Paramètres › Plugins**. La branche Protection & Santé ne s’affiche que si au moins un des deux plugins est activé. **Protection** : compagnies et courtiers, dossier par police (type, numéro, membre, titulaire, dates, renouvellement, prime et équivalents mensuel/annuel, couverture), statut modifiable, historique du contrat, documents en liens, dépenses rattachées facultatives sans double comptage — primes théoriques et dépenses réelles jamais additionnées —, gestion complète modifier, supprimer, archiver, filtres et tuile « Prochains renouvellements ». **Santé** : praticiens de la famille, ligne du temps médicale par membre (type, statut, dates, prochain suivi, diagnostic, traitement), documents en liens, dépenses rattachées facultatives, gestion complète, filtres par membre et type, accès filtré depuis Mon ménage et tuile « Prochains suivis ». Les compagnies, polices, historique, praticiens et entrées déjà en base sont repris sans perte ; désactivée, chaque option disparaît, données conservées.
 
 ## Portraits, arbre de la famille et animaux du foyer
 
@@ -331,9 +333,9 @@ Dans **Mon ménage**, le panneau **Évènements de vie du ménage** garde la tra
 
 Le bouton × d’un membre ouvre la fenêtre **Faire quitter le foyer** : date, **motif** (Départ volontaire, Études / indépendance, Mise en couple, Séparation, Décès, Autre) et note. Le membre devient inactif, ses comptes sont archivés, sa part de copropriété est retirée et un évènement est consigné automatiquement avec le ton correspondant (études et mise en couple = heureux, décès et séparation = triste).
 
-## Assurances : contrats, primes et vue « hélicoptère »
+## Protection (assurances) : contrats, primes et vue « hélicoptère »
 
-L’écran **Assurances** (menu latéral, famille *Protection & santé*, option activée par défaut dans Paramètres › Options des sections) répond à deux questions : **ce que l’on paie** et **sur quoi l’on est vraiment assuré**.
+L’option **Protection** (menu latéral, famille *Protection & santé*, pilotée par le plugin Protection dans Paramètres › Plugins ; active au premier passage si l’ancienne section Assurances l’était) répond à deux questions : **ce que l’on paie** et **sur quoi l’on est vraiment assuré**.
 
 - **Compagnies, courtiers & agences** : assureur, courtier, agence, banque / bancassurance, comparateur — contact, téléphone, e-mail, adresse, site, notes.
 - **Polices** du ménage ou d’un membre : type parmi **Assurance vie, Assurance décès, Incendie, Habitation / Maison, Perte de salaire, Garantie de revenu, Assurance groupe, Assurance complémentaire (hospitalisation), Voiture / Véhicule, Assistance mobilité, Assistance juridique, Protection juridique, Assurance voyage, Assurance animaux, Assurance scolaire, Épargne-pension, Autre** ; numéro de police, souscripteur, assureur, courtier, **prime** et **fréquence** (mensuel, trimestriel, semestriel, annuel, unique), jour de paiement, statut (active, suspendue, résiliée, échue), dates, **garanties principales** (« sur quoi je suis assuré »), nature d’opération liée et notes.
@@ -343,7 +345,7 @@ L’écran **Assurances** (menu latéral, famille *Protection & santé*, option 
 
 ## Loisirs & activités : abonnements, cartes et cours
 
-L’option **Loisirs & activités** (menu latéral, famille *Projets & loisirs*) est **pilotée par le plugin Loisirs**, désactivé par défaut : activez-la dans **Paramètres › Modules**. Elle gère les abonnements et loisirs du ménage ou d’un membre ; les fiches historiques décrites ci-dessous restent la base de données de l’option refondue.
+L’option **Loisirs & activités** (menu latéral, famille *Projets & loisirs*) est **pilotée par le plugin Loisirs**, désactivé par défaut : activez-la dans **Paramètres › Plugins**. Elle gère les abonnements et loisirs du ménage ou d’un membre ; les fiches historiques décrites ci-dessous restent la base de données de l’option refondue.
 
 - **Catégories** : Sport, Arts, Cinéma, Danse, Activité extra-scolaire, Abonnement, Autre. **Formules** : Abonnement, Carte de fidélité, Cours, Stage, Entrée libre, Autre.
 - **Champs** : organisme / club, lieu, adresse, téléphone, site, **coût** et **fréquence** (mensuel, trimestriel, semestriel, annuel, par séance, unique), **budget consacré** sur l’année, nature d’opération liée, statut (actif, en pause, terminé, résilié), dates et notes.
@@ -352,7 +354,7 @@ L’option **Loisirs & activités** (menu latéral, famille *Projets & loisirs*)
 
 ## Santé : praticiens et ligne du temps médicale
 
-L’écran **Santé** (menu latéral, option activée par défaut dans Paramètres › Options des sections) suit la santé des **membres humains** du foyer :
+L’option **Santé** (menu latéral, famille *Protection & santé*, pilotée par le plugin Santé dans Paramètres › Plugins ; active au premier passage si l’ancienne section Santé l’était) suit la santé des **membres humains** du foyer :
 
 - **Praticiens de la famille** : médecin traitant, généraliste, spécialiste, pédiatre, kinésithérapeute, dentiste, ophtalmologue… avec spécialité, lieu, téléphone, e-mail, adresse et notes. Retirer un praticien conserve les entrées du suivi qui le mentionnaient.
 - **Ligne du temps médicale par membre** : pour chaque membre, les **pathologies, maladies, traitements, hospitalisations, chirurgies, vaccinations, allergies et suivis** — avec dates de début et de fin, statut (en cours / terminé), praticien, diagnostic, traitement suivi et notes. Filtres par membre et par type, recherche plein texte ; les suivis en cours s’affichent en premier.
@@ -361,7 +363,7 @@ L’écran **Santé** (menu latéral, option activée par défaut dans Paramètr
 
 ## Menu latéral et options des sections
 
-Le menu latéral est organisé en **cinq familles** : **BUDGET DU FOYER** (Vue d’ensemble, Opérations, Récurrences), **FOYER & PATRIMOINE** (Mon ménage, Comptes, Patrimoine, Locations & rentes, Emprunts), **PROTECTION & SANTÉ** (Assurances, Santé), **PROJETS & LOISIRS** (Projets, Voyages, Loisirs & activités) et **AIDE & SUPPORT** (Aide, Nouveautés, Support). **Paramètres** est placé **au fond de la colonne**, séparé du reste par un **trait linéaire**.
+Le menu latéral est organisé en **cinq familles** : **BUDGET DU FOYER** (Vue d’ensemble, Opérations, Récurrences), **FOYER & PATRIMOINE** (Mon ménage, Comptes, Patrimoine, Locations & rentes, Emprunts), **PROTECTION & SANTÉ** (Protection, Santé — branche affichée seulement si au moins un des deux plugins est activé), **PROJETS & LOISIRS** (Projets, Voyages, Loisirs & activités) et **AIDE & SUPPORT** (Aide, Nouveautés, Support). **Paramètres** est placé **au fond de la colonne**, séparé du reste par un **trait linéaire**.
 
 ### Replier une famille d’options (panneau latéral allégé)
 
@@ -378,7 +380,7 @@ prochaine visite.
 - Rien n’est envoyé au serveur : c’est une préférence d’affichage, sans effet sur les données ni sur les
   options des sections.
 
-Le panneau **Navigation › Options des sections** active ou masque les sections facultatives : **Emprunts** (activé), **Assurances** (activé), **Projets** (activé), **Voyages** (désactivé par défaut), **Loisirs & activités** (activé) et **Santé** (activé par défaut). Une section désactivée disparaît du menu ; ses données sont conservées et réapparaissent dès que l’option est réactivée. Si la vue affichée est masquée, l’application revient à la Vue d’ensemble ; le titre d’une famille dont toutes les sections sont masquées disparaît.
+Le panneau **Visuel › Options des sections** active ou masque la section facultative **Emprunts**. Les options **Projets**, **Voyages**, **Loisirs & activités**, **Protection** et **Santé** se pilotent dans le thème **Plugins** des Paramètres. Une section ou un plugin désactivé disparaît du menu ; ses données sont conservées et réapparaissent dès la réactivation. Si la vue affichée est masquée, l’application revient à la Vue d’ensemble ; le titre d’une famille sans aucune entrée visible disparaît.
 
 ## Multi-clients : un espace et une base par client
 
@@ -609,9 +611,17 @@ Les **transferts entre comptes du ménage** sont comptés selon leur effet sur l
 
 Le **montant sur compte** saisi au 1er du premier mois de la période est intégré aux totaux de la Vue d’ensemble : positif, il est traité comme la **première entrée** de la période ; négatif, il est traité comme une **dette** (première sortie). La tuile **RECETTES** ou **DÉPENSES** le précise dans sa légende (« dont 425,00 € de montant sur compte » / « dont 300,00 € de dette »), et la répartition par catégorie comporte la part correspondante (« Montant sur compte » ou « Dette (montant sur compte) »). Ainsi **recettes − dépenses = SOLDE DU COMPTE**, toujours exactement, et pour un mois ce solde est identique à celui affiché dans l’écran Opérations (par exemple `9 786,92 € − 9 788,64 € = −1,72 €` pour décembre, soit `425,00 € + 9 361,92 € − 9 788,64 €`). Le survol de la valeur affiche le calcul détaillé. Sans montant sur compte saisi pour le premier mois de la période, il vaut 0 € et rien n’est ajouté.
 
-## Paramètres : thème, palettes de couleurs, configuration e-mail et courriers de location
+## Paramètres par thèmes
 
-L’écran **Paramètres** (dernière entrée du menu) regroupe les réglages de l’application, enregistrés localement dans la base SQLite :
+L’écran **Paramètres** (dernière entrée du menu) regroupe les réglages de l’application, enregistrés localement dans la base SQLite, rangés en **cinq thèmes** — un thème ouvert à la fois, cartes de vue d’ensemble et **recherche d’un réglage** (ex. « pivot », « palette », « SMTP », « sauvegarde ») :
+
+- **Visuel** : Options des sections (menu latéral), Thème de l’application, Palette de couleurs.
+- **Produit et budget** : Début du mois budgétaire (pivot), Natures d’opération, Gestion des lettres et documents location.
+- **Plugins** : activation par foyer des cinq modules (Projets, Voyages, Loisirs & activités, Protection, Santé).
+- **Connexion et mail** : Configuration Email (SMTP), Connexion à l’application.
+- **Données et base** : Sauvegarde de la base de données.
+
+Liens directs : `#parametres/theme-visuel`, `#parametres/theme-produit`, `#parametres/theme-plugins`, `#parametres/theme-connexion`, `#parametres/theme-donnees`. Le détail des tuiles suit :
 
 - **Thème de l’application** : basculez entre le thème **Clair** et le thème **Sombre** (fond noir, accents verts). Le choix s’applique immédiatement à toute l’interface et reste mémorisé sur l’appareil et dans l’application ; la page se rouvre directement dans le thème enregistré.
 - **Palette de couleurs** (tuile placée sous le thème) : choisissez un **trio de couleurs** — le fond, la teinte douce et l’accent — parmi **Émeraude** (Blanc · Vert tendre · Émeraude, la palette d’origine), **Rose poudré** (Blanc · Rose pâle · Rouge framboise), **Lavande** (Blanc · Lilas pâle · Violet), **Ambre** (Blanc · Crème dorée · Cuivre), **Océan** (Blanc · Bleu pâle · Bleu profond) ou composez une **palette personnalisée** : le bouton « Personnalisée » ouvre trois sélecteurs de couleur — **Accent** (boutons, liens, sélections), **Teinte douce** (fonds des encarts, bordures) et **Foncée** (barre latérale, surfaces foncées) — chacun avec un code `#RRGGBB` modifiable. La première fois, la palette personnalisée démarre avec les trois couleurs de la palette affichée ; vos trois couleurs sont ensuite **conservées** : en revenant sur « Personnalisée » après une autre palette, après un changement d’écran ou un rechargement, ce sont vos couleurs qui sont restaurées (jamais remplacées par celles de la palette affichée). Les réglages s’appliquent en direct (aperçu immédiat) et sont enregistrés automatiquement (dès la fermeture du sélecteur de couleur ou la validation d’un code hexadécimal), la commande « Couleurs par défaut » rétablissant le trio Émeraude. Chaque carte montre le trio en clair et un mini-aperçu du trio en sombre. La palette choisie s’applique immédiatement à toute l’interface (fond, barre latérale, boutons, accents, tableaux), se combine avec le thème **Clair** ou **Sombre**, et reste mémorisée sur l’appareil et dans l’application (`palette` et `palette_custom` : `accent`, `soft`, `ink` au format `#RRGGBB`). Pour la palette personnalisée, `static/js/palette.js` relit les nuances des deux thèmes dans la feuille de style et les recalcule à partir de vos trois couleurs (une teinte d’accent, une teinte douce et une teinte foncée), en conservant les contrastes et la hiérarchie. Les couleurs **sémantiques** restent stables dans toutes les palettes : recettes, montants positifs, paiements soldés et états « OK » demeurent verts, dépenses et soldes négatifs en corail, éléments neutres en bleu.
@@ -622,7 +632,7 @@ L’écran **Paramètres** (dernière entrée du menu) regroupe les réglages de
 
 ### Sauvegarde et restauration de la base (Paramètres)
 
-Le panneau **SAUVEGARDE & RESTAURATION › Sauvegarde de la base de données** (en bas des Paramètres) copie et restaure la base SQLite, qui contient toutes vos données.
+Le panneau **Données et base › Sauvegarde de la base de données** (Paramètres) copie et restaure la base SQLite, qui contient toutes vos données.
 
 - **Télécharger la base sur ce poste** : une copie complète et cohérente (`gestimenage-AAAA-MM-JJ-HHMMSS.sqlite3`) est fabriquée à la demande et enregistrée dans le dossier de téléchargement du navigateur. C’est votre copie de secours hors serveur.
 - **Créer une copie sur le serveur** : une copie est déposée dans `instance/backups/` (ou dans le dossier désigné par la variable `GESTIMENAGE_BACKUP_DIR`). Chaque copie est relue et contrôlée juste après sa création (intégrité SQLite, présence des tables de l’application) : une copie illisible n’est jamais annoncée comme réussie.
