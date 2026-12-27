@@ -1,9 +1,27 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.12.1",
+  "version_actuelle": "1.13.0",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.13.0",
+      "date": "2026-12-27",
+      "type": "evolution",
+      "titre": "Plugin Fiscal : imposition belge du ménage",
+      "resume": "Sixième module enfichable, général pour tout ménage belge : dossier par année d'imposition, préparation de la déclaration, import du document officiel à valider, historique, comparaison, avis d'optimisation indicatifs et estimateur, liés aux membres, opérations et comptes du foyer.",
+      "nouveautes": [
+        "Option Fiscal activable par foyer, intégrée au shell, branche Fiscalité affichée seulement si le plugin est sélectionné ; situations salarié, indépendant, pensionné, revenus locatifs ou autres, enfants à charge, déclaration commune ou séparée.",
+        "Dossier par année : statut, revenus par membre, précompte, versements anticipés, réductions, résultat à payer ou à rembourser, échéances, compte, gestion complète et archivage.",
+        "Import de l'avertissement-extrait de rôle ou de la déclaration : montants lisibles proposés avec résumé, toujours à relire et corriger avant validation ; scan ou PDF chiffré dit clairement, saisie manuelle toujours possible, fichier non hébergé.",
+        "Checklist de préparation selon les situations du foyer, comparaison d'une année à l'autre avec graphique et écarts expliqués, taux moyen et marginal indicatif.",
+        "Avis d'optimisation indicatifs chiffrés en ordre de grandeur et estimateur simple, avec mention claire que ce n'est pas un avis fiscal officiel ; opérations du foyer rattachées sans double comptage."
+      ],
+      "ameliorations": [
+        "Le thème Plugins regroupe les six modules ; tuile Échéances fiscales sur la Vue d'ensemble."
+      ],
+      "correctifs": []
+    },
     {
       "version": "1.12.1",
       "date": "2026-12-27",

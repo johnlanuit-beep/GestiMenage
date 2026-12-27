@@ -56,6 +56,9 @@
         <div class="nav-group" data-nav-group="protection" id="nav-group-protection" hidden>
           <button type="button" class="nav-caption" data-nav-toggle="protection" aria-expanded="true" aria-controls="nav-group-protection"><span>PROTECTION &amp; SANTÉ</span><svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
         </div>
+        <div class="nav-group" data-nav-group="fiscal" id="nav-group-fiscal" hidden>
+          <button type="button" class="nav-caption" data-nav-toggle="fiscal" aria-expanded="true" aria-controls="nav-group-fiscal"><span>FISCALITÉ</span><svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        </div>
         <div class="nav-group" data-nav-group="projets" id="nav-group-projets" hidden>
           <button type="button" class="nav-caption" data-nav-toggle="projets" aria-expanded="true" aria-controls="nav-group-projets"><span>PROJETS &amp; LOISIRS</span><svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
         </div>
@@ -176,6 +179,11 @@
           <section class="panel" id="moduleSantePanel" hidden aria-label="Option Santé">
             <div class="panel-heading"><div><div class="section-kicker">OPTION SANTÉ</div><h2>Prochains suivis</h2></div><a class="text-action" href="#module/sante">Ouvrir Santé <span>→</span></a></div>
             <p class="advice-headline" id="moduleSanteText"></p>
+          </section>
+
+          <section class="panel" id="moduleFiscalPanel" hidden aria-label="Option Fiscal">
+            <div class="panel-heading"><div><div class="section-kicker">OPTION FISCAL</div><h2>Échéances fiscales</h2></div><a class="text-action" href="#module/fiscal">Ouvrir Fiscal <span>→</span></a></div>
+            <p class="advice-headline" id="moduleFiscalText"></p>
           </section>
 
           <section class="panel advice-panel" id="advicePanel" aria-label="Avis et conseil">
@@ -747,7 +755,7 @@
               <span class="panel-badge">1 TUILE</span>
             </div>
             <div class="settings-grid">
-              <section class="panel settings-panel settings-panel-wide" id="settingsModulesPanel" data-settings-theme="plugins" data-settings-keywords="plugins modules projets voyages loisirs protection santé activation foyer">
+              <section class="panel settings-panel settings-panel-wide" id="settingsModulesPanel" data-settings-theme="plugins" data-settings-keywords="plugins modules projets voyages loisirs protection santé fiscal fiscalité activation foyer">
                 <div class="panel-heading"><div><div class="section-kicker">PLUGINS</div><h2>Plugins du foyer</h2></div><span class="panel-badge" id="modulesBadge">PLUGINS</span></div>
                 <p class="settings-text">Activez les plugins internes de GestiMénage pour ce foyer : <strong>Projets</strong>, <strong>Voyages</strong>, <strong>Loisirs &amp; activités</strong>, <strong>Protection</strong> et <strong>Santé</strong>. Un plugin désactivé disparaît du menu et de la Vue d’ensemble ; ses données sont conservées et réapparaissent dès la réactivation, données historiques comprises. Une famille du menu sans plugin actif disparaît entièrement.</p>
                 <div class="options-list" id="modulesList" role="group" aria-label="Plugins du foyer"></div>

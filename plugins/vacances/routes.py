@@ -642,7 +642,7 @@ def create_blueprint(context):
                 ).fetchall()
             }
             # Pas de double comptage avec les autres modules.
-            for table in ("loisirs_depenses", "projets_depenses", "protection_depenses", "sante_depenses"):
+            for table in ("loisirs_depenses", "projets_depenses", "protection_depenses", "sante_depenses", "fiscal_depenses"):
                 try:
                     linked_ids.update(
                         item["transaction_id"]
@@ -744,7 +744,8 @@ def create_blueprint(context):
             for table, label in (("loisirs_depenses", "une activité"),
                                  ("projets_depenses", "un projet"),
                                  ("protection_depenses", "une police Protection"),
-                                 ("sante_depenses", "une entrée Santé")):
+                                 ("sante_depenses", "une entrée Santé"),
+                                 ("fiscal_depenses", "un dossier Fiscal")):
                 try:
                     elsewhere = db.execute(
                         f"SELECT 1 FROM {table} WHERE transaction_id = ?",

@@ -1,0 +1,70 @@
+{# Fragment Fiscal intégré au shell : aucun <html>, aucun style propre. #}
+<div class="module-view module-fiscal" data-module-view="fiscal">
+  <div data-fiscal-root>
+    <div class="page-heading">
+      <div>
+        <p class="eyebrow">FISCALITÉ · OPTION FISCAL</p>
+        <h1>Fiscal</h1>
+        <p class="page-subtitle">Imposition belge du ménage : préparer la déclaration, garder l'historique, comparer et optimiser, en indicatif.</p>
+      </div>
+      <button type="button" class="button button-primary" data-fiscal-new-year><span class="plus">+</span>Nouvelle année</button>
+    </div>
+    <section class="panel property-empty"><div class="empty-state">
+      <div class="empty-illustration">%</div><strong>Chargement du dossier fiscal…</strong>
+      <span>La vue Fiscal se charge dans GestiMénage.</span>
+    </div></section>
+  </div>
+
+  <dialog class="modal modal-wide module-fiscal-modal" data-fiscal-year-dialog aria-labelledby="fiscalYearDialogTitle">
+    <form data-fiscal-year-form novalidate>
+      <div class="modal-head"><div>
+        <span class="section-kicker">DOSSIER PAR ANNÉE D'IMPOSITION</span>
+        <h2 id="fiscalYearDialogTitle" data-fiscal-year-dialog-title>Nouvelle année fiscale</h2>
+      </div><button type="button" class="icon-button" data-fiscal-close aria-label="Fermer">×</button></div>
+      <div class="modal-body"><div class="form-grid">
+        <label class="field"><span>Année des revenus</span><input name="income_year" type="number" min="1950" max="2200" required placeholder="Ex. 2025"></label>
+        <label class="field"><span>Statut</span><select name="status"><option>À préparer</option><option>Déposée</option><option>Avertissement reçu</option><option>Clôturée</option></select></label>
+        <fieldset class="field field-wide"><legend>Situations du foyer</legend><div data-fiscal-situations></div></fieldset>
+        <label class="field"><span>Enfants à charge</span><input name="children_dependent" type="number" min="0" step="1" value="0"></label>
+        <label class="field"><span>Déclaration commune</span><select name="joint_declaration"><option value="0">Non / séparée</option><option value="1">Oui, commune</option></select></label>
+        <label class="field"><span>Revenu imposable (€)</span><input name="taxable_income" type="number" step="0.01"></label>
+        <label class="field"><span>Impôt avant réductions (€)</span><input name="tax_before_reductions" type="number" step="0.01"></label>
+        <label class="field"><span>Réductions totales (€)</span><input name="reductions_total" type="number" step="0.01"></label>
+        <label class="field"><span>Impôt total (€)</span><input name="tax_total" type="number" step="0.01"></label>
+        <label class="field"><span>Précompte professionnel (€)</span><input name="withholding" type="number" step="0.01"></label>
+        <label class="field"><span>Versements anticipés (€)</span><input name="advance_payments" type="number" step="0.01"></label>
+        <label class="field"><span>Autres crédits (€)</span><input name="other_credits" type="number" step="0.01"></label>
+        <label class="field"><span>Résultat (€, + remboursement / − à payer)</span><input name="result_amount" type="number" step="0.01"></label>
+        <label class="field"><span>Échéance de dépôt</span><input name="filing_deadline" type="date"></label>
+        <label class="field"><span>Date de dépôt</span><input name="filing_date" type="date"></label>
+        <label class="field"><span>Échéance de paiement</span><input name="payment_deadline" type="date"></label>
+        <label class="field"><span>Remboursement attendu / reçu le</span><input name="refund_date" type="date"></label>
+        <label class="field"><span>Compte du remboursement / paiement</span><input name="account_label" maxlength="160" list="fiscalAccounts" placeholder="Ex. Compte courant commun"><datalist id="fiscalAccounts" data-fiscal-accounts></datalist></label>
+        <label class="field"><span>Document officiel (nom)</span><input name="document_name" maxlength="240" placeholder="Ex. Avertissement-extrait de rôle.pdf"></label>
+        <label class="field field-wide"><span>Référence / lien du document</span><input name="document_reference" maxlength="1000" placeholder="Lien ou référence de classement"></label>
+        <label class="field"><span>Équilibre forcé indicatif</span><select name="forced_balance"><option value="0">Non</option><option value="1">Oui, ancienne année sans détails</option></select></label>
+        <label class="field"><span>Chiffres importés validés</span><select name="import_validated"><option value="0">Non</option><option value="1">Oui, relus et validés</option></select></label>
+        <label class="field field-wide"><span>Commentaires</span><textarea name="notes" maxlength="2000" rows="3"></textarea></label>
+      </div><p class="form-error" data-fiscal-year-form-error role="alert"></p></div>
+      <div class="modal-foot">
+        <button type="button" class="button button-quiet" data-fiscal-close>Annuler</button>
+        <button type="submit" class="button button-primary" data-fiscal-year-submit>Créer l'année</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal modal-wide module-fiscal-modal" data-fiscal-child-dialog aria-labelledby="fiscalChildDialogTitle">
+    <form data-fiscal-child-form novalidate>
+      <div class="modal-head"><div>
+        <span class="section-kicker" data-fiscal-child-kicker>DOSSIER FISCAL</span>
+        <h2 id="fiscalChildDialogTitle" data-fiscal-child-dialog-title>Nouvelle ligne</h2>
+      </div><button type="button" class="icon-button" data-fiscal-child-close aria-label="Fermer">×</button></div>
+      <div class="modal-body"><div class="form-grid" data-fiscal-child-fields></div>
+      <p class="form-error" data-fiscal-child-form-error role="alert"></p></div>
+      <div class="modal-foot">
+        <button type="button" class="button button-quiet" data-fiscal-child-close>Annuler</button>
+        <button type="submit" class="button button-primary" data-fiscal-child-submit>Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+</div>

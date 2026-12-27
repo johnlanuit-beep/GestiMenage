@@ -719,7 +719,7 @@ def create_blueprint(context):
         }
         # Une opération déjà rattachée à un voyage ou une activité n'est
         # pas re-proposée : pas de double comptage entre modules.
-        for table in ("vacances_depenses", "loisirs_depenses", "protection_depenses", "sante_depenses"):
+        for table in ("vacances_depenses", "loisirs_depenses", "protection_depenses", "sante_depenses", "fiscal_depenses"):
             try:
                 ids.update(
                     item["transaction_id"]

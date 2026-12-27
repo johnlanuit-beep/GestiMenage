@@ -2345,3 +2345,17 @@ section[id^="module"][id$="Panel"].panel{padding:18px 20px;margin-bottom:15px}
   .module-health-signal { grid-template-columns: 10px 1fr; }
   .module-health-signal small { grid-column: 2; }
 }
+
+/* Plugin Fiscal : graphique d'évolution, avis, estimateur. */
+.fiscal-chart{display:flex;align-items:flex-end;gap:18px;min-height:150px;padding:8px 4px 0}
+.fiscal-bar{display:flex;flex-direction:column;align-items:center;gap:3px;flex:1;min-width:52px}
+.fiscal-bar-track{display:flex;align-items:flex-end;gap:3px;height:110px;width:100%;justify-content:center}
+.fiscal-bar-track i{display:block;width:18px;border-radius:4px 4px 0 0;background:var(--green)}
+.fiscal-bar-track b{display:block;width:18px;border-radius:4px 4px 0 0;background:var(--coral,#e0654f)}
+.fiscal-bar span{font-weight:700;font-size:11px}
+.fiscal-bar small{color:var(--muted);font-size:10px}
+.fiscal-figures{grid-template-columns:repeat(4,minmax(0,1fr))}
+.fiscal-advice{padding:12px 14px;border:1px solid var(--line);border-radius:10px;margin-bottom:10px;background:var(--paper)}
+.fiscal-advice p{margin:4px 0 8px;color:var(--muted);font-size:12px;line-height:1.5}
+.fiscal-estimator{margin-top:14px}
+@media(max-width:900px){.fiscal-figures{grid-template-columns:repeat(2,minmax(0,1fr))}}

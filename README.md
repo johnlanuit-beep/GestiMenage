@@ -307,7 +307,7 @@ L’option **Voyages** (menu latéral, sous Projets) est **pilotée par le plugi
 - **Souvenirs** : un voyage **Terminé** ou **Annulé** reste affiché à titre informatif (badge « Souvenir », bordure pointillée, note en étoiles, notes) sans analyse de financement.
 - **Suppression** : supprimer un voyage supprime le projet qu’il a créé ; un projet préexistant (voyage créé par l’automatisation d’un projet) est conservé. Supprimer un projet supprime le voyage lié. Un projet de type Voyage peut aussi créer le voyage automatiquement (bouton **⚙ Automatiser** du projet).
 
-## Modules internes : Projets, Voyages, Loisirs & activités, Protection et Santé
+## Modules internes : Projets, Voyages, Loisirs & activités, Protection, Santé et Fiscal
 
 GestiMénage peut grandir par **modules internes enfichables**, activables par foyer dans **Paramètres › Plugins**, sans alourdir le cœur famille, ménage et comptes. Seuls les modules livrés avec l’application et présents dans la liste blanche du code sont chargés ; aucun plugin tiers téléchargé n’est exécuté. Un module désactivé disparaît du menu et de la Vue d’ensemble, ses données sont conservées, et un module en erreur n’empêche pas l’application de démarrer. Architecture et contrat : [docs/MODULES.md](docs/MODULES.md).
 
@@ -318,6 +318,8 @@ Premier module de la famille, **Projets** (désactivé par défaut, même approc
 Troisième module, **Loisirs & activités** (désactivé par défaut, même approche) : refonte de l’ancien écran en une seule option pilotée par le plugin, intégrée au shell. Chaque activité est un **dossier** : type (Sport, Culture, Musique, Cours, Club, Sortie, Autre), membre concerné ou famille entière, statut modifiable (Idée, Inscrit, En cours, En pause, Terminé, Annulé), rythme ponctuel ou récurrent avec jour, horaire, lieu et saison, budget par saison ou par an, dépenses réelles rattachées de façon facultative, **financement ouvert** (participation, remboursement mutuelle ou employeur, activité offerte, compte commun…), **équilibre forcé** indicatif, souvenirs en liens, gestion complète modifier, supprimer, archiver, filtres par période, membre et type, et tuile « Activités en cours » sur la Vue d’ensemble. Les abonnements, cartes et cours déjà en base, avec leur historique, sont repris sans perte ; désactivée, l’option disparaît, données conservées.
 
 Quatrième et cinquième modules, **Protection** et **Santé** (même approche, famille *Protection & santé*) : refonte des anciennes options Assurances et Santé en deux plugins intégrés au shell. Au premier passage, leur activation reprend l’ancien réglage des sections (actives par défaut) ; ensuite, elle se pilote dans **Paramètres › Plugins**. La branche Protection & Santé ne s’affiche que si au moins un des deux plugins est activé. **Protection** : compagnies et courtiers, dossier par police (type, numéro, membre, titulaire, dates, renouvellement, prime et équivalents mensuel/annuel, couverture), statut modifiable, historique du contrat, documents en liens, dépenses rattachées facultatives sans double comptage — primes théoriques et dépenses réelles jamais additionnées —, gestion complète modifier, supprimer, archiver, filtres et tuile « Prochains renouvellements ». **Santé** : praticiens de la famille, ligne du temps médicale par membre (type, statut, dates, prochain suivi, diagnostic, traitement), documents en liens, dépenses rattachées facultatives, gestion complète, filtres par membre et type, accès filtré depuis Mon ménage et tuile « Prochains suivis ». Les compagnies, polices, historique, praticiens et entrées déjà en base sont repris sans perte ; désactivée, chaque option disparaît, données conservées.
+
+Sixième module, **Fiscal** (désactivé par défaut, même approche) : imposition belge **générale**, pour n'importe quel ménage — salarié, indépendant, pensionné, revenus locatifs ou autres, enfants à charge, déclaration commune ou séparée — avec les liens au ménage au centre. Branche *Fiscalité* affichée seulement si le plugin est sélectionné. Dossier par année de revenus : statut, revenus par membre, précompte, versements anticipés, réductions, résultat, échéances, compte, gestion complète et archivage. **Import du document officiel** (avertissement-extrait de rôle ou déclaration) : montants lisibles proposés avec résumé, toujours à relire et corriger avant validation, scan ou PDF chiffré dit clairement, fichier non hébergé, saisie manuelle toujours possible. Checklist de préparation selon les situations du foyer, comparaison d'une année à l'autre avec graphique et écarts expliqués, avis d'optimisation **indicatifs** chiffrés en ordre de grandeur et estimateur simple — pas un avis fiscal officiel, aucune promesse de gain —, opérations du foyer rattachées sans double comptage et tuile « Échéances fiscales ».
 
 ## Portraits, arbre de la famille et animaux du foyer
 
@@ -363,7 +365,7 @@ L’option **Santé** (menu latéral, famille *Protection & santé*, pilotée pa
 
 ## Menu latéral et options des sections
 
-Le menu latéral est organisé en **quatre familles** : **BUDGET DU FOYER** (Vue d’ensemble, Opérations, Récurrences), **FOYER & PATRIMOINE** (Mon ménage, Comptes, Patrimoine, Locations & rentes, Emprunts), **PROTECTION & SANTÉ** (Protection, Santé — branche affichée seulement si au moins un des deux plugins est activé) et **PROJETS & LOISIRS** (Projets, Voyages, Loisirs & activités). **Aide**, **Nouveautés** et **Support** sont des icônes de la **barre du haut**, à côté de la boîte à outils. **Paramètres** est placé **au fond de la colonne**, séparé du reste par un **trait linéaire**.
+Le menu latéral est organisé en **cinq familles** : **BUDGET DU FOYER** (Vue d’ensemble, Opérations, Récurrences), **FOYER & PATRIMOINE** (Mon ménage, Comptes, Patrimoine, Locations & rentes, Emprunts), **PROTECTION & SANTÉ** (Protection, Santé — branche affichée seulement si au moins un des deux plugins est activé), **FISCALITÉ** (Fiscal — branche affichée seulement si le plugin est activé) et **PROJETS & LOISIRS** (Projets, Voyages, Loisirs & activités). **Aide**, **Nouveautés** et **Support** sont des icônes de la **barre du haut**, à côté de la boîte à outils. **Paramètres** est placé **au fond de la colonne**, séparé du reste par un **trait linéaire**.
 
 ### Replier une famille d’options (panneau latéral allégé)
 
@@ -617,7 +619,7 @@ L’écran **Paramètres** (dernière entrée du menu) regroupe les réglages de
 
 - **Visuel** : Options des sections (menu latéral), Thème de l’application, Palette de couleurs.
 - **Produit et budget** : Début du mois budgétaire (pivot), Natures d’opération, Gestion des lettres et documents location.
-- **Plugins** : activation par foyer des cinq modules (Projets, Voyages, Loisirs & activités, Protection, Santé).
+- **Plugins** : activation par foyer des six modules (Projets, Voyages, Loisirs & activités, Protection, Santé, Fiscal).
 - **Connexion et mail** : Configuration Email (SMTP), Connexion à l’application.
 - **Données et base** : Sauvegarde de la base de données.
 

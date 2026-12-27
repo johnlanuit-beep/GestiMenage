@@ -67,7 +67,7 @@ class ModuleVacancesTests(unittest.TestCase):
 
     def test_registre_liste_blanche_et_compatibilite(self):
         self.assertEqual(list(plugins.ALLOWED_MODULES),
-                         ["projets", "vacances", "loisirs", "protection", "sante"])
+                         ["projets", "vacances", "loisirs", "protection", "sante", "fiscal"])
         manifests = plugins.manifests()
         self.assertEqual(manifests[0]["id"], "projets")
         self.assertEqual(manifests[1]["id"], "vacances")
@@ -1727,11 +1727,11 @@ class ParametresThemesTests(unittest.TestCase):
                       "Connexion et mail", "Données et base"):
             self.assertIn(label, page)
 
-    def test_theme_plugins_cinq_modules_et_liens_directs(self):
+    def test_theme_plugins_six_modules_et_liens_directs(self):
         settings = self.client.get("/api/settings").get_json()
         self.assertEqual([m["id"] for m in settings["modules"]],
                          ["projets", "vacances", "loisirs",
-                          "protection", "sante"])
+                          "protection", "sante", "fiscal"])
         page = self.client.get("/").get_data(as_text=True)
         for label in ("Projets", "Voyages", "Loisirs &amp; activités",
                       "Protection", "Santé"):
@@ -1743,6 +1743,169 @@ class ParametresThemesTests(unittest.TestCase):
         self.assertIn("function applySettingsSearch(", app_js)
         self.assertIn("function openSettingsPanel(", app_js)
         self.assertIn("#parametres/theme-", app_js)
+
+
+class ModuleFiscalTests(unittest.TestCase):
+    """Plugin Fiscal général, lié au ménage, avis indicatifs."""
+
+    @classmethod
+    def setUpClass(cls):
+        budget_app.app.config.update(TESTING=True, AUTH_REQUIRED=False)
+        cls.client = budget_app.app.test_client()
+
+    def setUp(self):
+        budget_app.app.config.update(AUTH_REQUIRED=False, DEMO_MODE=False)
+        with budget_app.connect_db() as db:
+            for table in ("fiscal_depenses", "fiscal_documents", "fiscal_checklist",
+                          "fiscal_reductions", "fiscal_revenus", "fiscal_annees",
+                          "transactions", "members", "app_settings"):
+                db.execute(f"DELETE FROM {table}")
+            db.execute(
+                "INSERT INTO members(id, name, active) VALUES(1, 'Camille', 1), (2, 'Thomas', 1)")
+
+    def _enable(self, enabled=True):
+        response = self.client.put(
+            "/api/settings", json={"modules_enabled": {"fiscal": enabled}})
+        self.assertEqual(response.status_code, 200)
+        return response.get_json()
+
+    def _create_year(self, income_year=2024, **extra):
+        payload = {"income_year": income_year, "status": "Clôturée",
+                   "situations": ["Salarié", "Indépendant"],
+                   "joint_declaration": 1, "children_dependent": 2,
+                   "taxable_income": 72000, "tax_total": 18980,
+                   "withholding": 14900, "advance_payments": 4600,
+                   "result_amount": -520}
+        payload.update(extra)
+        response = self.client.post("/api/modules/fiscal/years", json=payload)
+        self.assertEqual(response.status_code, 201, response.get_json())
+        return response.get_json()["year"]
+
+    def test_activation_branche_conditionnelle_et_fragment(self):
+        settings = self.client.get("/api/settings").get_json()
+        module = next(m for m in settings["modules"] if m["id"] == "fiscal")
+        self.assertFalse(module["enabled"])
+        self.assertEqual(module["integration"]["group"], "fiscal")
+        self.assertEqual(self.client.get("/api/modules/fiscal/years").status_code, 403)
+        self.assertEqual(self.client.get("/api/modules/fiscal/view").status_code, 403)
+        page = self.client.get("/").get_data(as_text=True)
+        self.assertIn('data-nav-group="fiscal" id="nav-group-fiscal" hidden', page)
+        legacy = self.client.get("/fiscal")
+        self.assertEqual(legacy.status_code, 302)
+        self.assertTrue(legacy.headers["Location"].endswith("/#module/fiscal"))
+        self._enable(True)
+        self.assertEqual(self.client.get("/api/modules/fiscal/years").status_code, 200)
+        fragment = self.client.get("/api/modules/fiscal/view")
+        html = fragment.get_data(as_text=True)
+        self.assertIn('data-module-view="fiscal"', html)
+        self.assertNotIn("<html", html)
+        script = self.client.get("/modules/fiscal/static/fiscal.js")
+        self.assertIn("GestiModules.register('fiscal'", script.get_data(as_text=True))
+        script.close()
+        self._enable(False)
+        self.assertEqual(self.client.get("/api/modules/fiscal/years").status_code, 403)
+
+    def test_dossier_annee_checklist_comparaison_et_avis(self):
+        self._enable(True)
+        previous = self._create_year(2023, taxable_income=68400, tax_total=17750,
+                                     result_amount=650)
+        year = self._create_year(2024)
+        self.assertEqual(year["tax_year"], 2025)
+        self.assertEqual(year["average_rate"], 26.4)
+        self.assertEqual(year["marginal_rate"], 50)
+        detail = self.client.get(f"/api/modules/fiscal/years/{year['id']}").get_json()
+        labels = [c["label"] for c in detail["checklist"]]
+        self.assertTrue(any("281.10" in label for label in labels))
+        self.assertTrue(any("versements anticipés" in label for label in labels))
+        self.assertTrue(any("garde" in label for label in labels))
+        listing = self.client.get("/api/modules/fiscal/years").get_json()
+        current = next(y for y in listing["years"] if y["id"] == year["id"])
+        self.assertEqual(current["comparison"]["previous_income_year"], 2023)
+        self.assertIn("Revenu imposable en hausse", current["comparison"]["explanation"])
+        self.assertEqual(len(listing["summary"]["evolution"]), 2)
+        titles = [a["title"] for a in current["advice"]]
+        self.assertTrue(any("Épargne-pension" in title for title in titles))
+        self.assertIn("pas un avis fiscal officiel", listing["disclaimer"])
+        duplicate = self.client.post("/api/modules/fiscal/years",
+                                     json={"income_year": 2024})
+        self.assertEqual(duplicate.status_code, 409)
+        # Revenus par membre et réduction, liens ménage.
+        income = self.client.post(f"/api/modules/fiscal/years/{year['id']}/incomes", json={
+            "member_id": 1, "kind": "Salarié", "label": "Employeur",
+            "gross_amount": 46800, "taxable_amount": 39800, "withholding": 14900})
+        self.assertEqual(income.status_code, 201)
+        reduction = self.client.post(f"/api/modules/fiscal/years/{year['id']}/reductions", json={
+            "kind": "Épargne-pension", "amount_spent": 1020, "reduction_amount": 306})
+        self.assertEqual(reduction.status_code, 201)
+        detail = self.client.get(f"/api/modules/fiscal/years/{year['id']}").get_json()
+        self.assertEqual(detail["incomes"][0]["member_name"], "Camille")
+        # Statut, archivage distinct, suppression sans toucher aux opérations.
+        patched = self.client.patch(f"/api/modules/fiscal/years/{year['id']}",
+                                    json={"status": "Avertissement reçu"})
+        self.assertEqual(patched.get_json()["year"]["status"], "Avertissement reçu")
+        archived = self.client.patch(f"/api/modules/fiscal/years/{year['id']}",
+                                     json={"archived": 1})
+        self.assertTrue(archived.get_json()["year"]["archived"])
+        listing = self.client.get("/api/modules/fiscal/years").get_json()
+        self.assertEqual([y["id"] for y in listing["archived_years"]], [year["id"]])
+        self.assertEqual(self.client.delete(
+            f"/api/modules/fiscal/years/{previous['id']}").status_code, 200)
+
+    def test_import_propose_sans_figer_et_estimateur(self):
+        self._enable(True)
+        year = self._create_year(2024)
+        text = ("Exercice d'imposition 2025. Revenu imposable : 72.100,00 €. "
+                "Impôt total : 18.980,00 €. Précompte professionnel : 14.900,00 €. "
+                "Versements anticipés : 4.600,00 €. À payer : 520,00 €.")
+        imported = self.client.post("/api/modules/fiscal/import",
+                                    json={"filename": "AER.pdf", "text": text}).get_json()
+        self.assertTrue(imported["readable"])
+        self.assertEqual(imported["proposal"]["income_year"], 2024)
+        self.assertEqual(imported["proposal"]["taxable_income"], 72100)
+        self.assertEqual(imported["proposal"]["result_amount"], -520)
+        self.assertIn("Réductions d'impôt", imported["missing"])
+        # Rien n'est figé avant validation explicite par l'utilisateur.
+        detail = self.client.get(f"/api/modules/fiscal/years/{year['id']}").get_json()
+        self.assertEqual(detail["year"]["taxable_income"], 72000)
+        self.assertFalse(detail["year"]["import_validated"])
+        unreadable = self.client.post("/api/modules/fiscal/import",
+                                      json={"text": ""}).get_json()
+        self.assertFalse(unreadable["readable"])
+        self.assertIn("manuellement", unreadable["message"])
+        estimate = self.client.post("/api/modules/fiscal/estimate", json={
+            "kind": "Épargne-pension", "amount": 1020}).get_json()
+        self.assertEqual(estimate["estimated_saving"], 306)
+        self.assertIn("indicatif", estimate["disclaimer"].lower())
+
+    def test_operation_rattachee_sans_double_comptage(self):
+        self._enable(True)
+        year = self._create_year(2024)
+        expense = self.client.post("/api/transactions", json={
+            "date": "2024-06-01", "kind": "expense", "label": "Don association",
+            "amount": 240, "allocations": [{"category": "Famille", "amount": 240}]})
+        self.assertEqual(expense.status_code, 201)
+        transaction_id = expense.get_json()["id"]
+        linked = self.client.post(f"/api/modules/fiscal/years/{year['id']}/expenses",
+                                  json={"transaction_id": transaction_id, "purpose": "Don"})
+        self.assertEqual(linked.status_code, 201)
+        again = self.client.post(f"/api/modules/fiscal/years/{year['id']}/expenses",
+                                 json={"transaction_id": transaction_id})
+        self.assertEqual(again.status_code, 409)
+        detail = self.client.get(f"/api/modules/fiscal/years/{year['id']}").get_json()
+        self.assertEqual(detail["year"]["expenses_total"], 240)
+        self.assertNotIn(transaction_id, [c["id"] for c in detail["candidates"]])
+
+    def test_isolation_foyer_et_demo_lecture_seule(self):
+        self._enable(True)
+        year = self._create_year(2024)
+        with budget_app.connect_db() as db:
+            db.execute("UPDATE fiscal_annees SET household_id = 'autre' WHERE id = ?",
+                       (year["id"],))
+        self.assertEqual(
+            self.client.get(f"/api/modules/fiscal/years/{year['id']}").status_code, 404)
+        budget_app.app.config.update(DEMO_MODE=True)
+        listing = self.client.get("/api/modules/fiscal/years")
+        self.assertEqual(listing.status_code, 200)
 
 
 if __name__ == "__main__":

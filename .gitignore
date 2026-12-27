@@ -17,3 +17,4 @@ _*
 !plugins/projets/__init__.py
 !plugins/protection/__init__.py
 !plugins/sante/__init__.py
+!plugins/fiscal/__init__.py

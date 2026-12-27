@@ -359,8 +359,8 @@ ouvert à la fois, cartes de vue d'ensemble et recherche d'un réglage :
   l'application, Palette de couleurs.
 - **Produit et budget** : Début du mois budgétaire (pivot), Natures
   d'opération, Gestion des lettres et documents location.
-- **Plugins** : activation par foyer des cinq modules (Projets,
-  Voyages, Loisirs & activités, Protection, Santé).
+- **Plugins** : activation par foyer des six modules (Projets,
+  Voyages, Loisirs & activités, Protection, Santé, Fiscal).
 - **Connexion et mail** : Configuration Email (SMTP), Connexion à
   l'application (Google OAuth et mot de passe de secours).
 - **Données et base** : Sauvegarde de la base de données
@@ -371,6 +371,54 @@ Liens directs : `#parametres/theme-visuel`, `#parametres/theme-produit`,
 `#parametres/theme-donnees`, ou l'identifiant d'une tuile
 (`#parametres/settingsModulesPanel`). Aucune tuile ni fonction n'a
 disparu ; la démo reste en lecture seule.
+
+## Plugin Fiscal (module 0.1.0)
+
+Direction validée par John le 27 décembre 2026 : fiscalité belge
+**générale**, pour n'importe quel ménage, pas taillée pour une
+situation particulière, avec les liens au ménage au centre pour une
+gestion optimale.
+
+- Activable par foyer dans Paramètres > Plugins, intégré au shell ;
+  sa branche **Fiscalité** ne s'affiche que si le plugin est
+  sélectionné. Désactivé, l'entrée disparaît sans perte ; démo
+  lecture seule avec trois années fictives.
+- Situations activables selon le foyer : salarié, indépendant,
+  pensionné, revenus locatifs, autres revenus, enfants à charge,
+  déclaration commune ou séparée. La checklist de préparation est
+  générée selon ces situations (fiches 281.10/281.11, versements
+  anticipés, revenu cadastral, frais de garde…).
+- Dossier par année de revenus (exercice = année + 1) : statut
+  modifiable (À préparer, Déposée, Avertissement reçu, Clôturée),
+  revenus par membre et par type, précompte, versements anticipés,
+  réductions utilisées, résultat à payer ou à rembourser, échéances
+  de dépôt, paiement et remboursement, compte du foyer, gestion
+  complète créer/modifier/supprimer/archiver, équilibre forcé
+  indicatif pour les vieilles années sans détails.
+- Import du document officiel (avertissement-extrait de rôle ou
+  déclaration, PDF ou texte collé) : extraction au mieux avec la
+  seule bibliothèque standard, montants proposés près de mots-clés
+  connus, résumé, champs non lus nommés. **Rien n'est figé
+  automatiquement** : l'utilisateur relit, corrige, puis valide ;
+  le fichier n'est pas hébergé, seul son nom est gardé en
+  référence. Un scan ou un PDF chiffré ne donne rien et c'est dit
+  clairement ; la saisie manuelle reste toujours possible.
+- Comparaison d'une année à l'autre : graphique revenu imposable /
+  impôt, taux moyen, taux marginal indicatif, écarts expliqués en
+  toutes lettres.
+- Analyse et optimisation : avis indicatifs chiffrés en ordre de
+  grandeur (épargne-pension, dons, titres-services, frais de garde,
+  versements anticipés, frais réels contre forfait, répartition
+  entre conjoints, remboursement ou solde important), mention
+  visible que ce n'est pas un avis fiscal officiel, aucune promesse
+  de gain. Estimateur indicatif simple, pas un simulateur officiel.
+- Liens ménage : membres et qui déclare quoi, opérations du foyer
+  rattachées aux réductions sans double comptage avec les autres
+  modules (contrôle croisé dans les six modules), compte de
+  remboursement, tuile Échéances fiscales sur la Vue d'ensemble.
+- Tables `fiscal_annees`, `fiscal_revenus`, `fiscal_reductions`,
+  `fiscal_checklist`, `fiscal_depenses`, `fiscal_documents`,
+  isolées par `household_id`, migrations douces idempotentes.
 
 ## Limites du prototype
 
@@ -386,6 +434,10 @@ disparu ; la démo reste en lecture seule.
   complète viendra après validation des refontes.
 - Protection et Santé : pas de rappels automatiques ni de pièces
   jointes hébergées dans ce lot ; documents en liens ou références.
+- Fiscal : pas de simulateur officiel ni de calcul d'impôt complet,
+  avis et estimateur indicatifs seulement ; import PDF au mieux
+  (scan ou PDF chiffré illisible, dit clairement), fichier officiel
+  non hébergé, chiffres toujours à valider par l'utilisateur.
 
 ## Ajouter un module
 
