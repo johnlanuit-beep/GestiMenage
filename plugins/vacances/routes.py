@@ -641,8 +641,8 @@ def create_blueprint(context):
                     "SELECT transaction_id FROM vacances_depenses"
                 ).fetchall()
             }
-            # Pas de double comptage avec Loisirs ni Projets.
-            for table in ("loisirs_depenses", "projets_depenses"):
+            # Pas de double comptage avec les autres modules.
+            for table in ("loisirs_depenses", "projets_depenses", "protection_depenses", "sante_depenses"):
                 try:
                     linked_ids.update(
                         item["transaction_id"]
@@ -742,7 +742,9 @@ def create_blueprint(context):
                     error="Cette opération est déjà rattachée à un voyage."
                 ), 409
             for table, label in (("loisirs_depenses", "une activité"),
-                                 ("projets_depenses", "un projet")):
+                                 ("projets_depenses", "un projet"),
+                                 ("protection_depenses", "une police Protection"),
+                                 ("sante_depenses", "une entrée Santé")):
                 try:
                     elsewhere = db.execute(
                         f"SELECT 1 FROM {table} WHERE transaction_id = ?",

@@ -66,7 +66,8 @@ class ModuleVacancesTests(unittest.TestCase):
         return response.get_json()
 
     def test_registre_liste_blanche_et_compatibilite(self):
-        self.assertEqual(list(plugins.ALLOWED_MODULES), ["projets", "vacances", "loisirs"])
+        self.assertEqual(list(plugins.ALLOWED_MODULES),
+                         ["projets", "vacances", "loisirs", "protection", "sante"])
         manifests = plugins.manifests()
         self.assertEqual(manifests[0]["id"], "projets")
         self.assertEqual(manifests[1]["id"], "vacances")
@@ -1273,6 +1274,476 @@ class MenuProjetsLoisirsConditionnelTests(unittest.TestCase):
                              ["projets", "vacances", "loisirs"])
         finally:
             budget_app.app.config.update(DEMO_MODE=False)
+
+
+class ModuleProtectionSanteTests(unittest.TestCase):
+    """Plugins Protection et Santé : refonte des anciennes options."""
+
+    TABLES = (
+        "protection_depenses", "protection_documents", "protection_historique",
+        "protection_polices", "protection_compagnies", "protection_suppressions",
+        "sante_depenses", "sante_documents", "sante_entrees",
+        "sante_praticiens", "sante_suppressions",
+        "vacances_depenses", "vacances_voyages",
+        "insurance_policy_history", "insurance_policies", "insurance_companies",
+        "health_records", "health_practitioners",
+        "transactions", "members", "app_settings",
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        budget_app.app.config.update(TESTING=True, AUTH_REQUIRED=False)
+        cls.client = budget_app.app.test_client()
+
+    def setUp(self):
+        budget_app.app.config.update(AUTH_REQUIRED=False, DEMO_MODE=False)
+        with budget_app.connect_db() as db:
+            for table in self.TABLES:
+                db.execute(f"DELETE FROM {table}")
+
+    def _modules(self, payload=None):
+        if payload is not None:
+            response = self.client.put(
+                "/api/settings", json={"modules_enabled": payload})
+            self.assertEqual(response.status_code, 200)
+            settings = response.get_json()
+        else:
+            settings = self.client.get("/api/settings").get_json()
+        return {m["id"]: m for m in settings["modules"]}
+
+    def _member(self, name="Léa"):
+        with budget_app.connect_db() as db:
+            return db.execute(
+                "INSERT INTO members(name, active, position) VALUES(?, 1, 0)",
+                (name,)).lastrowid
+
+    def _expense(self, label="Prime habitation", amount=120):
+        response = self.client.post("/api/transactions", json={
+            "date": "2026-12-01", "kind": "expense", "label": label,
+            "amount": amount,
+            "allocations": [{"category": "Assurances", "amount": amount}],
+        })
+        self.assertEqual(response.status_code, 201)
+        return response.get_json()
+
+    def test_manifestes_activation_legacy_et_branche_conditionnelle(self):
+        manifests = {m["id"]: m for m in plugins.manifests()}
+        for module_id, label, icon in (("protection", "Protection", "shield"),
+                                       ("sante", "Santé", "heart")):
+            manifest = manifests[module_id]
+            self.assertEqual(manifest["label"], label)
+            self.assertEqual(manifest["integration"]["mode"], "integrated")
+            self.assertEqual(manifest["integration"]["group"], "protection")
+            self.assertEqual(manifest["integration"]["route"], f"module/{module_id}")
+            self.assertEqual(manifest["integration"]["icon"], icon)
+        # Anciennes sections actives par défaut : les plugins démarrent
+        # actifs, l'option ne disparaît pas au déploiement.
+        modules = self._modules()
+        self.assertTrue(modules["protection"]["enabled"])
+        self.assertTrue(modules["sante"]["enabled"])
+        # Aucun des deux : branche Protection & Santé absente.
+        modules = self._modules({"protection": False, "sante": False})
+        self.assertEqual([mid for mid in ("protection", "sante")
+                          if modules[mid]["enabled"]], [])
+        self.assertEqual(
+            self.client.get("/api/modules/protection/policies").status_code, 403)
+        self.assertEqual(
+            self.client.get("/api/modules/sante/records").status_code, 403)
+        self.assertTrue(self.client.get(
+            "/api/modules/protection/policies").get_json()["module_disabled"])
+        # Un seul : branche présente avec cette seule entrée.
+        modules = self._modules({"protection": True, "sante": False})
+        self.assertEqual([mid for mid in ("protection", "sante")
+                          if modules[mid]["enabled"]], ["protection"])
+        # Les deux.
+        modules = self._modules({"protection": True, "sante": True})
+        self.assertEqual([mid for mid in ("protection", "sante")
+                          if modules[mid]["enabled"]],
+                         ["protection", "sante"])
+        # Shell : branche masquée au départ, anciens boutons partis,
+        # icônes bouclier et cœur disponibles.
+        page = self.client.get("/").get_data(as_text=True)
+        self.assertIn('data-nav-group="protection" id="nav-group-protection" hidden', page)
+        self.assertNotIn('data-view="assurances"', page)
+        self.assertNotIn('data-view="sante"', page)
+        app_js = (Path(__file__).resolve().parent.parent
+                  / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("icon === 'shield'", app_js)
+        self.assertIn("icon === 'heart'", app_js)
+        self.assertIn("showModuleView('protection'", app_js)
+        self.assertIn("showModuleView('sante', `member/", app_js)
+        # Anciennes adresses redirigées vers les vues intégrées.
+        for old, target in (("/assurances", "/#module/protection"),
+                            ("/assurances/42", "/#module/protection/policy/42"),
+                            ("/sante", "/#module/sante"),
+                            ("/sante/7", "/#module/sante/record/7")):
+            legacy = self.client.get(old)
+            self.assertEqual(legacy.status_code, 302)
+            self.assertTrue(legacy.headers["Location"].endswith(target))
+
+    def test_protection_reprise_legacy_idempotente_et_edition_preservee(self):
+        company = self.client.post("/api/insurance/companies", json={
+            "name": "Ethias", "company_type": "Assureur",
+            "contact_name": "Service clients", "phone": "04 220 31 11",
+        }).get_json()
+        policy = self.client.post("/api/insurance/policies", json={
+            "label": "Habitation familiale", "policy_type": "Incendie",
+            "policy_number": "HAB-123", "insurer_id": company["id"],
+            "start_date": "2024-01-15", "premium": 480,
+            "frequency": "Annuel", "coverage": "Incendie et dégâts des eaux",
+            "status": "Active",
+        }).get_json()
+        history_response = self.client.post(
+            f"/api/insurance/policies/{policy['id']}/history", json={
+                "event": "Renouvellement", "date": "2026-01-15",
+                "premium": 480, "note": "Indexation",
+            })
+        self.assertEqual(history_response.status_code, 201)
+        history = history_response.get_json()
+        if isinstance(history, dict) and isinstance(history.get("history"), dict):
+            history = history["history"]
+
+        payload = self.client.get("/api/modules/protection/policies").get_json()
+        self.assertEqual(len(payload["companies"]), 1)
+        self.assertEqual(len(payload["policies"]), 1)
+        imported = payload["policies"][0]
+        self.assertEqual(imported["label"], "Habitation familiale")
+        self.assertEqual(imported["insurer_name"], "Ethias")
+        self.assertEqual(imported["monthly_equivalent"], 40)
+        self.assertEqual(imported["core_policy_id"], policy["id"])
+        detail = self.client.get(
+            f"/api/modules/protection/policies/{imported['id']}").get_json()
+        self.assertEqual(len(detail["history"]), 1)
+        self.assertEqual(detail["history"][0]["core_history_id"], history["id"])
+
+        # Idempotence : relire ne duplique rien.
+        payload = self.client.get("/api/modules/protection/policies").get_json()
+        self.assertEqual(len(payload["policies"]), 1)
+        self.assertEqual(len(payload["companies"]), 1)
+
+        # Édition dans le module jamais écrasée par la resynchronisation.
+        edited = self.client.put(
+            f"/api/modules/protection/policies/{imported['id']}", json={
+                "label": "Habitation familiale (revue)",
+                "policy_type": "Incendie", "policy_number": "HAB-123",
+                "compagnie_id": imported["compagnie_id"],
+                "start_date": "2024-01-15", "premium": 500,
+                "frequency": "Annuel", "status": "Active",
+            })
+        self.assertEqual(edited.status_code, 200)
+        payload = self.client.get("/api/modules/protection/policies").get_json()
+        self.assertEqual(payload["policies"][0]["label"],
+                         "Habitation familiale (revue)")
+        self.assertEqual(payload["policies"][0]["premium"], 500)
+
+    def test_protection_gestion_complete_archive_suppression(self):
+        company = self.client.post("/api/modules/protection/companies", json={
+            "name": "Courtier Verstraete", "company_type": "Courtier",
+            "email": "contact@example.be",
+        })
+        self.assertEqual(company.status_code, 201)
+        company = company.get_json()["company"]
+        # Création unifiée : la fiche historique existe aussi.
+        self.assertEqual(len(self.client.get("/api/insurance/companies").get_json()), 1)
+
+        created = self.client.post("/api/modules/protection/policies", json={
+            "label": "Auto familiale", "policy_type": "Voiture / Véhicule",
+            "policy_number": "AUTO-9", "courtier_id": company["id"],
+            "start_date": "2026-02-01", "renewal_date": "2027-02-01",
+            "premium": 65, "frequency": "Mensuel", "status": "Active",
+            "coverage": "Omnium complète",
+        })
+        self.assertEqual(created.status_code, 201)
+        policy = created.get_json()["policy"]
+        self.assertEqual(policy["annual_equivalent"], 780)
+
+        # Statut éditable, historique, document, dépense rattachée.
+        patched = self.client.patch(
+            f"/api/modules/protection/policies/{policy['id']}",
+            json={"status": "Suspendue"})
+        self.assertEqual(patched.get_json()["policy"]["status"], "Suspendue")
+        self.client.patch(f"/api/modules/protection/policies/{policy['id']}",
+                          json={"status": "Active"})
+        history = self.client.post(
+            f"/api/modules/protection/policies/{policy['id']}/history", json={
+                "event": "Sinistre", "date": "2026-06-01", "note": "Pare-brise"})
+        self.assertEqual(history.status_code, 201)
+        document = self.client.post(
+            f"/api/modules/protection/policies/{policy['id']}/documents", json={
+                "label": "Conditions générales",
+                "reference": "https://example.be/cg.pdf"})
+        self.assertEqual(document.status_code, 201)
+        bad = self.client.post(
+            f"/api/modules/protection/policies/{policy['id']}/documents", json={
+                "label": "Interdit", "reference": "javascript:alert(1)"})
+        self.assertEqual(bad.status_code, 400)
+        expense = self._expense("Prime auto", 65)
+        linked = self.client.post(
+            f"/api/modules/protection/policies/{policy['id']}/expenses",
+            json={"transaction_id": expense["id"]})
+        self.assertEqual(linked.status_code, 201)
+        detail = self.client.get(
+            f"/api/modules/protection/policies/{policy['id']}").get_json()
+        self.assertEqual(detail["policy"]["expenses_total"], 65)
+        self.assertEqual(len(detail["history"]), 1)
+        self.assertEqual(len(detail["documents"]), 1)
+        # Primes théoriques et dépenses réelles jamais additionnées.
+        summary = self.client.get("/api/modules/protection/summary").get_json()
+        self.assertEqual(summary["summary"]["monthly_premiums"], 65)
+        self.assertEqual(summary["summary"]["expenses_total"], 65)
+
+        # Archivage distinct du statut, hors totaux, puis désarchivage.
+        self.client.patch(f"/api/modules/protection/policies/{policy['id']}",
+                          json={"archived": 1})
+        payload = self.client.get("/api/modules/protection/policies").get_json()
+        self.assertEqual(payload["policies"], [])
+        self.assertEqual(len(payload["archived_policies"]), 1)
+        self.assertEqual(payload["archived_policies"][0]["status"], "Active")
+        self.assertEqual(payload["summary"]["monthly_premiums"], 0)
+        self.client.patch(f"/api/modules/protection/policies/{policy['id']}",
+                          json={"archived": 0})
+        payload = self.client.get("/api/modules/protection/policies").get_json()
+        self.assertEqual(len(payload["policies"]), 1)
+
+        # Suppression : pas de résurrection depuis l'historique du cœur,
+        # l'opération du foyer survit.
+        deleted = self.client.delete(
+            f"/api/modules/protection/policies/{policy['id']}")
+        self.assertEqual(deleted.status_code, 200)
+        payload = self.client.get("/api/modules/protection/policies").get_json()
+        self.assertEqual(payload["policies"], [])
+        self.assertEqual(payload["archived_policies"], [])
+        transactions = self.client.get("/api/transactions").get_json()
+        if isinstance(transactions, dict):
+            transactions = transactions.get("transactions", [])
+        self.assertTrue(any(
+            item["id"] == expense["id"]
+            for item in transactions if isinstance(item, dict)))
+
+    def test_sante_reprise_legacy_et_gestion_complete(self):
+        member_id = self._member()
+        practitioner = self.client.post("/api/health/practitioners", json={
+            "name": "Dr Lemaire", "specialty": "Médecin traitant",
+            "practice": "Cabinet des Tilleuls",
+        }).get_json()
+        record = self.client.post("/api/health/records", json={
+            "member_id": member_id, "kind": "Pathologie",
+            "title": "Asthme d’effort", "start_date": "2024-03-01",
+            "status": "En cours", "practitioner_id": practitioner["id"],
+            "diagnosis": "Confirmé par spirométrie.",
+            "treatment": "Ventoline avant l’effort.",
+        }).get_json()
+
+        payload = self.client.get("/api/modules/sante/records").get_json()
+        self.assertEqual(len(payload["practitioners"]), 1)
+        self.assertEqual(len(payload["records"]), 1)
+        imported = payload["records"][0]
+        self.assertEqual(imported["title"], "Asthme d’effort")
+        self.assertEqual(imported["member_label"], "Léa")
+        self.assertEqual(imported["practitioner_name"], "Dr Lemaire")
+        self.assertEqual(imported["core_record_id"], record["id"])
+        # Idempotence et édition préservée.
+        payload = self.client.get("/api/modules/sante/records").get_json()
+        self.assertEqual(len(payload["records"]), 1)
+        edited = self.client.put(
+            f"/api/modules/sante/records/{imported['id']}", json={
+                "member_id": member_id, "kind": "Pathologie",
+                "title": "Asthme d’effort (suivi annuel)",
+                "start_date": "2024-03-01", "status": "En cours",
+                "praticien_id": imported["praticien_id"],
+                "next_review_date": "2027-03-01",
+            })
+        self.assertEqual(edited.status_code, 200)
+        payload = self.client.get("/api/modules/sante/records").get_json()
+        self.assertEqual(payload["records"][0]["title"],
+                         "Asthme d’effort (suivi annuel)")
+
+        # Document, dépense, statut, archivage, suppression sans retour.
+        document = self.client.post(
+            f"/api/modules/sante/records/{imported['id']}/documents", json={
+                "label": "Spirométrie", "reference": "NAS / Santé / spiro.pdf"})
+        self.assertEqual(document.status_code, 201)
+        expense = self._expense("Consultation pneumologue", 45)
+        linked = self.client.post(
+            f"/api/modules/sante/records/{imported['id']}/expenses",
+            json={"transaction_id": expense["id"]})
+        self.assertEqual(linked.status_code, 201)
+        patched = self.client.patch(
+            f"/api/modules/sante/records/{imported['id']}",
+            json={"status": "Terminé"})
+        self.assertEqual(patched.get_json()["record"]["status"], "Terminé")
+        self.client.patch(f"/api/modules/sante/records/{imported['id']}",
+                          json={"archived": 1})
+        payload = self.client.get("/api/modules/sante/records").get_json()
+        self.assertEqual(payload["records"], [])
+        self.assertEqual(len(payload["archived_records"]), 1)
+        self.assertEqual(payload["archived_records"][0]["status"], "Terminé")
+        self.client.patch(f"/api/modules/sante/records/{imported['id']}",
+                          json={"archived": 0})
+        deleted = self.client.delete(
+            f"/api/modules/sante/records/{imported['id']}")
+        self.assertEqual(deleted.status_code, 200)
+        payload = self.client.get("/api/modules/sante/records").get_json()
+        self.assertEqual(payload["records"], [])
+        self.assertEqual(payload["archived_records"], [])
+
+    def test_double_comptage_entre_modules_et_isolation(self):
+        member_id = self._member()
+        policy = self.client.post("/api/modules/protection/policies", json={
+            "label": "Hospitalisation", "policy_type": "Assurance complémentaire (hospitalisation)",
+            "premium": 30, "frequency": "Mensuel",
+        }).get_json()["policy"]
+        record = self.client.post("/api/modules/sante/records", json={
+            "member_id": member_id, "kind": "Suivi", "title": "Contrôle annuel",
+        }).get_json()["record"]
+        expense = self._expense("Prime hospitalisation", 30)
+        linked = self.client.post(
+            f"/api/modules/protection/policies/{policy['id']}/expenses",
+            json={"transaction_id": expense["id"]})
+        self.assertEqual(linked.status_code, 201)
+        # Santé refuse la même opération.
+        refused = self.client.post(
+            f"/api/modules/sante/records/{record['id']}/expenses",
+            json={"transaction_id": expense["id"]})
+        self.assertEqual(refused.status_code, 409)
+        # Voyages aussi, et elle n'est plus proposée en candidate.
+        self._modules({"vacances": True})
+        trip = self.client.post("/api/modules/vacances/trips", json={
+            "title": "Week-end", "budget": 300}).get_json()["trip"]
+        refused = self.client.post(
+            f"/api/modules/vacances/trips/{trip['id']}/expenses",
+            json={"transaction_id": expense["id"]})
+        self.assertEqual(refused.status_code, 409)
+        detail = self.client.get(
+            f"/api/modules/vacances/trips/{trip['id']}").get_json()
+        self.assertNotIn(expense["id"],
+                         [item["id"] for item in detail["candidates"]])
+
+        # Isolation entre foyers.
+        with budget_app.connect_db() as db:
+            db.execute(
+                "INSERT INTO protection_polices(household_id, label) "
+                "VALUES('autre-foyer', 'Police secrète')")
+            other_policy = db.execute(
+                "SELECT id FROM protection_polices "
+                "WHERE household_id='autre-foyer'").fetchone()["id"]
+            db.execute(
+                "INSERT INTO sante_entrees(household_id, member_id, title) "
+                "VALUES('autre-foyer', ?, 'Entrée secrète')", (member_id,))
+            other_record = db.execute(
+                "SELECT id FROM sante_entrees "
+                "WHERE household_id='autre-foyer'").fetchone()["id"]
+        self.assertEqual(self.client.get(
+            f"/api/modules/protection/policies/{other_policy}").status_code, 404)
+        self.assertEqual(self.client.get(
+            f"/api/modules/sante/records/{other_record}").status_code, 404)
+
+    def test_demo_lecture_seule_donnees_virtuelles(self):
+        # Données legacy fictives : en démo, elles sont consultables en
+        # fiches virtuelles, sans écriture dans les tables des modules.
+        member_id = self._member()
+        self.client.post("/api/insurance/policies", json={
+            "label": "Habitation démo", "policy_type": "Incendie",
+            "premium": 480, "frequency": "Annuel", "status": "Active"})
+        practitioner = self.client.post("/api/health/practitioners", json={
+            "name": "Dr Démo", "specialty": "Médecin traitant"}).get_json()
+        self.client.post("/api/health/records", json={
+            "member_id": member_id, "kind": "Suivi", "title": "Suivi démo",
+            "status": "En cours", "practitioner_id": practitioner["id"]})
+        budget_app.app.config.update(DEMO_MODE=True)
+        try:
+            modules = self._modules()
+            self.assertTrue(modules["protection"]["enabled"])
+            self.assertTrue(modules["sante"]["enabled"])
+            protection = self.client.get(
+                "/api/modules/protection/policies").get_json()
+            self.assertEqual(len(protection["policies"]), 1)
+            self.assertTrue(all(p["virtual"] for p in protection["policies"]))
+            first = protection["policies"][0]
+            detail = self.client.get(
+                f"/api/modules/protection/policies/{first['id']}")
+            self.assertEqual(detail.status_code, 200)
+            sante = self.client.get("/api/modules/sante/records").get_json()
+            self.assertEqual(len(sante["records"]), 1)
+            self.assertTrue(all(r["virtual"] for r in sante["records"]))
+            detail = self.client.get(
+                f"/api/modules/sante/records/{sante['records'][0]['id']}")
+            self.assertEqual(detail.status_code, 200)
+            for url, payload in (
+                    ("/api/modules/protection/policies", {"label": "Interdit"}),
+                    ("/api/modules/sante/records", {"title": "Interdit"})):
+                created = self.client.post(url, json=payload)
+                self.assertEqual(created.status_code, 403)
+                self.assertTrue(created.get_json()["demo_readonly"])
+            fragment = self.client.get("/api/modules/protection/view")
+            self.assertEqual(fragment.status_code, 200)
+            self.assertNotIn("<html", fragment.get_data(as_text=True))
+            fragment = self.client.get("/api/modules/sante/view")
+            self.assertEqual(fragment.status_code, 200)
+            self.assertNotIn("<html", fragment.get_data(as_text=True))
+        finally:
+            budget_app.app.config.update(DEMO_MODE=False)
+
+
+class ParametresThemesTests(unittest.TestCase):
+    """Paramètres réorganisés par thèmes, aucune tuile perdue."""
+
+    EXPECTED = {
+        "visuel": ["settingsOptionsPanel", "settingsThemePanel",
+                   "settingsPalettePanel"],
+        "produit": ["settingsPivotPanel", "settingsCategoriesPanel",
+                    "settingsLettersPanel"],
+        "plugins": ["settingsModulesPanel"],
+        "connexion": ["settingsEmailPanel", "settingsAuthPanel"],
+        "donnees": ["settingsBackupPanel"],
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        budget_app.app.config.update(TESTING=True, AUTH_REQUIRED=False)
+        cls.client = budget_app.app.test_client()
+
+    def setUp(self):
+        budget_app.app.config.update(AUTH_REQUIRED=False, DEMO_MODE=False)
+        with budget_app.connect_db() as db:
+            db.execute("DELETE FROM app_settings")
+
+    def test_chaque_tuile_dans_son_theme(self):
+        import re
+        page = self.client.get("/").get_data(as_text=True)
+        for theme, panel_ids in self.EXPECTED.items():
+            self.assertIn(f'data-settings-theme-section="{theme}"', page)
+            self.assertIn(f'data-settings-theme-open="{theme}"', page)
+            for panel_id in panel_ids:
+                self.assertEqual(page.count(f'id="{panel_id}"'), 1, panel_id)
+                self.assertRegex(
+                    page,
+                    rf'id="{panel_id}" data-settings-theme="{theme}"')
+        # Dix tuiles au total, cinq thèmes, recherche présente.
+        self.assertEqual(len(re.findall(r'data-settings-theme="', page)), 10)
+        self.assertIn('id="settingsSearch"', page)
+        self.assertIn('id="settingsNoResults"', page)
+        for label in ("Visuel", "Produit et budget", "Plugins",
+                      "Connexion et mail", "Données et base"):
+            self.assertIn(label, page)
+
+    def test_theme_plugins_cinq_modules_et_liens_directs(self):
+        settings = self.client.get("/api/settings").get_json()
+        self.assertEqual([m["id"] for m in settings["modules"]],
+                         ["projets", "vacances", "loisirs",
+                          "protection", "sante"])
+        page = self.client.get("/").get_data(as_text=True)
+        for label in ("Projets", "Voyages", "Loisirs &amp; activités",
+                      "Protection", "Santé"):
+            self.assertIn(label, page)
+        app_js = (Path(__file__).resolve().parent.parent
+                  / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("theme-(visuel|produit|plugins|connexion|donnees)", app_js)
+        self.assertIn("function openSettingsTheme(", app_js)
+        self.assertIn("function applySettingsSearch(", app_js)
+        self.assertIn("function openSettingsPanel(", app_js)
+        self.assertIn("#parametres/theme-", app_js)
+
 
 if __name__ == "__main__":
     unittest.main()

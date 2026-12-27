@@ -6319,7 +6319,12 @@ class BudgetAppTests(unittest.TestCase):
         self.assertIn('AIDE &amp; SUPPORT', page)
         self.assertIn('class="nav-settings"', page)
         self.assertIn('data-view="comptes"', page)
-        self.assertIn('data-view="assurances"', page)
+        # Protection et Santé sont pilotés par les plugins : plus
+        # d'entrée codée en dur, le menu vient des manifestes.
+        self.assertNotIn('data-view="assurances"', page)
+        self.assertNotIn('data-view="sante"', page)
+        self.assertIn('id="moduleProtectionPanel"', page)
+        self.assertIn('id="moduleSantePanel"', page)
         # Loisirs & activités est piloté par le plugin : plus d'entrée
         # codée en dur, le menu est construit depuis le manifeste.
         self.assertNotIn('data-view="loisirs"', page)
@@ -6572,7 +6577,7 @@ class BudgetAppTests(unittest.TestCase):
         payload = self.client.get("/api/alerts").get_json()
         expired = next((item for item in payload["alerts"] if item["type"] == "assurance_echeance"), None)
         self.assertIsNotNone(expired, "Une police active échue doit remonter")
-        self.assertEqual(expired["view"], "assurances")
+        self.assertEqual(expired["view"], "protection")
 
         # La cloche et la boîte à outils sont présentes dans l’interface.
         page = self.client.get("/").get_data(as_text=True)

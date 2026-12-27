@@ -53,10 +53,8 @@
           <button class="nav-item" data-view="locations"><span class="nav-icon"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg></span>Locations &amp; rentes<i class="nav-badge" id="locationsBadge" hidden>0</i></button>
           <button class="nav-item" data-view="emprunts" data-option="emprunts"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M3 10h18M5 10V7l7-4 7 4v3M5 10v8M9 10v8M15 10v8M19 10v8M3 21h18"/></svg></span>Emprunts</button>
         </div>
-        <div class="nav-group" data-nav-group="protection" id="nav-group-protection">
+        <div class="nav-group" data-nav-group="protection" id="nav-group-protection" hidden>
           <button type="button" class="nav-caption" data-nav-toggle="protection" aria-expanded="true" aria-controls="nav-group-protection"><span>PROTECTION &amp; SANTÉ</span><svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-          <button class="nav-item" data-view="assurances" data-option="assurances"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.4 3 8 7 9 4-1 7-4.6 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg></span>Assurances</button>
-          <button class="nav-item" data-view="sante" data-option="sante"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M12 21s-7-4.6-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.4-7 10-7 10z"/><path d="M12 11v4M10 13h4"/></svg></span>Santé</button>
         </div>
         <div class="nav-group" data-nav-group="projets" id="nav-group-projets" hidden>
           <button type="button" class="nav-caption" data-nav-toggle="projets" aria-expanded="true" aria-controls="nav-group-projets"><span>PROJETS &amp; LOISIRS</span><svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -169,6 +167,16 @@
           <section class="panel" id="moduleLoisirsPanel" hidden aria-label="Option Loisirs et activités">
             <div class="panel-heading"><div><div class="section-kicker">OPTION LOISIRS &amp; ACTIVITÉS</div><h2>Activités en cours</h2></div><a class="text-action" href="#module/loisirs">Ouvrir Loisirs &amp; activités <span>→</span></a></div>
             <p class="advice-headline" id="moduleLoisirsText"></p>
+          </section>
+
+          <section class="panel" id="moduleProtectionPanel" hidden aria-label="Option Protection">
+            <div class="panel-heading"><div><div class="section-kicker">OPTION PROTECTION</div><h2>Prochains renouvellements</h2></div><a class="text-action" href="#module/protection">Ouvrir Protection <span>→</span></a></div>
+            <p class="advice-headline" id="moduleProtectionText"></p>
+          </section>
+
+          <section class="panel" id="moduleSantePanel" hidden aria-label="Option Santé">
+            <div class="panel-heading"><div><div class="section-kicker">OPTION SANTÉ</div><h2>Prochains suivis</h2></div><a class="text-action" href="#module/sante">Ouvrir Santé <span>→</span></a></div>
+            <p class="advice-headline" id="moduleSanteText"></p>
           </section>
 
           <section class="panel advice-panel" id="advicePanel" aria-label="Avis et conseil">
@@ -572,231 +580,299 @@
 
         <section class="view" id="view-parametres">
           <div class="page-heading">
-            <div><p class="eyebrow">RÉGLAGES DE L’APPLICATION</p><h1>Paramètres</h1><p class="page-subtitle">Apparence de l’application, configuration des envois d’e-mails et gestion des courriers de location.</p></div>
+            <div><p class="eyebrow">RÉGLAGES DE L’APPLICATION</p><h1>Paramètres</h1><p class="page-subtitle">Les réglages sont rangés par thèmes : visuel, produit et budget, plugins, connexion et mail, données et base. Aucune tuile n’a disparu.</p></div>
           </div>
-          <div class="settings-grid">
-            <section class="panel settings-panel" id="settingsOptionsPanel">
-              <div class="panel-heading"><div><div class="section-kicker">NAVIGATION</div><h2>Options des sections</h2></div><span class="panel-badge" id="optionsBadge">OPTIONS</span></div>
-              <p class="settings-text">Activez ou masquez les sections facultatives du menu latéral : <strong>Emprunts</strong>, <strong>Assurances</strong>, <strong>Projets</strong>, <strong>Loisirs &amp; activités</strong> et <strong>Santé</strong>. Une section désactivée disparaît du menu ; ses données sont conservées et réapparaissent dès que l’option est réactivée. <strong>Voyages</strong> se pilote dans Modules ci-dessous.</p>
-              <div class="options-list" id="sidebarOptionsList" role="group" aria-label="Options des sections latérales"></div>
-              <div class="settings-actions">
-                <button type="button" class="button button-primary" id="saveSidebarOptions">Enregistrer les options</button>
-                <span class="settings-status" id="sidebarOptionsStatus" role="status"></span>
-              </div>
-            </section>
-            <section class="panel settings-panel" id="settingsModulesPanel">
-              <div class="panel-heading"><div><div class="section-kicker">MODULES</div><h2>Modules du foyer</h2></div><span class="panel-badge" id="modulesBadge">MODULES</span></div>
-              <p class="settings-text">Activez les modules internes de GestiMénage pour ce foyer. Un module désactivé disparaît du menu et de la Vue d’ensemble ; ses données sont conservées et réapparaissent dès la réactivation. Pour <strong>Voyages</strong>, c’est le plugin qui affiche ou masque toute l’option, données historiques comprises.</p>
-              <div class="options-list" id="modulesList" role="group" aria-label="Modules du foyer"></div>
-              <div class="settings-actions">
-                <button type="button" class="button button-primary" id="saveModules">Enregistrer les modules</button>
-                <span class="settings-status" id="modulesStatus" role="status"></span>
-              </div>
-            </section>
-            <section class="panel settings-panel" id="settingsThemePanel">
-              <div class="panel-heading"><div><div class="section-kicker">APPARENCE</div><h2>Thème de l’application</h2></div><span class="panel-badge" id="themeBadge">CLAIR</span></div>
-              <p class="settings-text">Choisissez le thème affiché sur cet appareil. Le réglage est enregistré dans l’application et appliqué immédiatement.</p>
-              <div class="theme-options" id="themeOptions" role="group" aria-label="Thème de l’application">
-                <button type="button" class="theme-option" data-theme-choice="light" aria-pressed="true"><span class="theme-swatch light"><i></i><i></i><i></i></span><strong>Clair</strong><small>Fond clair et accents verts</small></button>
-                <button type="button" class="theme-option" data-theme-choice="dark" aria-pressed="false"><span class="theme-swatch dark"><i></i><i></i><i></i></span><strong>Sombre</strong><small>Thème noir pour les écrans peu lumineux</small></button>
-              </div>
-              <p class="settings-status" id="themeStatus" role="status"></p>
-            </section>
-            <section class="panel settings-panel" id="settingsPalettePanel">
-              <div class="panel-heading"><div><div class="section-kicker">PALETTES</div><h2>Palette de couleurs</h2></div><span class="panel-badge" id="paletteBadge">ÉMERAUDE</span></div>
-              <p class="settings-text">Choisissez un trio de couleurs : le fond, la teinte douce et l’accent, ou composez votre <strong>palette personnalisée</strong> en choisissant vos trois couleurs. Chaque palette s’adapte au thème clair comme au thème sombre — sélectionnez une palette pour l’appliquer immédiatement à toute l’application.</p>
-              <div class="palette-options" id="paletteOptions" role="group" aria-label="Palette de couleurs">
-                <button type="button" class="palette-option" data-palette-choice="emeraude" data-palette-accent="#14856b" data-palette-soft="#e9f5ef" data-palette-ink="#18332e" aria-pressed="true">
-                  <span class="palette-swatches"><i style="background:#f3f6f4"></i><i style="background:#e9f5ef"></i><i style="background:#14856b"></i></span>
-                  <span class="palette-meta"><span><strong>Émeraude</strong><small>Blanc · Vert tendre · Émeraude</small></span><span class="palette-dark" title="Aperçu en thème sombre" aria-hidden="true"><i style="background:#0d1412"></i><i style="background:#15201c"></i><i style="background:#4fc79c"></i></span></span>
-                </button>
-                <button type="button" class="palette-option" data-palette-choice="rose" data-palette-accent="#851430" data-palette-soft="#f2d9df" data-palette-ink="#33181f" aria-pressed="false">
-                  <span class="palette-swatches"><i style="background:#f6f3f4"></i><i style="background:#f2d9df"></i><i style="background:#851430"></i></span>
-                  <span class="palette-meta"><span><strong>Rose poudré</strong><small>Blanc · Rose pâle · Rouge framboise</small></span><span class="palette-dark" title="Aperçu en thème sombre" aria-hidden="true"><i style="background:#140d0f"></i><i style="background:#201518"></i><i style="background:#c74f6d"></i></span></span>
-                </button>
-                <button type="button" class="palette-option" data-palette-choice="lavande" data-palette-accent="#3d1485" data-palette-soft="#e3d9f2" data-palette-ink="#231833" aria-pressed="false">
-                  <span class="palette-swatches"><i style="background:#f4f3f6"></i><i style="background:#e3d9f2"></i><i style="background:#3d1485"></i></span>
-                  <span class="palette-meta"><span><strong>Lavande</strong><small>Blanc · Lilas pâle · Violet</small></span><span class="palette-dark" title="Aperçu en thème sombre" aria-hidden="true"><i style="background:#100d14"></i><i style="background:#1a1520"></i><i style="background:#7b4fc7"></i></span></span>
-                </button>
-                <button type="button" class="palette-option" data-palette-choice="ambre" data-palette-accent="#855614" data-palette-soft="#f2e9d9" data-palette-ink="#332618" aria-pressed="false">
-                  <span class="palette-swatches"><i style="background:#f6f5f3"></i><i style="background:#f2e9d9"></i><i style="background:#855614"></i></span>
-                  <span class="palette-meta"><span><strong>Ambre</strong><small>Blanc · Crème dorée · Cuivre</small></span><span class="palette-dark" title="Aperçu en thème sombre" aria-hidden="true"><i style="background:#14110d"></i><i style="background:#201b15"></i><i style="background:#c7954f"></i></span></span>
-                </button>
-                <button type="button" class="palette-option" data-palette-choice="ocean" data-palette-accent="#146185" data-palette-soft="#d9eaf2" data-palette-ink="#182933" aria-pressed="false">
-                  <span class="palette-swatches"><i style="background:#f3f5f6"></i><i style="background:#d9eaf2"></i><i style="background:#146185"></i></span>
-                  <span class="palette-meta"><span><strong>Océan</strong><small>Blanc · Bleu pâle · Bleu profond</small></span><span class="palette-dark" title="Aperçu en thème sombre" aria-hidden="true"><i style="background:#0d1114"></i><i style="background:#151c20"></i><i style="background:#4fa1c7"></i></span></span>
-                </button>
-                <button type="button" class="palette-option" data-palette-choice="custom" aria-pressed="false">
-                  <span class="palette-swatches" id="paletteCustomSwatches"><i style="background:#e9f5ef"></i><i style="background:#14856b"></i><i style="background:#18332e"></i></span>
-                  <span class="palette-meta"><span><strong>Personnalisée</strong><small>Choisissez vos trois couleurs</small></span><span class="palette-dark" id="paletteCustomDark" title="Aperçu en thème sombre" aria-hidden="true"><i style="background:#18332e"></i><i style="background:#14856b"></i><i style="background:#e9f5ef"></i></span></span>
-                </button>
-              </div>
-              <div class="palette-custom-editor" id="paletteCustomEditor" hidden>
-                <h3>Vos trois couleurs</h3>
-                <p>La couleur d’accent, la teinte douce et la couleur foncée pilotent toute l’interface. Les nuances sont calculées automatiquement pour le thème clair comme pour le thème sombre afin de garder la même hiérarchie visuelle.</p>
-                <div class="palette-custom-grid">
-                  <div class="palette-custom-row">
-                    <label for="paletteCustomAccent">Accent</label>
-                    <input type="color" id="paletteCustomAccent" value="#14856b" aria-label="Couleur d’accent">
-                    <input type="text" id="paletteCustomAccentHex" value="#14856b" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Code de la couleur d’accent">
-                  </div>
-                  <div class="palette-custom-row">
-                    <label for="paletteCustomSoft">Teinte douce</label>
-                    <input type="color" id="paletteCustomSoft" value="#e9f5ef" aria-label="Teinte douce">
-                    <input type="text" id="paletteCustomSoftHex" value="#e9f5ef" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Code de la teinte douce">
-                  </div>
-                  <div class="palette-custom-row">
-                    <label for="paletteCustomInk">Foncée</label>
-                    <input type="color" id="paletteCustomInk" value="#18332e" aria-label="Couleur foncée">
-                    <input type="text" id="paletteCustomInkHex" value="#18332e" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Code de la couleur foncée">
-                  </div>
-                </div>
-                <div class="palette-custom-actions">
-                  <button type="button" class="button button-quiet" id="resetPaletteCustom">Couleurs par défaut</button>
-                  <span class="settings-status" id="paletteCustomStatus" role="status"></span>
-                </div>
-              </div>
-              <p class="settings-status" id="paletteStatus" role="status"></p>
-            </section>
-            <section class="panel settings-panel" id="settingsPivotPanel">
-              <div class="panel-heading"><div><div class="section-kicker">DATES PIVOTS</div><h2>Début du mois budgétaire</h2></div><span class="panel-badge" id="pivotBadge">LE 1ER</span></div>
-              <p class="settings-text">Choisissez le jour qui marque le début de votre mois budgétaire — par exemple le jour où votre salaire, votre allocation ou votre chômage est versé. Une opération datée avant ce jour est rattachée au mois précédent ; à partir de ce jour, elle appartient au mois en cours. Le <strong>mois en cours</strong> suit ce jour pivot : du 1er au jour précédent le pivot, c’est le mois calendaire ; à partir du jour pivot, c’est le mois suivant (avec passage à l’année suivante en décembre). Modifier ce jour ne touche pas aux opérations déjà enregistrées : le nouveau jour s’applique aux opérations créées ensuite.</p>
-              <div class="form-grid">
-                <label class="field"><span>Jour de début du mois</span><select id="pivotDay" aria-label="Jour de début du mois budgétaire"></select></label>
-              </div>
-              <p class="settings-text" id="pivotPreview"></p>
-              <div class="settings-actions">
-                <button type="button" class="button button-primary" id="savePivotDay">Enregistrer</button>
-                <span class="settings-status" id="pivotStatus" role="status"></span>
-              </div>
-            </section>
-            <section class="panel settings-panel" id="settingsCategoriesPanel">
-              <div class="panel-heading"><div><div class="section-kicker">OPÉRATIONS</div><h2>Natures d’opération</h2></div><span class="panel-badge" id="categoriesBadge">NATURES</span></div>
-              <p class="settings-text">Les natures servent à répartir chaque opération (« Répartition par nature ») et à regrouper les recettes et les dépenses. Les natures existantes sont reprises ci-dessous ; ajoutez les vôtres : les <strong>doublons sont refusés</strong> et les <strong>synonymes ou termes très proches</strong> déclenchent une alerte — vous pouvez alors forcer l’ajout ou y renoncer.</p>
-              <div class="form-grid">
-                <label class="field"><span>Type d’opération</span><select id="categoryKind"><option value="expense">Dépense</option><option value="income">Recette</option></select></label>
-                <label class="field"><span>Nouvelle nature</span><input id="newCategoryName" maxlength="40" placeholder="Ex. Animaux, Mutualité…" autocomplete="off"></label>
-              </div>
-              <div class="settings-actions">
-                <button type="button" class="button button-primary" id="addCategory">Ajouter la nature</button>
-                <span class="settings-status" id="categoryStatus" role="status"></span>
-              </div>
-              <div class="category-manager" id="categoriesManager" aria-live="polite"></div>
-            </section>
-            <section class="panel settings-panel" id="settingsEmailPanel">
-              <div class="panel-heading"><div><div class="section-kicker">ENVOI D’E-MAILS</div><h2>Configuration Email (SMTP)</h2></div><span class="panel-badge email-mode" id="emailModeBadge">STARTTLS</span></div>
-              <p class="settings-text">Choisissez un fournisseur ou saisissez les réglages de votre serveur SMTP. Le chiffrement est déduit du port : 587 = STARTTLS, 465 = SSL direct.</p>
-              <div class="form-grid">
-                <label class="field field-wide"><span>Fournisseur</span><select id="emailProvider"></select></label>
-                <label class="field"><span>Serveur SMTP</span><input id="emailServer" placeholder="smtp.example.com" maxlength="160" autocomplete="off"></label>
-                <label class="field"><span>Port</span><input id="emailPort" type="number" min="1" max="65535" value="587"></label>
-                <label class="field"><span>Nom d’expéditeur</span><input id="emailSender" placeholder="GestiMénage" maxlength="120" autocomplete="off"></label>
-                <label class="field"><span>Adresse email / Username</span><input id="emailUsername" type="email" placeholder="votre@email.com" maxlength="160" autocomplete="off"></label>
-                <label class="field field-wide"><span>Mot de passe</span><input id="emailPassword" type="password" placeholder="Mot de passe ou mot de passe d’application" maxlength="200" autocomplete="new-password"><small class="field-help" id="emailPasswordHelp">Laissez vide pour conserver le mot de passe déjà enregistré.</small></label>
-                <label class="field field-wide"><span>Destinataire du test (facultatif)</span><input id="emailTestRecipient" type="email" placeholder="Par défaut : votre propre adresse" maxlength="160"></label>
-              </div>
-              <p class="settings-text" id="emailModeText">Mode de chiffrement déduit du port — 587 : STARTTLS, 465 : SSL direct, autre port : connexion en clair.</p>
-              <div class="settings-actions">
-                <button type="button" class="button button-primary" id="saveSettingsEmail">Enregistrer</button>
-                <button type="button" class="button button-quiet" id="testSettingsEmail">Tester l’envoi</button>
-                <span class="settings-status" id="emailStatus" role="status"></span>
-              </div>
-              <div class="settings-test-result" id="emailTestResult" hidden></div>
-            </section>
-            <section class="panel settings-panel" id="settingsAuthPanel">
-              <div class="panel-heading"><div><div class="section-kicker">SÉCURITÉ</div><h2>Connexion à l’application</h2></div><span class="panel-badge" id="authBadge">NON CONFIGURÉ</span></div>
-              <p class="settings-text">L’accès à GestiMénage est protégé par une session signée (cookie HttpOnly, SameSite strict) et une protection CSRF sur chaque modification. Activez la <strong>connexion Google</strong> (OAuth 2.0 / OpenID Connect) pour vous connecter sans mot de passe avec la double authentification de votre compte Google ; le mot de passe reste une solution de secours hors ligne.</p>
-              <div class="auth-block">
-                <h3>Compte Google (OAuth 2.0)</h3>
-                <div class="form-grid">
-                  <label class="field"><span>Client ID Google</span><input id="authGoogleClientId" placeholder="1234567890-abc.apps.googleusercontent.com" maxlength="200" autocomplete="off" spellcheck="false"></label>
-                  <label class="field"><span>Client secret Google</span><input id="authGoogleClientSecret" type="password" placeholder="GOCSPX-…" maxlength="300" autocomplete="new-password"><small class="field-help" id="authGoogleSecretHelp">Collez le client secret généré par Google Cloud Console.</small></label>
-                  <label class="field field-wide"><span>Adresses e-mail autorisées</span><input id="authAllowedEmails" placeholder="vous@gmail.com, autre@exemple.be" maxlength="600" autocomplete="off" spellcheck="false"><small class="field-help">Seuls ces comptes Google peuvent se connecter. Séparez plusieurs adresses par une virgule.</small></label>
-                  <label class="field field-wide"><span>URI de redirection à déclarer dans Google Cloud Console</span><input id="authGoogleRedirect" readonly aria-label="URI de redirection Google"></label>
-                </div>
-                <div class="settings-actions">
-                  <button type="button" class="button button-primary" id="saveAuthGoogle">Enregistrer Google</button>
-                  <span class="settings-status" id="authGoogleStatus" role="status"></span>
-                </div>
-              </div>
-              <div class="auth-block">
-                <h3>Mot de passe de secours</h3>
-                <p class="settings-text" id="authPasswordHint">Aucun mot de passe de secours défini.</p>
-                <div class="form-grid">
-                  <label class="field field-wide" id="authCurrentPasswordField" hidden><span>Mot de passe actuel</span><input id="authCurrentPassword" type="password" maxlength="200" autocomplete="current-password"></label>
-                  <label class="field"><span id="authNewPasswordLabel">Nouveau mot de passe (12 caractères min.)</span><input id="authNewPassword" type="password" minlength="12" maxlength="200" autocomplete="new-password"></label>
-                  <label class="field"><span>Confirmer le mot de passe</span><input id="authNewPasswordConfirm" type="password" minlength="12" maxlength="200" autocomplete="new-password"></label>
-                </div>
-                <div class="settings-actions">
-                  <button type="button" class="button button-quiet" id="saveAuthPassword">Définir / Changer le mot de passe</button>
-                  <span class="settings-status" id="authPasswordStatus" role="status"></span>
-                </div>
-              </div>
-            </section>
-          </div>
-          <section class="panel settings-backup-panel" id="settingsBackupPanel">
-            <div class="panel-heading"><div><div class="section-kicker">SAUVEGARDE &amp; RESTAURATION</div><h2>Sauvegarde de la base de données</h2></div><span class="panel-badge" id="backupBadge">MANUELLE</span></div>
-            <p class="settings-text">Toutes vos données tiennent dans une seule base SQLite. Une sauvegarde est une <strong>copie complète et cohérente</strong> de cette base : téléchargez-la sur ce poste de travail, ou laissez l’application en déposer une sur le serveur à la fréquence de votre choix. En cas de souci, une restauration remet la base dans l’état de la copie choisie — une copie de sécurité de la base actuelle est toujours créée juste avant.</p>
-            <p class="settings-note" id="backupDemoNote" hidden>Mode démo — lecture seule : la sauvegarde et la restauration sont désactivées.</p>
-            <div class="backup-grid">
-              <div class="backup-block">
-                <h3>Sauvegarde automatique</h3>
-                <label class="option-toggle">
-                  <input type="checkbox" id="backupAuto">
-                  <span class="option-toggle-body"><strong>Activer la sauvegarde automatique</strong><small>Une copie de la base est déposée dans le dossier de sauvegarde de l’application, sans intervention de votre part. Elle est vérifiée à chaque utilisation de l’application.</small></span>
-                  <span class="switch" aria-hidden="true"></span>
-                </label>
-                <div class="form-grid">
-                  <label class="field"><span>Fréquence</span><select id="backupFrequency" aria-label="Fréquence de la sauvegarde automatique"></select></label>
-                  <label class="field"><span>Copies conservées</span><input id="backupKeep" type="number" min="1" max="30" value="7" aria-label="Nombre de copies conservées"></label>
-                </div>
-                <div class="settings-actions">
-                  <button type="button" class="button button-primary" id="saveBackupSettings">Enregistrer l’automatisation</button>
-                  <span class="settings-status" id="backupSettingsStatus" role="status"></span>
-                </div>
-                <p class="settings-text backup-dir" id="backupDirHint"></p>
-              </div>
-              <div class="backup-block">
-                <h3>Copie sur ce poste de travail</h3>
-                <p class="settings-text">Le fichier <code>.sqlite3</code> est enregistré dans le dossier de téléchargement de votre navigateur. Conservez-le hors du serveur : c’est votre copie de secours.</p>
-                <div class="settings-actions">
-                  <button type="button" class="button button-primary" id="downloadBackup">Télécharger la base sur ce poste</button>
-                  <button type="button" class="button button-quiet" id="createBackup">Créer une copie sur le serveur</button>
-                  <span class="settings-status" id="backupStatus" role="status"></span>
-                </div>
-                <h3>Restaurer</h3>
-                <p class="settings-text">Choisissez un fichier <code>.sqlite3</code> téléchargé depuis GestiMénage, ou une copie présente dans la liste ci-dessous. La base actuelle est remplacée : toutes les modifications postérieures à la copie sont perdues.</p>
-                <div class="settings-actions">
-                  <input type="file" id="restoreBackupFile" accept=".sqlite3,.db,.sqlite" class="backup-file-input" aria-label="Fichier de sauvegarde à restaurer">
-                  <button type="button" class="button button-quiet" id="restoreBackupUpload">Restaurer depuis ce fichier</button>
-                  <span class="settings-status" id="restoreBackupStatus" role="status"></span>
-                </div>
-              </div>
-            </div>
-            <p class="settings-text backup-state" id="backupState" role="status"></p>
-            <div class="backup-list-wrap">
-              <div class="backup-list-head"><h3>Copies sur le serveur</h3><span class="settings-status" id="backupListCount"></span></div>
-              <div class="backup-list" id="backupList" aria-live="polite"></div>
+          <section class="panel settings-themes-panel" aria-label="Thèmes des paramètres">
+            <div class="panel-heading"><div><div class="section-kicker">NAVIGATION PAR THÈMES</div><h2>Choisir un thème</h2></div><span class="panel-badge">5 THÈMES · 10 TUILES</span></div>
+            <label class="field settings-search-field"><span>Rechercher un réglage</span><input type="search" id="settingsSearch" placeholder="Ex. pivot, palette, SMTP, sauvegarde, plugin…" autocomplete="off"></label>
+            <p class="settings-status" id="settingsSearchStatus" role="status"></p>
+            <div class="settings-theme-cards" role="group" aria-label="Thèmes des paramètres">
+            <button type="button" class="settings-theme-card" data-settings-theme-open="visuel" aria-pressed="false">
+              <span class="settings-theme-card-kicker">THÈME</span><strong>Visuel</strong>
+              <span>Thème, couleurs et menu latéral</span><small>Options des sections · Thème · Palette</small>
+            </button>
+            <button type="button" class="settings-theme-card" data-settings-theme-open="produit" aria-pressed="false">
+              <span class="settings-theme-card-kicker">THÈME</span><strong>Produit et budget</strong>
+              <span>Règles du budget et documents du foyer</span><small>Mois budgétaire · Natures · Lettres location</small>
+            </button>
+            <button type="button" class="settings-theme-card" data-settings-theme-open="plugins" aria-pressed="false">
+              <span class="settings-theme-card-kicker">THÈME</span><strong>Plugins</strong>
+              <span>Options activables par foyer</span><small>Projets · Voyages · Loisirs · Protection · Santé</small>
+            </button>
+            <button type="button" class="settings-theme-card" data-settings-theme-open="connexion" aria-pressed="false">
+              <span class="settings-theme-card-kicker">THÈME</span><strong>Connexion et mail</strong>
+              <span>Envois et accès à l’application</span><small>Configuration e-mail · Connexion Google et mot de passe</small>
+            </button>
+            <button type="button" class="settings-theme-card" data-settings-theme-open="donnees" aria-pressed="false">
+              <span class="settings-theme-card-kicker">THÈME</span><strong>Données et base</strong>
+              <span>Sauvegarde et restauration</span><small>Base SQLite · Copies · Restauration</small>
+            </button>
             </div>
           </section>
-          <section class="panel settings-letters-panel" id="settingsLettersPanel">
-            <div class="panel-heading"><div><div class="section-kicker">LOCATIONS &amp; RENTES</div><h2>Gestion des lettres et documents location</h2></div><span class="panel-badge" id="letterTemplateBadge">MODÈLE</span></div>
-            <p class="settings-text">Ajustez le texte par défaut des courriers adressés au locataire. Les variables entre accolades sont remplacées automatiquement ; le gestionnaire peut encore modifier le texte dans l’aperçu avant d’imprimer ou d’envoyer le courrier par e-mail.</p>
-            <div class="form-grid">
-              <label class="field field-wide"><span>Courrier à modifier</span><select id="letterTemplateKey"></select></label>
+          <section class="settings-theme-section" id="settings-theme-visuel" data-settings-theme-section="visuel" aria-labelledby="settings-theme-visuel-title" hidden>
+            <div class="settings-theme-head">
+              <div><div class="section-kicker">PARAMÈTRES · VISUEL</div><h2 id="settings-theme-visuel-title">Visuel</h2><p>Thème, couleurs et menu latéral.</p></div>
+              <span class="panel-badge">3 TUILES</span>
             </div>
-            <label class="field"><span>Objet du courrier</span><input id="letterTemplateSubject" maxlength="300" autocomplete="off" placeholder="Objet tel qu’il apparaît en haut du courrier"></label>
-            <label class="field"><span>Texte du courrier</span><textarea id="letterTemplateBody" rows="14" maxlength="8000" spellcheck="true"></textarea></label>
-            <details class="letter-placeholders">
-              <summary>Variables disponibles dans le texte</summary>
-              <ul id="letterPlaceholdersList"></ul>
-            </details>
-            <div class="settings-actions">
-              <button type="button" class="button button-primary" id="saveLetterTemplates">Enregistrer le modèle</button>
-              <button type="button" class="button button-quiet" id="resetLetterTemplate">Rétablir le modèle par défaut</button>
-              <span class="settings-status" id="letterTemplateStatus" role="status"></span>
+            <div class="settings-grid">
+              <section class="panel settings-panel" id="settingsOptionsPanel" data-settings-theme="visuel" data-settings-keywords="menu latéral navigation sections emprunts affichage">
+                <div class="panel-heading"><div><div class="section-kicker">NAVIGATION</div><h2>Options des sections</h2></div><span class="panel-badge" id="optionsBadge">OPTIONS</span></div>
+                <p class="settings-text">Activez ou masquez la section facultative <strong>Emprunts</strong> du menu latéral. Les options <strong>Projets</strong>, <strong>Voyages</strong>, <strong>Loisirs &amp; activités</strong>, <strong>Protection</strong> et <strong>Santé</strong> se pilotent dans le thème <strong>Plugins</strong>. Une section désactivée disparaît du menu ; ses données sont conservées.</p>
+                <div class="options-list" id="sidebarOptionsList" role="group" aria-label="Options des sections latérales"></div>
+                <div class="settings-actions">
+                  <button type="button" class="button button-primary" id="saveSidebarOptions">Enregistrer les options</button>
+                  <span class="settings-status" id="sidebarOptionsStatus" role="status"></span>
+                </div>
+              </section>
+              <section class="panel settings-panel" id="settingsThemePanel" data-settings-theme="visuel" data-settings-keywords="thème clair sombre apparence affichage">
+                <div class="panel-heading"><div><div class="section-kicker">APPARENCE</div><h2>Thème de l’application</h2></div><span class="panel-badge" id="themeBadge">CLAIR</span></div>
+                <p class="settings-text">Choisissez le thème affiché sur cet appareil. Le réglage est enregistré dans l’application et appliqué immédiatement.</p>
+                <div class="theme-options" id="themeOptions" role="group" aria-label="Thème de l’application">
+                  <button type="button" class="theme-option" data-theme-choice="light" aria-pressed="true"><span class="theme-swatch light"><i></i><i></i><i></i></span><strong>Clair</strong><small>Fond clair et accents verts</small></button>
+                  <button type="button" class="theme-option" data-theme-choice="dark" aria-pressed="false"><span class="theme-swatch dark"><i></i><i></i><i></i></span><strong>Sombre</strong><small>Thème noir pour les écrans peu lumineux</small></button>
+                </div>
+                <p class="settings-status" id="themeStatus" role="status"></p>
+              </section>
+              <section class="panel settings-panel" id="settingsPalettePanel" data-settings-theme="visuel" data-settings-keywords="palette couleurs personnalisée apparence">
+                <div class="panel-heading"><div><div class="section-kicker">PALETTES</div><h2>Palette de couleurs</h2></div><span class="panel-badge" id="paletteBadge">ÉMERAUDE</span></div>
+                <p class="settings-text">Choisissez un trio de couleurs : le fond, la teinte douce et l’accent, ou composez votre <strong>palette personnalisée</strong> en choisissant vos trois couleurs. Chaque palette s’adapte au thème clair comme au thème sombre — sélectionnez une palette pour l’appliquer immédiatement à toute l’application.</p>
+                <div class="palette-options" id="paletteOptions" role="group" aria-label="Palette de couleurs">
+                  <button type="button" class="palette-option" data-palette-choice="emeraude" data-palette-accent="#14856b" data-palette-soft="#e9f5ef" data-palette-ink="#18332e" aria-pressed="true">
+                    <span class="palette-swatches"><i style="background:#f3f6f4"></i><i style="background:#e9f5ef"></i><i style="background:#14856b"></i></span>
+                    <span class="palette-meta"><span><strong>Émeraude</strong><small>Blanc · Vert tendre · Émeraude</small></span><span class="palette-dark" title="Aperçu en thème sombre" aria-hidden="true"><i style="background:#0d1412"></i><i style="background:#15201c"></i><i style="background:#4fc79c"></i></span></span>
+                  </button>
+                  <button type="button" class="palette-option" data-palette-choice="rose" data-palette-accent="#851430" data-palette-soft="#f2d9df" data-palette-ink="#33181f" aria-pressed="false">
+                    <span class="palette-swatches"><i style="background:#f6f3f4"></i><i style="background:#f2d9df"></i><i style="background:#851430"></i></span>
+                    <span class="palette-meta"><span><strong>Rose poudré</strong><small>Blanc · Rose pâle · Rouge framboise</small></span><span class="palette-dark" title="Aperçu en thème sombre" aria-hidden="true"><i style="background:#140d0f"></i><i style="background:#201518"></i><i style="background:#c74f6d"></i></span></span>
+                  </button>
+                  <button type="button" class="palette-option" data-palette-choice="lavande" data-palette-accent="#3d1485" data-palette-soft="#e3d9f2" data-palette-ink="#231833" aria-pressed="false">
+                    <span class="palette-swatches"><i style="background:#f4f3f6"></i><i style="background:#e3d9f2"></i><i style="background:#3d1485"></i></span>
+                    <span class="palette-meta"><span><strong>Lavande</strong><small>Blanc · Lilas pâle · Violet</small></span><span class="palette-dark" title="Aperçu en thème sombre" aria-hidden="true"><i style="background:#100d14"></i><i style="background:#1a1520"></i><i style="background:#7b4fc7"></i></span></span>
+                  </button>
+                  <button type="button" class="palette-option" data-palette-choice="ambre" data-palette-accent="#855614" data-palette-soft="#f2e9d9" data-palette-ink="#332618" aria-pressed="false">
+                    <span class="palette-swatches"><i style="background:#f6f5f3"></i><i style="background:#f2e9d9"></i><i style="background:#855614"></i></span>
+                    <span class="palette-meta"><span><strong>Ambre</strong><small>Blanc · Crème dorée · Cuivre</small></span><span class="palette-dark" title="Aperçu en thème sombre" aria-hidden="true"><i style="background:#14110d"></i><i style="background:#201b15"></i><i style="background:#c7954f"></i></span></span>
+                  </button>
+                  <button type="button" class="palette-option" data-palette-choice="ocean" data-palette-accent="#146185" data-palette-soft="#d9eaf2" data-palette-ink="#182933" aria-pressed="false">
+                    <span class="palette-swatches"><i style="background:#f3f5f6"></i><i style="background:#d9eaf2"></i><i style="background:#146185"></i></span>
+                    <span class="palette-meta"><span><strong>Océan</strong><small>Blanc · Bleu pâle · Bleu profond</small></span><span class="palette-dark" title="Aperçu en thème sombre" aria-hidden="true"><i style="background:#0d1114"></i><i style="background:#151c20"></i><i style="background:#4fa1c7"></i></span></span>
+                  </button>
+                  <button type="button" class="palette-option" data-palette-choice="custom" aria-pressed="false">
+                    <span class="palette-swatches" id="paletteCustomSwatches"><i style="background:#e9f5ef"></i><i style="background:#14856b"></i><i style="background:#18332e"></i></span>
+                    <span class="palette-meta"><span><strong>Personnalisée</strong><small>Choisissez vos trois couleurs</small></span><span class="palette-dark" id="paletteCustomDark" title="Aperçu en thème sombre" aria-hidden="true"><i style="background:#18332e"></i><i style="background:#14856b"></i><i style="background:#e9f5ef"></i></span></span>
+                  </button>
+                </div>
+                <div class="palette-custom-editor" id="paletteCustomEditor" hidden>
+                  <h3>Vos trois couleurs</h3>
+                  <p>La couleur d’accent, la teinte douce et la couleur foncée pilotent toute l’interface. Les nuances sont calculées automatiquement pour le thème clair comme pour le thème sombre afin de garder la même hiérarchie visuelle.</p>
+                  <div class="palette-custom-grid">
+                    <div class="palette-custom-row">
+                      <label for="paletteCustomAccent">Accent</label>
+                      <input type="color" id="paletteCustomAccent" value="#14856b" aria-label="Couleur d’accent">
+                      <input type="text" id="paletteCustomAccentHex" value="#14856b" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Code de la couleur d’accent">
+                    </div>
+                    <div class="palette-custom-row">
+                      <label for="paletteCustomSoft">Teinte douce</label>
+                      <input type="color" id="paletteCustomSoft" value="#e9f5ef" aria-label="Teinte douce">
+                      <input type="text" id="paletteCustomSoftHex" value="#e9f5ef" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Code de la teinte douce">
+                    </div>
+                    <div class="palette-custom-row">
+                      <label for="paletteCustomInk">Foncée</label>
+                      <input type="color" id="paletteCustomInk" value="#18332e" aria-label="Couleur foncée">
+                      <input type="text" id="paletteCustomInkHex" value="#18332e" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Code de la couleur foncée">
+                    </div>
+                  </div>
+                  <div class="palette-custom-actions">
+                    <button type="button" class="button button-quiet" id="resetPaletteCustom">Couleurs par défaut</button>
+                    <span class="settings-status" id="paletteCustomStatus" role="status"></span>
+                  </div>
+                </div>
+                <p class="settings-status" id="paletteStatus" role="status"></p>
+              </section>
             </div>
           </section>
+          <section class="settings-theme-section" id="settings-theme-produit" data-settings-theme-section="produit" aria-labelledby="settings-theme-produit-title" hidden>
+            <div class="settings-theme-head">
+              <div><div class="section-kicker">PARAMÈTRES · PRODUIT ET BUDGET</div><h2 id="settings-theme-produit-title">Produit et budget</h2><p>Règles du budget et documents du foyer.</p></div>
+              <span class="panel-badge">3 TUILES</span>
+            </div>
+            <div class="settings-grid">
+              <section class="panel settings-panel" id="settingsPivotPanel" data-settings-theme="produit" data-settings-keywords="pivot début mois budgétaire salaire imputation">
+                <div class="panel-heading"><div><div class="section-kicker">DATES PIVOTS</div><h2>Début du mois budgétaire</h2></div><span class="panel-badge" id="pivotBadge">LE 1ER</span></div>
+                <p class="settings-text">Choisissez le jour qui marque le début de votre mois budgétaire — par exemple le jour où votre salaire, votre allocation ou votre chômage est versé. Une opération datée avant ce jour est rattachée au mois précédent ; à partir de ce jour, elle appartient au mois en cours. Le <strong>mois en cours</strong> suit ce jour pivot : du 1er au jour précédent le pivot, c’est le mois calendaire ; à partir du jour pivot, c’est le mois suivant (avec passage à l’année suivante en décembre). Modifier ce jour ne touche pas aux opérations déjà enregistrées : le nouveau jour s’applique aux opérations créées ensuite.</p>
+                <div class="form-grid">
+                  <label class="field"><span>Jour de début du mois</span><select id="pivotDay" aria-label="Jour de début du mois budgétaire"></select></label>
+                </div>
+                <p class="settings-text" id="pivotPreview"></p>
+                <div class="settings-actions">
+                  <button type="button" class="button button-primary" id="savePivotDay">Enregistrer</button>
+                  <span class="settings-status" id="pivotStatus" role="status"></span>
+                </div>
+              </section>
+              <section class="panel settings-panel" id="settingsCategoriesPanel" data-settings-theme="produit" data-settings-keywords="natures opérations catégories recettes dépenses">
+                <div class="panel-heading"><div><div class="section-kicker">OPÉRATIONS</div><h2>Natures d’opération</h2></div><span class="panel-badge" id="categoriesBadge">NATURES</span></div>
+                <p class="settings-text">Les natures servent à répartir chaque opération (« Répartition par nature ») et à regrouper les recettes et les dépenses. Les natures existantes sont reprises ci-dessous ; ajoutez les vôtres : les <strong>doublons sont refusés</strong> et les <strong>synonymes ou termes très proches</strong> déclenchent une alerte — vous pouvez alors forcer l’ajout ou y renoncer.</p>
+                <div class="form-grid">
+                  <label class="field"><span>Type d’opération</span><select id="categoryKind"><option value="expense">Dépense</option><option value="income">Recette</option></select></label>
+                  <label class="field"><span>Nouvelle nature</span><input id="newCategoryName" maxlength="40" placeholder="Ex. Animaux, Mutualité…" autocomplete="off"></label>
+                </div>
+                <div class="settings-actions">
+                  <button type="button" class="button button-primary" id="addCategory">Ajouter la nature</button>
+                  <span class="settings-status" id="categoryStatus" role="status"></span>
+                </div>
+                <div class="category-manager" id="categoriesManager" aria-live="polite"></div>
+              </section>
+            <section class="panel settings-letters-panel settings-panel-wide" id="settingsLettersPanel" data-settings-theme="produit" data-settings-keywords="lettres documents location courriers locataire modèles">
+              <div class="panel-heading"><div><div class="section-kicker">LOCATIONS &amp; RENTES</div><h2>Gestion des lettres et documents location</h2></div><span class="panel-badge" id="letterTemplateBadge">MODÈLE</span></div>
+              <p class="settings-text">Ajustez le texte par défaut des courriers adressés au locataire. Les variables entre accolades sont remplacées automatiquement ; le gestionnaire peut encore modifier le texte dans l’aperçu avant d’imprimer ou d’envoyer le courrier par e-mail.</p>
+              <div class="form-grid">
+                <label class="field field-wide"><span>Courrier à modifier</span><select id="letterTemplateKey"></select></label>
+              </div>
+              <label class="field"><span>Objet du courrier</span><input id="letterTemplateSubject" maxlength="300" autocomplete="off" placeholder="Objet tel qu’il apparaît en haut du courrier"></label>
+              <label class="field"><span>Texte du courrier</span><textarea id="letterTemplateBody" rows="14" maxlength="8000" spellcheck="true"></textarea></label>
+              <details class="letter-placeholders">
+                <summary>Variables disponibles dans le texte</summary>
+                <ul id="letterPlaceholdersList"></ul>
+              </details>
+              <div class="settings-actions">
+                <button type="button" class="button button-primary" id="saveLetterTemplates">Enregistrer le modèle</button>
+                <button type="button" class="button button-quiet" id="resetLetterTemplate">Rétablir le modèle par défaut</button>
+                <span class="settings-status" id="letterTemplateStatus" role="status"></span>
+              </div>
+            </section>
+            </div>
+          </section>
+          <section class="settings-theme-section" id="settings-theme-plugins" data-settings-theme-section="plugins" aria-labelledby="settings-theme-plugins-title" hidden>
+            <div class="settings-theme-head">
+              <div><div class="section-kicker">PARAMÈTRES · PLUGINS</div><h2 id="settings-theme-plugins-title">Plugins</h2><p>Options activables par foyer.</p></div>
+              <span class="panel-badge">1 TUILE</span>
+            </div>
+            <div class="settings-grid">
+              <section class="panel settings-panel settings-panel-wide" id="settingsModulesPanel" data-settings-theme="plugins" data-settings-keywords="plugins modules projets voyages loisirs protection santé activation foyer">
+                <div class="panel-heading"><div><div class="section-kicker">PLUGINS</div><h2>Plugins du foyer</h2></div><span class="panel-badge" id="modulesBadge">PLUGINS</span></div>
+                <p class="settings-text">Activez les plugins internes de GestiMénage pour ce foyer : <strong>Projets</strong>, <strong>Voyages</strong>, <strong>Loisirs &amp; activités</strong>, <strong>Protection</strong> et <strong>Santé</strong>. Un plugin désactivé disparaît du menu et de la Vue d’ensemble ; ses données sont conservées et réapparaissent dès la réactivation, données historiques comprises. Une famille du menu sans plugin actif disparaît entièrement.</p>
+                <div class="options-list" id="modulesList" role="group" aria-label="Plugins du foyer"></div>
+                <div class="settings-actions">
+                  <button type="button" class="button button-primary" id="saveModules">Enregistrer les plugins</button>
+                  <span class="settings-status" id="modulesStatus" role="status"></span>
+                </div>
+              </section>
+            </div>
+          </section>
+          <section class="settings-theme-section" id="settings-theme-connexion" data-settings-theme-section="connexion" aria-labelledby="settings-theme-connexion-title" hidden>
+            <div class="settings-theme-head">
+              <div><div class="section-kicker">PARAMÈTRES · CONNEXION ET MAIL</div><h2 id="settings-theme-connexion-title">Connexion et mail</h2><p>Envois et accès à l’application.</p></div>
+              <span class="panel-badge">2 TUILES</span>
+            </div>
+            <div class="settings-grid">
+              <section class="panel settings-panel" id="settingsEmailPanel" data-settings-theme="connexion" data-settings-keywords="mail email smtp envoi configuration fournisseur">
+                <div class="panel-heading"><div><div class="section-kicker">ENVOI D’E-MAILS</div><h2>Configuration Email (SMTP)</h2></div><span class="panel-badge email-mode" id="emailModeBadge">STARTTLS</span></div>
+                <p class="settings-text">Choisissez un fournisseur ou saisissez les réglages de votre serveur SMTP. Le chiffrement est déduit du port : 587 = STARTTLS, 465 = SSL direct.</p>
+                <div class="form-grid">
+                  <label class="field field-wide"><span>Fournisseur</span><select id="emailProvider"></select></label>
+                  <label class="field"><span>Serveur SMTP</span><input id="emailServer" placeholder="smtp.example.com" maxlength="160" autocomplete="off"></label>
+                  <label class="field"><span>Port</span><input id="emailPort" type="number" min="1" max="65535" value="587"></label>
+                  <label class="field"><span>Nom d’expéditeur</span><input id="emailSender" placeholder="GestiMénage" maxlength="120" autocomplete="off"></label>
+                  <label class="field"><span>Adresse email / Username</span><input id="emailUsername" type="email" placeholder="votre@email.com" maxlength="160" autocomplete="off"></label>
+                  <label class="field field-wide"><span>Mot de passe</span><input id="emailPassword" type="password" placeholder="Mot de passe ou mot de passe d’application" maxlength="200" autocomplete="new-password"><small class="field-help" id="emailPasswordHelp">Laissez vide pour conserver le mot de passe déjà enregistré.</small></label>
+                  <label class="field field-wide"><span>Destinataire du test (facultatif)</span><input id="emailTestRecipient" type="email" placeholder="Par défaut : votre propre adresse" maxlength="160"></label>
+                </div>
+                <p class="settings-text" id="emailModeText">Mode de chiffrement déduit du port — 587 : STARTTLS, 465 : SSL direct, autre port : connexion en clair.</p>
+                <div class="settings-actions">
+                  <button type="button" class="button button-primary" id="saveSettingsEmail">Enregistrer</button>
+                  <button type="button" class="button button-quiet" id="testSettingsEmail">Tester l’envoi</button>
+                  <span class="settings-status" id="emailStatus" role="status"></span>
+                </div>
+                <div class="settings-test-result" id="emailTestResult" hidden></div>
+              </section>
+              <section class="panel settings-panel settings-panel-wide" id="settingsAuthPanel" data-settings-theme="connexion" data-settings-keywords="connexion application google oauth mot de passe sécurité comptes liés">
+                <div class="panel-heading"><div><div class="section-kicker">SÉCURITÉ</div><h2>Connexion à l’application</h2></div><span class="panel-badge" id="authBadge">NON CONFIGURÉ</span></div>
+                <p class="settings-text">L’accès à GestiMénage est protégé par une session signée (cookie HttpOnly, SameSite strict) et une protection CSRF sur chaque modification. Activez la <strong>connexion Google</strong> (OAuth 2.0 / OpenID Connect) pour vous connecter sans mot de passe avec la double authentification de votre compte Google ; le mot de passe reste une solution de secours hors ligne.</p>
+                <div class="auth-block">
+                  <h3>Compte Google (OAuth 2.0)</h3>
+                  <div class="form-grid">
+                    <label class="field"><span>Client ID Google</span><input id="authGoogleClientId" placeholder="1234567890-abc.apps.googleusercontent.com" maxlength="200" autocomplete="off" spellcheck="false"></label>
+                    <label class="field"><span>Client secret Google</span><input id="authGoogleClientSecret" type="password" placeholder="GOCSPX-…" maxlength="300" autocomplete="new-password"><small class="field-help" id="authGoogleSecretHelp">Collez le client secret généré par Google Cloud Console.</small></label>
+                    <label class="field field-wide"><span>Adresses e-mail autorisées</span><input id="authAllowedEmails" placeholder="vous@gmail.com, autre@exemple.be" maxlength="600" autocomplete="off" spellcheck="false"><small class="field-help">Seuls ces comptes Google peuvent se connecter. Séparez plusieurs adresses par une virgule.</small></label>
+                    <label class="field field-wide"><span>URI de redirection à déclarer dans Google Cloud Console</span><input id="authGoogleRedirect" readonly aria-label="URI de redirection Google"></label>
+                  </div>
+                  <div class="settings-actions">
+                    <button type="button" class="button button-primary" id="saveAuthGoogle">Enregistrer Google</button>
+                    <span class="settings-status" id="authGoogleStatus" role="status"></span>
+                  </div>
+                </div>
+                <div class="auth-block">
+                  <h3>Mot de passe de secours</h3>
+                  <p class="settings-text" id="authPasswordHint">Aucun mot de passe de secours défini.</p>
+                  <div class="form-grid">
+                    <label class="field field-wide" id="authCurrentPasswordField" hidden><span>Mot de passe actuel</span><input id="authCurrentPassword" type="password" maxlength="200" autocomplete="current-password"></label>
+                    <label class="field"><span id="authNewPasswordLabel">Nouveau mot de passe (12 caractères min.)</span><input id="authNewPassword" type="password" minlength="12" maxlength="200" autocomplete="new-password"></label>
+                    <label class="field"><span>Confirmer le mot de passe</span><input id="authNewPasswordConfirm" type="password" minlength="12" maxlength="200" autocomplete="new-password"></label>
+                  </div>
+                  <div class="settings-actions">
+                    <button type="button" class="button button-quiet" id="saveAuthPassword">Définir / Changer le mot de passe</button>
+                    <span class="settings-status" id="authPasswordStatus" role="status"></span>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </section>
+          <section class="settings-theme-section" id="settings-theme-donnees" data-settings-theme-section="donnees" aria-labelledby="settings-theme-donnees-title" hidden>
+            <div class="settings-theme-head">
+              <div><div class="section-kicker">PARAMÈTRES · DONNÉES ET BASE</div><h2 id="settings-theme-donnees-title">Données et base</h2><p>Sauvegarde et restauration.</p></div>
+              <span class="panel-badge">1 TUILE</span>
+            </div>
+            <div class="settings-grid">
+            <section class="panel settings-backup-panel settings-panel-wide" id="settingsBackupPanel" data-settings-theme="donnees" data-settings-keywords="base données sauvegarde restauration export maintenance sqlite copie">
+              <div class="panel-heading"><div><div class="section-kicker">SAUVEGARDE &amp; RESTAURATION</div><h2>Sauvegarde de la base de données</h2></div><span class="panel-badge" id="backupBadge">MANUELLE</span></div>
+              <p class="settings-text">Toutes vos données tiennent dans une seule base SQLite. Une sauvegarde est une <strong>copie complète et cohérente</strong> de cette base : téléchargez-la sur ce poste de travail, ou laissez l’application en déposer une sur le serveur à la fréquence de votre choix. En cas de souci, une restauration remet la base dans l’état de la copie choisie — une copie de sécurité de la base actuelle est toujours créée juste avant.</p>
+              <p class="settings-note" id="backupDemoNote" hidden>Mode démo — lecture seule : la sauvegarde et la restauration sont désactivées.</p>
+              <div class="backup-grid">
+                <div class="backup-block">
+                  <h3>Sauvegarde automatique</h3>
+                  <label class="option-toggle">
+                    <input type="checkbox" id="backupAuto">
+                    <span class="option-toggle-body"><strong>Activer la sauvegarde automatique</strong><small>Une copie de la base est déposée dans le dossier de sauvegarde de l’application, sans intervention de votre part. Elle est vérifiée à chaque utilisation de l’application.</small></span>
+                    <span class="switch" aria-hidden="true"></span>
+                  </label>
+                  <div class="form-grid">
+                    <label class="field"><span>Fréquence</span><select id="backupFrequency" aria-label="Fréquence de la sauvegarde automatique"></select></label>
+                    <label class="field"><span>Copies conservées</span><input id="backupKeep" type="number" min="1" max="30" value="7" aria-label="Nombre de copies conservées"></label>
+                  </div>
+                  <div class="settings-actions">
+                    <button type="button" class="button button-primary" id="saveBackupSettings">Enregistrer l’automatisation</button>
+                    <span class="settings-status" id="backupSettingsStatus" role="status"></span>
+                  </div>
+                  <p class="settings-text backup-dir" id="backupDirHint"></p>
+                </div>
+                <div class="backup-block">
+                  <h3>Copie sur ce poste de travail</h3>
+                  <p class="settings-text">Le fichier <code>.sqlite3</code> est enregistré dans le dossier de téléchargement de votre navigateur. Conservez-le hors du serveur : c’est votre copie de secours.</p>
+                  <div class="settings-actions">
+                    <button type="button" class="button button-primary" id="downloadBackup">Télécharger la base sur ce poste</button>
+                    <button type="button" class="button button-quiet" id="createBackup">Créer une copie sur le serveur</button>
+                    <span class="settings-status" id="backupStatus" role="status"></span>
+                  </div>
+                  <h3>Restaurer</h3>
+                  <p class="settings-text">Choisissez un fichier <code>.sqlite3</code> téléchargé depuis GestiMénage, ou une copie présente dans la liste ci-dessous. La base actuelle est remplacée : toutes les modifications postérieures à la copie sont perdues.</p>
+                  <div class="settings-actions">
+                    <input type="file" id="restoreBackupFile" accept=".sqlite3,.db,.sqlite" class="backup-file-input" aria-label="Fichier de sauvegarde à restaurer">
+                    <button type="button" class="button button-quiet" id="restoreBackupUpload">Restaurer depuis ce fichier</button>
+                    <span class="settings-status" id="restoreBackupStatus" role="status"></span>
+                  </div>
+                </div>
+              </div>
+              <p class="settings-text backup-state" id="backupState" role="status"></p>
+              <div class="backup-list-wrap">
+                <div class="backup-list-head"><h3>Copies sur le serveur</h3><span class="settings-status" id="backupListCount"></span></div>
+                <div class="backup-list" id="backupList" aria-live="polite"></div>
+              </div>
+            </section>
+            </div>
+          </section>
+          <section class="panel property-empty" id="settingsNoResults" hidden><div class="empty-state">
+            <strong>Aucun réglage trouvé</strong><span>Essayez un autre mot, par exemple « pivot », « palette », « SMTP » ou « sauvegarde ».</span>
+          </div></section>
         </section>
       </div>
     </main>

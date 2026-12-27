@@ -37,7 +37,7 @@ existante ; le montant reste compté une seule fois.
 
 Un module qui échoue à s'importer, dont le manifeste est incohérent ou
 dont la version du cœur est incompatible est signalé dans les journaux et
-dans Paramètres > Modules, sans empêcher le cœur de démarrer.
+dans Paramètres > Plugins, sans empêcher le cœur de démarrer.
 
 ## Intégration au shell (pas de pages supplémentaires)
 
@@ -66,10 +66,10 @@ Le cœur, de son côté :
    module est activé pour le foyer, dans la famille déclarée, avec
    l'état actif visuel et l'ouverture de la famille ;
    une famille du menu sans aucune entrée visible disparaît : la
-   branche Projets & Loisirs, par exemple, ne s'affiche que si au
-   moins un de ses trois plugins, Projets, Voyages ou Loisirs &
-   activités, est activé, et ne montre alors que les entrées des
-   modules activés ;
+   branche Projets & Loisirs ne s'affiche que si au moins un de ses
+   trois plugins est activé, et la branche Protection & Santé que si
+   Protection ou Santé l'est ; elle ne montre alors que les entrées
+   des modules activés ;
 2. insère le **fragment HTML** du module dans l'hôte générique
    `#moduleViewHost`, au centre du shell : barre latérale gauche,
    barre supérieure, fil d'Ariane, thème clair/sombre et palettes
@@ -116,7 +116,7 @@ Direction validée par John le 26 décembre 2026 : refondre le plugin
 avec l'ancien développement Voyages en **une seule option cohérente**,
 plutôt que deux écrans qui se complètent.
 
-- Le plugin pilote toute l'option : activé dans Paramètres > Modules,
+- Le plugin pilote toute l'option : activé dans Paramètres > Plugins,
   l'entrée **Voyages** s'affiche ; désactivé, plus aucune entrée Voyages,
   ancien écran compris, et les routes du module répondent 403. Les
   données restent en base et redeviennent visibles à la réactivation.
@@ -188,7 +188,7 @@ Même approche que Voyages, validée par John le 27 décembre 2026 :
 refondre le plugin avec l'ancien développement « Loisirs & activités »
 en une seule option cohérente, intégrée au shell.
 
-- Le plugin pilote toute l'option : activé dans Paramètres > Modules,
+- Le plugin pilote toute l'option : activé dans Paramètres > Plugins,
   l'entrée **Loisirs & activités** s'affiche dans Projets & Loisirs,
   après Voyages ; désactivé, plus aucune entrée, ancien écran compris,
   routes en 403, données conservées. L'ancienne option des sections
@@ -243,7 +243,7 @@ et un baromètre graphique de santé. Refondre le plugin avec l'ancien
 développement « Projets » en une seule option cohérente, intégrée au
 shell.
 
-- Le plugin pilote toute l'option : activé dans Paramètres > Modules,
+- Le plugin pilote toute l'option : activé dans Paramètres > Plugins,
   l'entrée **Projets** s'affiche en tête de Projets & Loisirs, avant
   Voyages et Loisirs & activités ; désactivé, plus aucune entrée,
   ancien écran compris, routes en 403, données conservées. L'ancienne
@@ -308,6 +308,70 @@ shell.
   jalons, rappels, pièces jointes hébergées, répartition des coûts
   entre membres.
 
+## Options Protection et Santé refondues et intégrées (modules 0.1.0)
+
+Même approche que Voyages, Loisirs et Projets, validée par John le
+27 décembre 2026 : les anciennes options Assurances et Santé sont
+refondues en deux plugins, **Protection** et **Santé**, dans la famille
+Protection & Santé du menu.
+
+- Activation par foyer dans Paramètres > Plugins. Au premier passage,
+  l'activation reprend l'ancien réglage des sections Assurances et
+  Santé (actives par défaut) pour ne pas faire disparaître l'option ;
+  ensuite, le choix explicite dans Plugins fait foi. Désactivé, le
+  plugin masque son entrée et ses routes répondent 403, données
+  conservées. Aucun des deux activé : la branche Protection & Santé
+  disparaît ; un seul activé : elle ne montre que celui-là.
+- Reprise idempotente des données du cœur via les services lecture
+  seule `list_protection_history` / `list_sante_history` : compagnies,
+  polices et historique des contrats d'un côté, praticiens et entrées
+  médicales de l'autre. Les champs édités dans le module ne sont
+  jamais écrasés par la resynchronisation ; une fiche supprimée ne
+  ressuscite pas (tombstones). La création passe par les services
+  unifiés du cœur, sans écriture directe dans ses tables.
+- Protection : dossier par police (type, numéro, membre, titulaire,
+  compagnie, courtier, dates, renouvellement calculé ou explicite,
+  prime et équivalents mensuel/annuel, couverture, commentaires),
+  statut modifiable, historique du contrat, documents en liens ou
+  références, dépenses rattachées facultatives. Primes théoriques et
+  dépenses réelles restent deux lectures distinctes, jamais
+  additionnées. Tuile « Prochains renouvellements » sur la Vue
+  d'ensemble.
+- Santé : annuaire des praticiens et ligne du temps médicale par
+  membre (type, statut, dates, prochain suivi, diagnostic, traitement,
+  commentaires), documents en liens, dépenses rattachées
+  facultatives, accès filtré par membre depuis Mon ménage. Tuile
+  « Prochains suivis » sur la Vue d'ensemble.
+- Gestion complète des deux côtés : créer, modifier, supprimer,
+  archiver et désarchiver (archivage distinct du statut, hors liste et
+  totaux, dossier consultable dans Archives). Le rattachement d'une
+  opération est contrôlé croisé dans les cinq modules : aucune
+  dépense ne peut être comptée dans deux dossiers.
+- Démo lecture seule : fiches historiques affichées en virtuel, détail
+  consultable, écritures visiblement désactivées et refusées.
+
+## Paramètres par thèmes
+
+Les dix tuiles des Paramètres sont rangées en cinq thèmes, un thème
+ouvert à la fois, cartes de vue d'ensemble et recherche d'un réglage :
+
+- **Visuel** : Options des sections (menu latéral), Thème de
+  l'application, Palette de couleurs.
+- **Produit et budget** : Début du mois budgétaire (pivot), Natures
+  d'opération, Gestion des lettres et documents location.
+- **Plugins** : activation par foyer des cinq modules (Projets,
+  Voyages, Loisirs & activités, Protection, Santé).
+- **Connexion et mail** : Configuration Email (SMTP), Connexion à
+  l'application (Google OAuth et mot de passe de secours).
+- **Données et base** : Sauvegarde de la base de données
+  (automatique, copie, restauration).
+
+Liens directs : `#parametres/theme-visuel`, `#parametres/theme-produit`,
+`#parametres/theme-plugins`, `#parametres/theme-connexion`,
+`#parametres/theme-donnees`, ou l'identifiant d'une tuile
+(`#parametres/settingsModulesPanel`). Aucune tuile ni fonction n'a
+disparu ; la démo reste en lecture seule.
+
 ## Limites du prototype
 
 - Pas de répartition entre participants, documents, checklist ni rappels.
@@ -317,9 +381,11 @@ shell.
 - Pas de photos hébergées : souvenirs en liens ou références seulement.
 - Pas de création d'opération depuis le module : on rattache l'existant.
 - Pas de plugins tiers, pas de marketplace, pas de signature de code.
-- Les anciens écrans Projets, Voyages et Loisirs restent dans le code mais ne
-  sont plus affichés : leur suppression complète viendra après
-  validation des refontes.
+- Les anciens écrans Projets, Voyages, Loisirs, Assurances et Santé
+  restent dans le code mais ne sont plus affichés : leur suppression
+  complète viendra après validation des refontes.
+- Protection et Santé : pas de rappels automatiques ni de pièces
+  jointes hébergées dans ce lot ; documents en liens ou références.
 
 ## Ajouter un module
 

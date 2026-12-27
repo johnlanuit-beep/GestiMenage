@@ -1,0 +1,65 @@
+{# Fragment Santé intégré au shell : aucun <html>, aucun style propre. #}
+<div class="module-view module-sante" data-module-view="sante">
+  <div data-sante-root>
+    <div class="page-heading">
+      <div>
+        <p class="eyebrow">PROTECTION &amp; SANTÉ · OPTION SANTÉ</p>
+        <h1>Santé</h1>
+        <p class="page-subtitle">Praticiens de la famille et ligne du temps médicale de chaque membre.</p>
+      </div>
+      <button type="button" class="button button-primary" data-sante-new-record><span class="plus">+</span>Ajouter une entrée médicale</button>
+    </div>
+    <section class="panel property-empty"><div class="empty-state">
+      <div class="empty-illustration">♥</div><strong>Chargement du suivi médical…</strong>
+      <span>La vue Santé se charge dans GestiMénage.</span>
+    </div></section>
+  </div>
+
+  <dialog class="modal modal-wide module-sante-modal" data-sante-record-dialog aria-labelledby="santeRecordDialogTitle">
+    <form data-sante-record-form novalidate>
+      <div class="modal-head"><div>
+        <span class="section-kicker">LIGNE DU TEMPS MÉDICALE</span>
+        <h2 id="santeRecordDialogTitle" data-sante-record-dialog-title>Nouvelle entrée médicale</h2>
+      </div><button type="button" class="icon-button" data-sante-close aria-label="Fermer">×</button></div>
+      <div class="modal-body"><div class="form-grid">
+        <label class="field field-wide"><span>Intitulé</span><input name="title" required maxlength="160" placeholder="Ex. Asthme d’effort, contrôle annuel…"></label>
+        <label class="field"><span>Membre concerné</span><select name="member_id" data-sante-member-select required></select></label>
+        <label class="field"><span>Type</span><select name="kind" data-sante-kinds></select></label>
+        <label class="field"><span>Statut</span><select name="status"><option>En cours</option><option>Terminé</option></select></label>
+        <label class="field"><span>Praticien</span><select name="praticien_id" data-sante-practitioner-select><option value="">À définir</option></select></label>
+        <label class="field"><span>Début</span><input name="start_date" type="date"></label>
+        <label class="field"><span>Fin</span><input name="end_date" type="date"></label>
+        <label class="field"><span>Prochain suivi</span><input name="next_review_date" type="date"></label>
+        <label class="field field-wide"><span>Diagnostic / constat</span><textarea name="diagnosis" maxlength="2000" rows="3"></textarea></label>
+        <label class="field field-wide"><span>Traitement / conduite à tenir</span><textarea name="treatment" maxlength="2000" rows="3"></textarea></label>
+        <label class="field field-wide"><span>Commentaires</span><textarea name="notes" maxlength="1600" rows="3"></textarea></label>
+      </div><p class="form-error" data-sante-record-form-error role="alert"></p></div>
+      <div class="modal-foot">
+        <button type="button" class="button button-quiet" data-sante-close>Annuler</button>
+        <button type="submit" class="button button-primary" data-sante-record-submit>Créer l’entrée</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal modal-wide module-sante-modal" data-sante-practitioner-dialog aria-labelledby="santePractitionerDialogTitle">
+    <form data-sante-practitioner-form novalidate>
+      <div class="modal-head"><div>
+        <span class="section-kicker">PRATICIENS DE LA FAMILLE</span>
+        <h2 id="santePractitionerDialogTitle" data-sante-practitioner-dialog-title>Nouveau praticien</h2>
+      </div><button type="button" class="icon-button" data-sante-practitioner-close aria-label="Fermer">×</button></div>
+      <div class="modal-body"><div class="form-grid">
+        <label class="field field-wide"><span>Nom du praticien ou du cabinet</span><input name="name" required maxlength="120" placeholder="Ex. Dr Lemaire"></label>
+        <label class="field"><span>Spécialité</span><select name="specialty" data-sante-specialties></select></label>
+        <label class="field"><span>Lieu / cabinet</span><input name="practice" maxlength="160"></label>
+        <label class="field"><span>Téléphone</span><input name="phone" maxlength="40"></label>
+        <label class="field"><span>E-mail</span><input name="email" type="email" maxlength="120"></label>
+        <label class="field field-wide"><span>Adresse</span><input name="address" maxlength="240"></label>
+        <label class="field field-wide"><span>Commentaires</span><textarea name="notes" maxlength="1000" rows="3"></textarea></label>
+      </div><p class="form-error" data-sante-practitioner-form-error role="alert"></p></div>
+      <div class="modal-foot">
+        <button type="button" class="button button-quiet" data-sante-practitioner-close>Annuler</button>
+        <button type="submit" class="button button-primary" data-sante-practitioner-submit>Créer le praticien</button>
+      </div>
+    </form>
+  </dialog>
+</div>

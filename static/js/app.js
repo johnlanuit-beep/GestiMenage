@@ -1,6 +1,6 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-const state = { year: new Date().getFullYear(), overviewPeriod: 'month', aide: null, aideSearch: '', aideSection: null, nouveautes: null, support: null, supportMeta: null, supportTicket: null, supportTicketId: null, supportNew: false, overviewMonth: new Date().getMonth() + 1, overviewQuarter: Math.floor(new Date().getMonth() / 3) + 1, overviewSemester: new Date().getMonth() < 6 ? 1 : 2, categories: {}, years: [], members: [], savingsAccounts: [], savingsOwner: 'common', savingsType: 'all', editingMemberId: null, editingSavingsId: null, properties: [], propertyMember: 'all', editingPropertyId: null, propertyMarket: null, propertyMarketStale: false, months: [], dashboard: null, monthSummary: null, summaryMonth: new Date().getMonth() + 1, summaryRequest: 0, transactions: [], txView: 'list', txGroupOpen: new Set(), recurring: [], editingRecurring: null, importFile: null, importSheets: [], selectedSheet: '', autoRunKey: null, monthKey: null, preparedPeriod: null, editingTransaction: null, openingPromptedFor: null, openingContext: null, rentalPropertyId: null, rental: null, rentalTab: 'current', rentalCreating: false, settings: null, settingsLoaded: false, pivotDay: 1, rentals: [], rentalSearch: '', rentalPayment: null, rentalLetter: null, rentalArchive: null, letterTemplateKey: 'relance', letterTemplateDrafts: {}, letterTemplateDefaults: {}, letterTemplateMeta: [], letterTemplatePlaceholders: [], loans: [], loanMember: 'all', loanSearch: '', editingLoanId: null, loanPayment: null, projects: [], projectMember: 'all', projectSearch: '', editingProjectId: null, projectStep: null, projectStopId: null, projectAutomateId: null, trips: [], tripScope: 'all', tripSearch: '', editingTripId: null, readOnly: false, pets: [], editingPetId: null, petPhoto: '', memberPhoto: '', healthPractitioners: [], healthRecords: [], healthMember: 'all', healthKind: '', healthSearch: '', editingPractitionerId: null, editingHealthRecordId: null, familyTreeOpen: false, householdEvents: [], editingHouseholdEventId: null, departureMemberId: null, insuranceCompanies: [], insurancePolicies: [], insuranceOverview: null, insuranceSearch: '', insuranceScope: 'all', insuranceType: '', editingCompanyId: null, editingPolicyId: null, historyPolicyId: null, editingHistoryId: null, leisures: [], leisureOverview: null, leisureSearch: '', leisureScope: 'all', leisureCategory: '', editingLeisureId: null, historyLeisureId: null, editingLeisureHistoryId: null, alerts: [], alertsCounts: {}, modules: [] };
+const state = { year: new Date().getFullYear(), overviewPeriod: 'month', aide: null, aideSearch: '', aideSection: null, nouveautes: null, support: null, supportMeta: null, supportTicket: null, supportTicketId: null, supportNew: false, overviewMonth: new Date().getMonth() + 1, overviewQuarter: Math.floor(new Date().getMonth() / 3) + 1, overviewSemester: new Date().getMonth() < 6 ? 1 : 2, categories: {}, years: [], members: [], savingsAccounts: [], savingsOwner: 'common', savingsType: 'all', editingMemberId: null, editingSavingsId: null, properties: [], propertyMember: 'all', editingPropertyId: null, propertyMarket: null, propertyMarketStale: false, months: [], dashboard: null, monthSummary: null, summaryMonth: new Date().getMonth() + 1, summaryRequest: 0, transactions: [], txView: 'list', txGroupOpen: new Set(), recurring: [], editingRecurring: null, importFile: null, importSheets: [], selectedSheet: '', autoRunKey: null, monthKey: null, preparedPeriod: null, editingTransaction: null, openingPromptedFor: null, openingContext: null, rentalPropertyId: null, rental: null, rentalTab: 'current', rentalCreating: false, settings: null, settingsLoaded: false, pivotDay: 1, rentals: [], rentalSearch: '', rentalPayment: null, rentalLetter: null, rentalArchive: null, letterTemplateKey: 'relance', letterTemplateDrafts: {}, letterTemplateDefaults: {}, letterTemplateMeta: [], letterTemplatePlaceholders: [], loans: [], loanMember: 'all', loanSearch: '', editingLoanId: null, loanPayment: null, projects: [], projectMember: 'all', projectSearch: '', editingProjectId: null, projectStep: null, projectStopId: null, projectAutomateId: null, trips: [], tripScope: 'all', tripSearch: '', editingTripId: null, readOnly: false, pets: [], editingPetId: null, petPhoto: '', memberPhoto: '', healthPractitioners: [], healthRecords: [], healthMember: 'all', healthKind: '', healthSearch: '', editingPractitionerId: null, editingHealthRecordId: null, familyTreeOpen: false, householdEvents: [], editingHouseholdEventId: null, departureMemberId: null, insuranceCompanies: [], insurancePolicies: [], insuranceOverview: null, insuranceSearch: '', insuranceScope: 'all', insuranceType: '', editingCompanyId: null, editingPolicyId: null, historyPolicyId: null, editingHistoryId: null, leisures: [], leisureOverview: null, leisureSearch: '', leisureScope: 'all', leisureCategory: '', editingLeisureId: null, historyLeisureId: null, editingLeisureHistoryId: null, alerts: [], alertsCounts: {}, modules: [], settingsTheme: 'visuel', settingsSearch: '' };
 const HOME_PROPERTY_TYPES = ['Maison', 'Villa', 'Appartement', 'Immeuble'];
 const HOUSEHOLD_LINKS = ['Conjoint(e)', 'Cohabitant(e)', 'Fils', 'Fille', 'Autre enfant', 'Parent', 'Autre'];
 const ESTIMATE_FIELDS = new Set(['property_type', 'state', 'surface_m2', 'facades', 'floor_number', 'land_status', 'land_length', 'land_width', 'land_depth', 'land_area_m2', 'occupancy', 'lease_type', 'rent_amount', 'purchase_value', 'purchase_year', 'current_value', 'standing', 'peb', 'equipped_kitchen', 'garage', 'garage_area_m2', 'cellar', 'cellar_area_m2', 'parking_area_m2', 'pool', 'pool_type', 'solar_panels', 'annexes', 'address', 'commune_name', 'nis_code', 'latitude', 'longitude']);
@@ -80,8 +80,10 @@ async function api(url, options = {}) {
   return data;
 }
 
-// Options des sections latérales : Emprunts, Projets, Voyages, Santé (réglées dans Paramètres).
-const SIDEBAR_OPTIONS_DEFAULT = { emprunts: true, projets: true, voyages: false, sante: true };
+// Options des sections latérales restantes : Emprunts. Projets, Voyages,
+// Loisirs, Protection et Santé sont pilotés par leurs plugins ; les anciennes
+// clés assurances/sante ne servent plus qu'à l'activation initiale.
+const SIDEBAR_OPTIONS_DEFAULT = { emprunts: true, assurances: true, projets: true, voyages: false, loisirs: true, sante: true };
 
 // Panneau latéral allégé : une famille se replie d’un clic sur sa légende, et
 // l’état est mémorisé par navigateur. Au premier passage, seule la famille de
@@ -111,10 +113,10 @@ function familleDeLaVue(nom) {
 }
 
 // Une famille du menu sans aucune entrée visible disparaît : c'est le
-// cas de Projets & Loisirs quand aucun des trois plugins (Projets,
-// Voyages, Loisirs & activités) n'est activé pour le foyer. Dès
-// qu'au moins un module de la famille est activé, la branche revient
-// avec uniquement les entrées des modules activés.
+// cas de Projets & Loisirs quand aucun de ses trois plugins n'est
+// activé, et de Protection & Santé quand ni Protection ni Santé ne
+// l'est. Dès qu'au moins un module de la famille est activé, la
+// branche revient avec uniquement les entrées des modules activés.
 function appliquerVisibiliteFamillesNav() {
   $$('.nav-group').forEach(famille => {
     const visible = famille.querySelector('.nav-item:not([hidden])');
@@ -173,9 +175,10 @@ function applySidebarOptions(options) {
   let hideActive = false;
   $$('.nav-item[data-option]').forEach(button => {
     const key = button.dataset.option;
-    // Projets, Voyages et Loisirs sont pilotés par leurs plugins, pas
-    // par les options des sections : l'ancien écran ne s'affiche plus.
-    const enabled = (key === 'projets' || key === 'voyages' || key === 'loisirs') ? false : merged[key] !== false;
+    // Projets, Voyages, Loisirs, Protection (anciennes Assurances) et
+    // Santé sont pilotés par leurs plugins, pas par les options des
+    // sections : les anciens écrans ne s'affichent plus.
+    const enabled = ['projets', 'voyages', 'loisirs', 'assurances', 'sante'].includes(key) ? false : merged[key] !== false;
     button.hidden = !enabled;
     if (!enabled && button.classList.contains('active')) hideActive = true;
   });
@@ -183,7 +186,7 @@ function applySidebarOptions(options) {
   if (hideActive) setView('overview');
   appliquerVisibiliteFamillesNav();
   const separator = $('.nav-separator');
-  if (separator) separator.hidden = merged.projets === false && merged.voyages === false && merged.sante === false;
+  if (separator) separator.hidden = false;
 }
 
 function renderSidebarOptions(options, meta) {
@@ -192,18 +195,16 @@ function renderSidebarOptions(options, meta) {
   const merged = { ...SIDEBAR_OPTIONS_DEFAULT, ...(options || {}) };
   const entries = Array.isArray(meta) && meta.length ? meta : [
     { key: 'emprunts', label: 'Emprunts', hint: 'Gestion des crédits et des rentings financiers du foyer et des membres.' },
-    { key: 'projets', label: 'Projets', hint: 'Projets du ménage et des membres : budget, étapes, suivi et automatisations.' },
-    { key: 'voyages', label: 'Voyages', hint: 'Gestion et historique des voyages du ménage et des membres.' },
-    { key: 'sante', label: 'Santé', hint: 'Suivi médical des membres : praticiens, pathologies, traitements et ligne du temps.' },
   ];
-  list.innerHTML = entries.filter(entry => entry.key !== 'projets' && entry.key !== 'voyages' && entry.key !== 'loisirs').map(entry => `<label class="option-toggle">
+  const pluginKeys = ['projets', 'voyages', 'loisirs', 'assurances', 'sante'];
+  list.innerHTML = entries.filter(entry => !pluginKeys.includes(entry.key)).map(entry => `<label class="option-toggle">
     <input type="checkbox" data-sidebar-option="${escapeHtml(entry.key)}" ${merged[entry.key] !== false ? 'checked' : ''}>
     <span class="option-toggle-body"><strong>${escapeHtml(entry.label)}</strong><small>${escapeHtml(entry.hint || '')}</small></span>
     <span class="switch" aria-hidden="true"></span>
   </label>`).join('');
   const badge = $('#optionsBadge');
   if (badge) {
-    const visibleEntries = entries.filter(entry => entry.key !== 'projets' && entry.key !== 'voyages' && entry.key !== 'loisirs');
+    const visibleEntries = entries.filter(entry => !pluginKeys.includes(entry.key));
     const enabled = visibleEntries.filter(entry => merged[entry.key] !== false).length;
     badge.textContent = `${enabled} / ${visibleEntries.length} ACTIVES`;
   }
@@ -274,6 +275,12 @@ function moduleIconSvg(icon) {
   if (icon === 'globe') {
     return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/></svg>';
   }
+  if (icon === 'shield') {
+    return '<svg viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.4 3 8 7 9 4-1 7-4.6 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg>';
+  }
+  if (icon === 'heart') {
+    return '<svg viewBox="0 0 24 24"><path d="M12 21s-7-4.6-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.4-7 10-7 10z"/><path d="M12 11v4M10 13h4"/></svg>';
+  }
   return '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 12h8M12 8v8"/></svg>';
 }
 
@@ -293,8 +300,8 @@ function renderModuleNav(modules) {
     if (state.vueActive === 'module' && state.moduleActive === entry.id) {
       button.classList.add('active');
     }
-    // Dans Projets & Loisirs, les modules suivent l'ordre de la liste
-    // blanche : Projets, Voyages, puis Loisirs & activités.
+    // Dans chaque famille, les modules suivent l'ordre de la liste
+    // blanche : Projets, Voyages, Loisirs, puis Protection, Santé.
     group.appendChild(button);
   });
   appliquerVisibiliteFamillesNav();
@@ -315,6 +322,14 @@ function applyModules(modules) {
   const projetsPanel = $('#moduleProjetsPanel');
   if (projets && projets.enabled) loadModuleProjetsTile();
   else if (projetsPanel) projetsPanel.hidden = true;
+  const protection = moduleById('protection');
+  const protectionPanel = $('#moduleProtectionPanel');
+  if (protection && protection.enabled) loadModuleProtectionTile();
+  else if (protectionPanel) protectionPanel.hidden = true;
+  const sante = moduleById('sante');
+  const santePanel = $('#moduleSantePanel');
+  if (sante && sante.enabled) loadModuleSanteTile();
+  else if (santePanel) santePanel.hidden = true;
   if (state.vueActive === 'module') {
     const active = moduleById(state.moduleActive);
     if (!active || !active.enabled) setView('overview');
@@ -387,8 +402,8 @@ function activateShellView(name, breadcrumb) {
 async function showModuleView(moduleId, subroute = '', options = {}) {
   const entry = moduleById(moduleId);
   if (!entry || !entry.enabled || !entry.loaded || !entry.integration) {
-    showToast('Cette option n’est pas activée pour ce foyer. Activez-la dans Paramètres > Modules.', true);
-    setView('parametres', options);
+    showToast('Cette option n’est pas activée pour ce foyer. Activez-la dans Paramètres > Plugins.', true);
+    setView('parametres', { ...options, settingsTheme: 'plugins' });
     return;
   }
   const route = `module/${moduleId}${subroute ? `/${subroute}` : ''}`;
@@ -449,7 +464,17 @@ function routeFromHash() {
   }
   if (hash === 'projets') { showModuleView('projets', ''); return; }
   if (hash === 'loisirs') { showModuleView('loisirs', ''); return; }
-  const knownViews = ['transactions', 'recurring', 'household', 'comptes', 'patrimoine', 'locations', 'emprunts', 'assurances', 'voyages', 'sante', 'aide', 'nouveautes', 'support', 'parametres'];
+  if (hash === 'assurances' || hash === 'protection') { showModuleView('protection', ''); return; }
+  if (hash === 'sante') { showModuleView('sante', ''); return; }
+  const settingsMatch = hash.match(/^parametres(?:\/(.+))?$/);
+  if (settingsMatch) {
+    const target = settingsMatch[1] || '';
+    const themeMatch = target.match(/^theme-(visuel|produit|plugins|connexion|donnees)$/);
+    if (themeMatch) { setView('parametres', { settingsTheme: themeMatch[1] }); return; }
+    if (/^settings[A-Za-z]+Panel$/.test(target)) { setView('parametres', { settingsPanel: target }); return; }
+    setView('parametres'); return;
+  }
+  const knownViews = ['transactions', 'recurring', 'household', 'comptes', 'patrimoine', 'locations', 'emprunts', 'aide', 'nouveautes', 'support', 'parametres'];
   setView(knownViews.includes(hash) ? hash : 'overview');
 }
 
@@ -476,8 +501,8 @@ async function saveModules() {
   const payload = {};
   checkboxes.forEach(box => { payload[box.dataset.moduleOption] = box.checked; });
   if (state.readOnly) {
-    if (status) status.textContent = 'Mode démo : les modules sont consultables, sans être enregistrés.';
-    showToast('Mode démo — activation des modules non enregistrée.');
+    if (status) status.textContent = 'Mode démo : les plugins sont consultables, sans être enregistrés.';
+    showToast('Mode démo — activation des plugins non enregistrée.');
     return;
   }
   if (status) status.textContent = 'Enregistrement…';
@@ -489,12 +514,104 @@ async function saveModules() {
     state.settings = data;
     applyModules(data.modules);
     renderModules(data.modules);
-    if (status) status.textContent = 'Modules enregistrés : le menu est mis à jour.';
-    showToast('Modules du foyer enregistrés.');
+    if (status) status.textContent = 'Plugins enregistrés : le menu est mis à jour.';
+    showToast('Plugins du foyer enregistrés.');
   } catch (error) {
     if (status) status.textContent = '';
     showToast(error.message, true);
   }
+}
+
+// Paramètres par thèmes : Visuel, Produit et budget, Plugins,
+// Connexion et mail, Données et base. Un thème ouvert à la fois, les
+// cartes du haut servent de vue d'ensemble, la recherche retrouve une
+// tuile dans n'importe quel thème. Liens directs :
+// #parametres/theme-plugins, ou l'identifiant d'une tuile.
+const SETTINGS_THEMES = ['visuel', 'produit', 'plugins', 'connexion', 'donnees'];
+
+function normalizeSettingsText(value) {
+  return String(value || '').toLocaleLowerCase('fr')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function openSettingsTheme(theme, options = {}) {
+  const next = SETTINGS_THEMES.includes(theme) ? theme : 'visuel';
+  state.settingsTheme = next;
+  if (!options.keepSearch) {
+    state.settingsSearch = '';
+    const search = $('#settingsSearch');
+    if (search) search.value = '';
+    const status = $('#settingsSearchStatus');
+    if (status) status.textContent = '';
+    const noResults = $('#settingsNoResults');
+    if (noResults) noResults.hidden = true;
+    $$('#view-parametres .settings-panel').forEach(panel => { panel.hidden = false; });
+  }
+  $$('[data-settings-theme-open]').forEach(card => {
+    const active = card.dataset.settingsThemeOpen === next && !state.settingsSearch;
+    card.classList.toggle('active', active);
+    card.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  $$('[data-settings-theme-section]').forEach(section => {
+    section.hidden = state.settingsSearch
+      ? !section.querySelector('.settings-panel:not([hidden])')
+      : section.dataset.settingsThemeSection !== next;
+  });
+  if (options.push) history.pushState(null, '', `#parametres/theme-${next}`);
+}
+
+function openSettingsPanel(panelId) {
+  const panel = document.getElementById(panelId);
+  if (!panel || !panel.dataset.settingsTheme) { openSettingsTheme(state.settingsTheme || 'visuel'); return; }
+  openSettingsTheme(panel.dataset.settingsTheme);
+  window.setTimeout(() => panel.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+}
+
+function applySettingsSearch(query) {
+  state.settingsSearch = String(query || '').trim();
+  const status = $('#settingsSearchStatus');
+  const noResults = $('#settingsNoResults');
+  if (!state.settingsSearch) {
+    openSettingsTheme(state.settingsTheme || 'visuel');
+    return;
+  }
+  const needle = normalizeSettingsText(state.settingsSearch);
+  let matches = 0;
+  $$('#view-parametres .settings-panel').forEach(panel => {
+    const haystack = normalizeSettingsText(
+      `${panel.dataset.settingsKeywords || ''} ${panel.textContent || ''}`);
+    const visible = haystack.includes(needle);
+    panel.hidden = !visible;
+    if (visible) matches += 1;
+  });
+  $$('[data-settings-theme-open]').forEach(card => {
+    card.classList.remove('active');
+    card.setAttribute('aria-pressed', 'false');
+  });
+  $$('[data-settings-theme-section]').forEach(section => {
+    section.hidden = !section.querySelector('.settings-panel:not([hidden])');
+  });
+  if (status) {
+    status.textContent = matches
+      ? `${matches} tuile${matches > 1 ? 's' : ''} trouvée${matches > 1 ? 's' : ''} pour « ${state.settingsSearch} ».`
+      : '';
+  }
+  if (noResults) noResults.hidden = matches > 0;
+}
+
+function initSettingsThemes() {
+  $$('[data-settings-theme-open]').forEach(card => {
+    if (card.dataset.settingsBound) return;
+    card.dataset.settingsBound = '1';
+    card.addEventListener('click', () => openSettingsTheme(card.dataset.settingsThemeOpen, { push: true }));
+  });
+  const search = $('#settingsSearch');
+  if (search && !search.dataset.settingsBound) {
+    search.dataset.settingsBound = '1';
+    search.addEventListener('input', () => applySettingsSearch(search.value));
+  }
+  openSettingsTheme(state.settingsTheme || 'visuel', { keepSearch: Boolean(state.settingsSearch) });
+  if (state.settingsSearch) applySettingsSearch(state.settingsSearch);
 }
 
 async function loadModuleVacancesTile() {
@@ -551,6 +668,44 @@ async function loadModuleProjetsTile() {
     text.textContent = parts.length
       ? `${parts.join(' · ')}${next ? ` — prochains jalons : ${next}` : ''}.`
       : 'Aucun projet en cours. Ouvrez Projets pour définir un objectif concret.';
+    panel.hidden = false;
+  } catch (error) {
+    panel.hidden = true;
+  }
+}
+
+async function loadModuleProtectionTile() {
+  const panel = $('#moduleProtectionPanel');
+  const text = $('#moduleProtectionText');
+  if (!panel || !text) return;
+  try {
+    const data = await api('/api/modules/protection/summary');
+    if (!data.enabled) { panel.hidden = true; return; }
+    const summary = data.summary || {};
+    const next = (data.next_renewals || []).map(item =>
+      `${item.label}${item.next_renewal ? ` (${fmtDate(item.next_renewal)})` : ''}`).join(' · ');
+    text.textContent = summary.active_policies
+      ? `${summary.active_policies} police(s) active(s) · primes ${money(summary.monthly_premiums || 0)}/mois${summary.renewal_soon_count ? ` · ${summary.renewal_soon_count} renouvellement(s) dans les 60 jours` : ''}${next ? ` — prochains : ${next}` : ''}.`
+      : 'Aucune police active. Ouvrez Protection pour suivre vos assurances.';
+    panel.hidden = false;
+  } catch (error) {
+    panel.hidden = true;
+  }
+}
+
+async function loadModuleSanteTile() {
+  const panel = $('#moduleSantePanel');
+  const text = $('#moduleSanteText');
+  if (!panel || !text) return;
+  try {
+    const data = await api('/api/modules/sante/summary');
+    if (!data.enabled) { panel.hidden = true; return; }
+    const summary = data.summary || {};
+    const next = (data.next_reviews || []).map(item =>
+      `${item.title}${item.member_label ? ` (${item.member_label}` : ''}${item.next_review_date ? `${item.member_label ? ', ' : ' ('}${fmtDate(item.next_review_date)}` : ''}${item.member_label || item.next_review_date ? ')' : ''}`).join(' · ');
+    text.textContent = summary.active_records
+      ? `${summary.active_records} suivi(s) en cours${summary.review_soon_count ? ` · ${summary.review_soon_count} prochain(s) suivi(s) dans les 60 jours` : ''}${next ? ` — prochains : ${next}` : ''}.`
+      : 'Aucun suivi médical en cours. Ouvrez Santé pour la ligne du temps de la famille.';
     panel.hidden = false;
   } catch (error) {
     panel.hidden = true;
@@ -770,6 +925,18 @@ function setView(name, options = {}) {
     showModuleView('vacances', '', options);
     return;
   }
+  if (name === 'assurances' || name === 'protection') {
+    showModuleView('protection', '', options);
+    return;
+  }
+  if (name === 'sante') {
+    showModuleView('sante', '', options);
+    return;
+  }
+  if (name === 'projets' || name === 'loisirs') {
+    showModuleView(name, '', options);
+    return;
+  }
   if (name === 'module') return;
   unmountModuleView();
   if (options.push) history.pushState(null, '', `#${name}`);
@@ -781,7 +948,7 @@ function setView(name, options = {}) {
   state.vueActive = name;
   ouvrirFamilleDeLaVue(name);
   appliquerFamillesNav();
-  const labels = { overview:'Vue d’ensemble', transactions:'Opérations', recurring:'Récurrences', household:'Mon ménage', comptes:'Comptes', patrimoine:'Patrimoine', locations:'Locations & rentes', emprunts:'Emprunts', assurances:'Assurances', projets:'Projets', voyages:'Voyages', loisirs:'Loisirs & activités', sante:'Santé', aide:'Aide', nouveautes:'Nouveautés', support:'Support', parametres:'Paramètres' };
+  const labels = { overview:'Vue d’ensemble', transactions:'Opérations', recurring:'Récurrences', household:'Mon ménage', comptes:'Comptes', patrimoine:'Patrimoine', locations:'Locations & rentes', emprunts:'Emprunts', assurances:'Protection', protection:'Protection', projets:'Projets', voyages:'Voyages', loisirs:'Loisirs & activités', sante:'Santé', aide:'Aide', nouveautes:'Nouveautés', support:'Support', parametres:'Paramètres' };
   $('#breadcrumbTitle').textContent = labels[name];
   $('#sidebar').classList.remove('open');
   if (name === 'transactions') loadTransactions();
@@ -791,14 +958,14 @@ function setView(name, options = {}) {
   if (name === 'patrimoine') loadProperties();
   if (name === 'locations') loadRentals();
   if (name === 'emprunts') loadLoans();
-  if (name === 'assurances') loadInsurance();
-  if (name === 'projets') loadProjects();
-  if (name === 'loisirs') loadLeisures();
-  if (name === 'sante') loadHealth();
   if (name === 'aide') loadAide();
   if (name === 'nouveautes') loadNouveautes();
   if (name === 'support') loadSupport();
-  if (name === 'parametres') loadSettings();
+  if (name === 'parametres') {
+    if (options.settingsTheme) openSettingsTheme(options.settingsTheme);
+    if (options.settingsPanel) openSettingsPanel(options.settingsPanel);
+    loadSettings();
+  }
 }
 
 function categoryOptions(kind, selected = '') {
@@ -1080,6 +1247,7 @@ function bindEvents() {
   bindSupportEvents();
   $('#saveSidebarOptions')?.addEventListener('click', saveSidebarOptions);
   $('#saveModules')?.addEventListener('click', saveModules);
+  initSettingsThemes();
   $('#projectStopForm')?.addEventListener('submit', saveProjectStop);
   $('#projectAutomateForm')?.addEventListener('submit', runProjectAutomate);
   bindFrenchCalendar();
@@ -3521,7 +3689,7 @@ async function handleMemberActions(event) {
   const healthButton = event.target.closest('[data-member-health]');
   if (healthButton) {
     state.healthMember = String(healthButton.dataset.memberHealth);
-    setView('sante');
+    showModuleView('sante', `member/${healthButton.dataset.memberHealth}`, { push: true });
     return;
   }
   const leaveButton = event.target.closest('[data-member-delete]');

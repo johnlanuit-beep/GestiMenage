@@ -479,7 +479,7 @@ def create_blueprint(context):
         }
         # Une opération déjà rattachée à un voyage ou un projet n'est
         # pas re-proposée : pas de double comptage entre modules.
-        for table in ("vacances_depenses", "projets_depenses"):
+        for table in ("vacances_depenses", "projets_depenses", "protection_depenses", "sante_depenses"):
             try:
                 ids.update(
                     item["transaction_id"]
@@ -718,7 +718,7 @@ def create_blueprint(context):
                 return jsonify(error="Opération introuvable ou non rattachable."), 404
             if transaction_id in _linked_transaction_ids(db):
                 return jsonify(
-                    error="Cette opération est déjà rattachée à une activité, un voyage ou un projet."
+                    error="Cette opération est déjà rattachée à un dossier d'un module."
                 ), 409
             db.execute(
                 "INSERT INTO loisirs_depenses(household_id, activite_id, transaction_id) "

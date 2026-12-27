@@ -1,9 +1,28 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.11.1",
+  "version_actuelle": "1.12.0",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.12.0",
+      "date": "2026-12-27",
+      "type": "evolution",
+      "titre": "Plugins Protection et Santé, Paramètres par thèmes",
+      "resume": "Les options Protection (anciennes Assurances) et Santé deviennent deux plugins activables par foyer, intégrés au shell et reprenant les données déjà en base. Les Paramètres sont réorganisés en cinq thèmes, sans perdre aucune tuile.",
+      "nouveautes": [
+        "Option Protection pilotée par le plugin : compagnies, courtiers, polices, primes mensuelles et annuelles, échéances et renouvellements, historique des contrats, documents en liens et dépenses rattachées sans double comptage.",
+        "Option Santé pilotée par le plugin : praticiens de la famille, ligne du temps médicale par membre, prochain suivi, documents en liens et dépenses rattachées sans double comptage.",
+        "Gestion complète des deux options : créer, modifier, supprimer, archiver et désarchiver, statut modifiable, filtres et recherche ; tuiles Prochains renouvellements et Prochains suivis sur la Vue d'ensemble.",
+        "La branche Protection & Santé du menu ne s'affiche que si au moins un des deux plugins est activé ; les anciennes options actives le restent au premier passage.",
+        "Paramètres par thèmes : Visuel, Produit et budget, Plugins, Connexion et mail, Données et base, avec recherche d'un réglage et liens directs par thème."
+      ],
+      "ameliorations": [
+        "Le thème Plugins regroupe les cinq modules : Projets, Voyages, Loisirs & activités, Protection et Santé.",
+        "Les anciennes adresses Assurances et Santé redirigent vers les vues intégrées des plugins."
+      ],
+      "correctifs": []
+    },
     {
       "version": "1.11.1",
       "date": "2026-12-27",
