@@ -31,6 +31,7 @@ CORE_VERSION = "1.6.0"
 # Liste blanche : seuls ces modules peuvent être chargés, dans cet ordre.
 ALLOWED_MODULES = {
     "vacances": "plugins.vacances",
+    "loisirs": "plugins.loisirs",
 }
 
 
@@ -54,6 +55,11 @@ class ModuleContext:
     # opération ou un compte existant, jamais obligatoire.
     list_transactions: Callable = lambda db: []
     list_accounts: Callable = lambda db: []
+    # Historique Loisirs & activités du cœur, en lecture seule, et
+    # membres du foyer pour rattacher une activité à un membre.
+    list_leisure_history: Callable = lambda db: {"section_enabled": False, "activities": []}
+    create_leisure_history: Callable = None
+    list_members: Callable = lambda db: []
 
 
 def _version_tuple(value: str) -> tuple[int, ...]:

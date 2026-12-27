@@ -1,9 +1,25 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.9.0",
+  "version_actuelle": "1.10.0",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.10.0",
+      "date": "2026-12-27",
+      "type": "evolution",
+      "titre": "Module Loisirs & activités intégré",
+      "resume": "Deuxième module enfichable, même approche que Voyages : l'option Loisirs & activités, activable par foyer, se charge dans GestiMénage et reprend les abonnements, cartes et cours déjà en base.",
+      "nouveautes": [
+        "Option Loisirs & activités pilotée par le plugin, intégrée au shell : activée, l'entrée s'affiche dans Projets & Loisirs ; désactivée, elle disparaît sans perte de données.",
+        "Chaque activité devient un dossier : type, membre ou famille entière, statut modifiable, rythme ponctuel ou récurrent avec jour, horaire, lieu et saison, budget par saison ou par an.",
+        "Gestion complète : modifier, supprimer, archiver et désarchiver, archives consultables avec tout le dossier.",
+        "Financement ouvert : participation, remboursement mutuelle ou employeur, activité offerte, compte commun, avec rattachement facultatif et écart financement moins dépenses ; équilibre forcé indicatif pour les activités anciennes.",
+        "Filtres par période, membre et type, totaux et coût récurrent mensuel, tuile Activités en cours sur la Vue d'ensemble, souvenirs en liens."
+      ],
+      "ameliorations": [],
+      "correctifs": []
+    },
     {
       "version": "1.9.0",
       "date": "2026-12-26",

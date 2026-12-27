@@ -6320,7 +6320,10 @@ class BudgetAppTests(unittest.TestCase):
         self.assertIn('class="nav-settings"', page)
         self.assertIn('data-view="comptes"', page)
         self.assertIn('data-view="assurances"', page)
-        self.assertIn('data-view="loisirs"', page)
+        # Loisirs & activités est piloté par le plugin : plus d'entrée
+        # codée en dur, le menu est construit depuis le manifeste.
+        self.assertNotIn('data-view="loisirs"', page)
+        self.assertIn('id="moduleLoisirsPanel"', page)
         self.assertIn('data-view="aide"', page)
         self.assertIn('data-view="nouveautes"', page)
         self.assertIn('data-view="support"', page)

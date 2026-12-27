@@ -1,0 +1,138 @@
+{# Fragment de l'option Loisirs & activités, inséré par le cœur dans le
+   shell GestiMénage. Ce n'est pas une page : aucun <html>, aucun
+   en-tête, aucun style propre au module. #}
+<div class="module-view module-loisirs" data-module-view="loisirs">
+  <div data-loisirs-root>
+    <div class="page-heading">
+      <div>
+        <p class="eyebrow">PROJETS &amp; LOISIRS · OPTION LOISIRS &amp; ACTIVITÉS</p>
+        <h1>Loisirs &amp; activités</h1>
+        <p class="page-subtitle">Les activités du foyer et des membres, en cours, à venir et passées : budget par saison ou par an, dépenses réelles et financement ouvert.</p>
+      </div>
+      <button type="button" class="button button-primary" data-loisirs-new>
+        <span class="plus">+</span>Ajouter une activité
+      </button>
+    </div>
+    <section class="panel property-empty">
+      <div class="empty-state">
+        <div class="empty-illustration">⚽</div>
+        <strong>Chargement des activités…</strong>
+        <span>La vue Loisirs &amp; activités se charge dans GestiMénage.</span>
+      </div>
+    </section>
+  </div>
+
+  <dialog class="modal modal-wide module-loisirs-modal" data-loisirs-dialog aria-labelledby="loisirsDialogTitle">
+    <form data-loisirs-form novalidate>
+      <div class="modal-head">
+        <div>
+          <span class="section-kicker">OPTION LOISIRS &amp; ACTIVITÉS</span>
+          <h2 id="loisirsDialogTitle" data-loisirs-dialog-title>Nouvelle activité</h2>
+        </div>
+        <button type="button" class="icon-button" data-loisirs-close aria-label="Fermer">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <label class="field field-wide"><span>Nom de l’activité</span>
+            <input name="title" required maxlength="160" placeholder="Ex. Club de football, cours de piano…">
+          </label>
+          <label class="field"><span>Type</span>
+            <select name="activity_type">
+              <option value="sport">Sport</option>
+              <option value="culture">Culture</option>
+              <option value="musique">Musique</option>
+              <option value="cours">Cours</option>
+              <option value="club">Club</option>
+              <option value="sortie">Sortie</option>
+              <option value="autre">Autre</option>
+            </select>
+          </label>
+          <label class="field"><span>Membre concerné</span>
+            <select name="member_id" data-loisirs-member-select>
+              <option value="">Famille entière</option>
+            </select>
+          </label>
+          <label class="field"><span>Statut</span>
+            <select name="status">
+              <option value="idee">Idée</option>
+              <option value="inscrit">Inscrit</option>
+              <option value="en_cours" selected>En cours</option>
+              <option value="en_pause">En pause</option>
+              <option value="termine">Terminé</option>
+              <option value="annule">Annulé</option>
+            </select>
+          </label>
+          <label class="field"><span>Rythme</span>
+            <select name="rhythm">
+              <option value="recurrent" selected>Récurrent</option>
+              <option value="ponctuel">Ponctuel</option>
+            </select>
+          </label>
+          <label class="field"><span>Jour</span>
+            <select name="weekday">
+              <option value="">À définir</option>
+              <option>Lundi</option><option>Mardi</option><option>Mercredi</option>
+              <option>Jeudi</option><option>Vendredi</option><option>Samedi</option>
+              <option>Dimanche</option>
+            </select>
+          </label>
+          <label class="field"><span>Horaire</span>
+            <input name="schedule" maxlength="80" placeholder="Ex. 18h30 – 20h00">
+          </label>
+          <label class="field"><span>Lieu</span>
+            <input name="place" maxlength="160" placeholder="Ex. Hall omnisports">
+          </label>
+          <label class="field"><span>Saison ou période</span>
+            <input name="season" maxlength="80" placeholder="Ex. Septembre à juin">
+          </label>
+          <label class="field"><span>Début</span>
+            <input name="start_date" type="date">
+          </label>
+          <label class="field"><span>Fin</span>
+            <input name="end_date" type="date">
+          </label>
+          <label class="field"><span>Budget estimé (€)</span>
+            <input name="budget" type="number" step="0.01" min="0" value="0">
+          </label>
+          <label class="field"><span>Budget</span>
+            <select name="budget_period">
+              <option value="annee" selected>par an</option>
+              <option value="saison">par saison</option>
+            </select>
+          </label>
+          <label class="field"><span>Coût connu (€)</span>
+            <input name="cost" type="number" step="0.01" min="0" value="0">
+          </label>
+          <label class="field"><span>Fréquence du coût</span>
+            <select name="frequency">
+              <option value="">À définir</option>
+              <option>Mensuel</option><option>Trimestriel</option>
+              <option>Semestriel</option><option>Annuel</option>
+              <option>Par séance</option><option>Unique</option>
+            </select>
+          </label>
+          <label class="field"><span>Club ou organisateur</span>
+            <input name="provider" maxlength="160" placeholder="Ex. RSC Uccle, académie…">
+          </label>
+          <label class="field"><span>N° de membre ou d’inscription</span>
+            <input name="membership_number" maxlength="120">
+          </label>
+          <label class="field field-wide"><span>Contact</span>
+            <input name="contact" maxlength="300" placeholder="Adresse, téléphone, site…">
+          </label>
+          <label class="field field-wide"><span>Commentaires</span>
+            <textarea name="comments" maxlength="2000" rows="3" placeholder="Infos pratiques, équipement, points d’attention…"></textarea>
+          </label>
+          <label class="field field-wide module-check-field">
+            <span><input type="checkbox" name="force_balance" value="1"> Forcer l’équilibre (dépensé indicatif = budget estimé)</span>
+          </label>
+        </div>
+        <p class="form-error" data-loisirs-form-error role="alert"></p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="button button-quiet" data-loisirs-close>Annuler</button>
+        <button type="submit" class="button button-primary" data-loisirs-submit>Créer l’activité</button>
+      </div>
+    </form>
+  </dialog>
+</div>
