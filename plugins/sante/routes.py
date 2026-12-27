@@ -25,7 +25,7 @@ KINDS = [
 ]
 STATUSES = ["En cours", "Terminé"]
 LINK_TABLES = (
-    "sante_depenses", "protection_depenses", "vacances_depenses",
+    "sante_depenses", "fiscal_depenses", "protection_depenses", "vacances_depenses",
     "loisirs_depenses", "projets_depenses",
 )
 

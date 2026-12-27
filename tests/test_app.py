@@ -6311,7 +6311,7 @@ class BudgetAppTests(unittest.TestCase):
     def test_navigation_grouped_and_dedicated_accounts_view(self):
         page = self.client.get("/").get_data(as_text=True)
         # Regroupements du menu de gauche et Paramètres séparé au fond.
-        self.assertEqual(page.count('data-nav-group='), 4)
+        self.assertEqual(page.count('data-nav-group='), 5)
         self.assertIn('BUDGET DU FOYER', page)
         self.assertIn('FOYER &amp; PATRIMOINE', page)
         self.assertIn('PROTECTION &amp; SANTÉ', page)
@@ -6369,13 +6369,13 @@ class BudgetAppTests(unittest.TestCase):
         """Panneau latéral allégé : chaque famille est un bouton repliable."""
         page = self.client.get("/").get_data(as_text=True)
         # Chaque légende de famille est un bouton qui pilote sa famille.
-        for cle in ('budget', 'foyer', 'protection', 'projets'):
+        for cle in ('budget', 'foyer', 'protection', 'fiscal', 'projets'):
             self.assertIn(f'id="nav-group-{cle}"', page)
             self.assertIn(f'data-nav-toggle="{cle}"', page)
             self.assertIn(f'aria-controls="nav-group-{cle}"', page)
         self.assertIn('aria-expanded="true"', page)
         # La légende n’est plus un simple titre : un chevron signale le repli.
-        self.assertEqual(page.count('class="nav-chevron"'), 4)
+        self.assertEqual(page.count('class="nav-chevron"'), 5)
         self.assertNotIn('<div class="nav-caption">', page,
                          "Les légendes doivent être des boutons, plus des titres")
         # Commande globale : tout replier / tout déplier.

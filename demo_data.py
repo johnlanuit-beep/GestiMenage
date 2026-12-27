@@ -25,7 +25,7 @@ import json
 import sqlite3
 from datetime import date, timedelta
 
-DEMO_SEED_VERSION = 3
+DEMO_SEED_VERSION = 4
 
 TABLES_TO_CLEAR = (
     "allocations", "transactions", "recurring", "month_balances",
@@ -35,6 +35,8 @@ TABLES_TO_CLEAR = (
     "insurance_policy_history", "insurance_policies", "insurance_companies",
     "leisure_history", "leisure_activities", "household_events",
     "member_social_events", "member_languages",
+    "fiscal_depenses", "fiscal_documents", "fiscal_checklist", "fiscal_reductions",
+    "fiscal_revenus", "fiscal_annees",
     "savings_accounts", "members", "app_settings",
 )
 
@@ -1383,6 +1385,60 @@ def seed_demo(conn: sqlite3.Connection, today: date | None = None) -> dict:
                     note="Ancien investissement locatif vendu : on tourne une page.")
     household_event(f"{year - 1}-09-01", "Autre", "Reprise du cours de danse de Léa", "heureux",
                     member_id=lea, note="Léa a choisi la danse contemporaine.")
+
+
+    # ---- Fiscal : trois années fictives, ménage salarié + indépendant ----
+    try:
+        fiscal_years = [
+            (year - 3, "Clôturée", 68400, 18900, 1150, 17750, 14200, 4200, 650),
+            (year - 2, "Clôturée", 72100, 20300, 1320, 18980, 14900, 4600, -520),
+            (year - 1, "À préparer", 74800, 0, 0, 0, 15400, 4800, 0),
+        ]
+        for income_year, status, taxable, before, reductions, tax, withholding, advances, result in fiscal_years:
+            fiscal_id = _insert(
+                conn, "fiscal_annees", household_id="default", income_year=income_year,
+                status=status, situations=json.dumps(["Salarié", "Indépendant", "Revenus locatifs"], ensure_ascii=False),
+                joint_declaration=1, children_dependent=2, taxable_income=taxable,
+                tax_before_reductions=before, reductions_total=reductions, tax_total=tax,
+                withholding=withholding, advance_payments=advances, result_amount=result,
+                filing_deadline=f"{income_year + 1}-07-15",
+                filing_date=f"{income_year + 1}-06-20" if status == "Clôturée" else "",
+                refund_date=f"{income_year + 1}-11-30" if result > 0 else "",
+                account_label="Compte courant commun",
+                document_name="Avertissement-extrait de rôle (fictif).pdf" if status == "Clôturée" else "",
+                import_validated=1 if status == "Clôturée" else 0,
+                notes="Données fictives de démonstration.",
+            )
+            _insert(conn, "fiscal_revenus", household_id="default", annee_id=fiscal_id,
+                    member_id=camille, member_name="Camille Renard", kind="Salarié",
+                    label="Employeur fictif", gross_amount=46800, taxable_amount=39800,
+                    withholding=withholding)
+            _insert(conn, "fiscal_revenus", household_id="default", annee_id=fiscal_id,
+                    member_id=thomas, member_name="Thomas Renard", kind="Indépendant",
+                    label="Activité fictive", gross_amount=62400, taxable_amount=taxable - 39800 - 4200,
+                    withholding=0)
+            _insert(conn, "fiscal_revenus", household_id="default", annee_id=fiscal_id,
+                    member_id=None, member_name="Foyer", kind="Locatif",
+                    label="Appartement loué (fictif)", gross_amount=8400, taxable_amount=4200,
+                    withholding=0)
+            _insert(conn, "fiscal_reductions", household_id="default", annee_id=fiscal_id,
+                    kind="Épargne-pension", label="Versement annuel", member_name="Camille Renard",
+                    amount_spent=1020, reduction_amount=306)
+            _insert(conn, "fiscal_reductions", household_id="default", annee_id=fiscal_id,
+                    kind="Dons", label="Association agréée fictive", member_name="Foyer",
+                    amount_spent=240, reduction_amount=108)
+            for label, category, state in [
+                ("Fiche de rémunération 281.10", "Revenus", "Reçu"),
+                ("Revenus et frais de l'activité indépendante", "Revenus",
+                 "Manquant" if status == "À préparer" else "Reçu"),
+                ("Attestations épargne-pension", "Réductions", "Reçu"),
+                ("Attestations frais de garde", "Réductions",
+                 "Manquant" if status == "À préparer" else "Reçu"),
+            ]:
+                _insert(conn, "fiscal_checklist", household_id="default", annee_id=fiscal_id,
+                        label=label, category=category, status=state)
+    except Exception:
+        pass
 
     # La démo utilise le compte des opérations : ses courants n’agissent pas comme compte ménage.
     conn.execute("PRAGMA foreign_keys = ON")

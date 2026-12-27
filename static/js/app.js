@@ -278,6 +278,9 @@ function moduleIconSvg(icon) {
   if (icon === 'shield') {
     return '<svg viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.4 3 8 7 9 4-1 7-4.6 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg>';
   }
+  if (icon === 'percent') {
+    return '<svg viewBox="0 0 24 24"><path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/></svg>';
+  }
   if (icon === 'heart') {
     return '<svg viewBox="0 0 24 24"><path d="M12 21s-7-4.6-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.4-7 10-7 10z"/><path d="M12 11v4M10 13h4"/></svg>';
   }
@@ -330,6 +333,10 @@ function applyModules(modules) {
   const santePanel = $('#moduleSantePanel');
   if (sante && sante.enabled) loadModuleSanteTile();
   else if (santePanel) santePanel.hidden = true;
+  const fiscal = moduleById('fiscal');
+  const fiscalPanel = $('#moduleFiscalPanel');
+  if (fiscal && fiscal.enabled) loadModuleFiscalTile();
+  else if (fiscalPanel) fiscalPanel.hidden = true;
   if (state.vueActive === 'module') {
     const active = moduleById(state.moduleActive);
     if (!active || !active.enabled) setView('overview');
@@ -711,6 +718,25 @@ async function loadModuleSanteTile() {
     text.textContent = summary.active_records
       ? `${summary.active_records} suivi(s) en cours${summary.review_soon_count ? ` · ${summary.review_soon_count} prochain(s) suivi(s) dans les 60 jours` : ''}${next ? ` — prochains : ${next}` : ''}.`
       : 'Aucun suivi médical en cours. Ouvrez Santé pour la ligne du temps de la famille.';
+    panel.hidden = false;
+  } catch (error) {
+    panel.hidden = true;
+  }
+}
+
+async function loadModuleFiscalTile() {
+  const panel = $('#moduleFiscalPanel');
+  const text = $('#moduleFiscalText');
+  if (!panel || !text) return;
+  try {
+    const data = await api('/api/modules/fiscal/summary');
+    if (!data.enabled) { panel.hidden = true; return; }
+    const summary = data.summary || {};
+    const next = (summary.next_deadlines || []).map(item =>
+      `${item.label} ${item.income_year} le ${fmtDate(item.date)}`).join(' · ');
+    text.textContent = summary.latest_income_year
+      ? `Revenus ${summary.latest_income_year} : ${summary.latest_status || ''}${summary.checklist_missing ? ` · ${summary.checklist_missing} document(s) manquant(s)` : ''}${next ? ` — ${next}` : ''}.`
+      : 'Aucun dossier fiscal. Ouvrez Fiscal pour préparer la déclaration du ménage.';
     panel.hidden = false;
   } catch (error) {
     panel.hidden = true;

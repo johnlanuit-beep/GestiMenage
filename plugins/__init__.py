@@ -35,6 +35,7 @@ ALLOWED_MODULES = {
     "loisirs": "plugins.loisirs",
     "protection": "plugins.protection",
     "sante": "plugins.sante",
+    "fiscal": "plugins.fiscal",
 }
 
 

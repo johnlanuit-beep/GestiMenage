@@ -32,7 +32,7 @@ HISTORY_KINDS = [
     "Changement de bénéficiaire", "Résiliation", "Sinistre", "Autre",
 ]
 LINK_TABLES = (
-    "protection_depenses", "sante_depenses", "vacances_depenses",
+    "protection_depenses", "sante_depenses", "fiscal_depenses", "vacances_depenses",
     "loisirs_depenses", "projets_depenses",
 )
 
