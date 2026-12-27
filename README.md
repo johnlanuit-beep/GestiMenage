@@ -363,17 +363,17 @@ L’option **Santé** (menu latéral, famille *Protection & santé*, pilotée pa
 
 ## Menu latéral et options des sections
 
-Le menu latéral est organisé en **cinq familles** : **BUDGET DU FOYER** (Vue d’ensemble, Opérations, Récurrences), **FOYER & PATRIMOINE** (Mon ménage, Comptes, Patrimoine, Locations & rentes, Emprunts), **PROTECTION & SANTÉ** (Protection, Santé — branche affichée seulement si au moins un des deux plugins est activé), **PROJETS & LOISIRS** (Projets, Voyages, Loisirs & activités) et **AIDE & SUPPORT** (Aide, Nouveautés, Support). **Paramètres** est placé **au fond de la colonne**, séparé du reste par un **trait linéaire**.
+Le menu latéral est organisé en **quatre familles** : **BUDGET DU FOYER** (Vue d’ensemble, Opérations, Récurrences), **FOYER & PATRIMOINE** (Mon ménage, Comptes, Patrimoine, Locations & rentes, Emprunts), **PROTECTION & SANTÉ** (Protection, Santé — branche affichée seulement si au moins un des deux plugins est activé) et **PROJETS & LOISIRS** (Projets, Voyages, Loisirs & activités). **Aide**, **Nouveautés** et **Support** sont des icônes de la **barre du haut**, à côté de la boîte à outils. **Paramètres** est placé **au fond de la colonne**, séparé du reste par un **trait linéaire**.
 
 ### Replier une famille d’options (panneau latéral allégé)
 
 Chaque légende de famille (**BUDGET DU FOYER**, **FOYER & PATRIMOINE**, **PROTECTION & SANTÉ**,
-**PROJETS & LOISIRS**, **AIDE & SUPPORT**) est un **bouton** : un clic la replie ou la déplie, le chevron
+**PROJETS & LOISIRS**) est un **bouton** : un clic la replie ou la déplie, le chevron
 indique l’état. Le choix est **mémorisé dans le navigateur** (`gestimenage_nav_familles`), donc retrouvé à la
 prochaine visite.
 
 - Au **premier affichage**, seule la famille de l’écran en cours est ouverte : le menu tient en quelques lignes.
-- Le bouton **« Tout replier / Tout déplier »**, en tête du menu, agit sur les cinq familles d’un coup.
+- Le bouton **« Tout replier / Tout déplier »**, en tête du menu, agit sur les quatre familles d’un coup.
 - Un **lien qui change d’écran** (alerte, bouton « Projets », raccourci) **ouvre la famille concernée** : on
   n’atterrit jamais sur une entrée restée repliée.
 - Quand la famille de l’écran en cours est repliée, sa légende reste **mise en évidence**.
@@ -471,7 +471,7 @@ Onglet **Facturation** de l’administration (`/admin`). Chaque espace client a 
 Revenu mensuel (abonnements actifs ramenés au mois selon le cycle), encaissé et **en retard** sont rappelés en
 tête de l’onglet et sur le tableau de bord.
 
-## Support, aide et nouveautés (menu « AIDE & SUPPORT »)
+## Support, aide et nouveautés (barre du haut)
 
 - **Aide** : centre d’aide intégré, construit à partir de `docs/AIDE-CLIENT.md` (fiches réunies par thème,
   sommaire, recherche). Pour corriger l’aide, on modifie ce Markdown.

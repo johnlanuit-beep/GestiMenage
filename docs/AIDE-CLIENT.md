@@ -18,8 +18,8 @@ Votre ménage n’a pas encore d’accès ? Sur l’écran de connexion, cliquez
 
 ### Comprendre l’écran
 
-- **Le menu de gauche** range les écrans par familles : BUDGET DU FOYER, FOYER & PATRIMOINE, PROTECTION & SANTÉ, PROJETS & LOISIRS, puis AIDE & SUPPORT. **Paramètres** est au bas de la colonne, séparé par un trait.
-- **La barre du haut** contient l’année, la cloche des alertes, la boîte à outils et le bouton **+ Ajouter**.
+- **Le menu de gauche** range les écrans par familles : BUDGET DU FOYER, FOYER & PATRIMOINE, PROTECTION & SANTÉ et PROJETS & LOISIRS. **Paramètres** est au bas de la colonne, séparé par un trait.
+- **La barre du haut** contient l’année, la cloche des alertes, la boîte à outils, les icônes **Aide**, **Nouveautés** et **Support** juste à côté, et le bouton **+ Ajouter**.
 - **La ligne de fil d’Ariane** (« Mon foyer / Vue d’ensemble ») rappelle toujours où vous êtes.
 
 ### Le mois budgétaire et le jour pivot
@@ -185,7 +185,7 @@ Toutes vos données tiennent dans une seule base. Dans **Paramètres › Sauvega
 
 ### Ouvrir un ticket
 
-1. Menu **Aide & Support › Support**.
+1. Icône **Support** dans la barre du haut, à côté de la boîte à outils.
 2. Cliquez sur **Nouveau ticket**.
 3. Choisissez la **nature** : Bug / erreur, Nouvelle fonctionnalité, Question / aide, Facturation, Accès.
 4. Décrivez le **sujet** en une phrase et le **problème** en quelques lignes.
@@ -196,16 +196,16 @@ Vous suivez ensuite la conversation avec l’éditeur. Vous pouvez **confirmer**
 ### Suivre un ticket
 
 - Un ticket **Nouveau** attend d’être pris en compte ; **En cours**, l’éditeur y travaille ; **En attente de vous**, il attend votre réponse ; **Résolu**, vous confirmez ou contestez.
-- Le badge du menu indique les tickets avec une réponse non lue.
+- Le badge sur l’icône Support indique les tickets avec une réponse non lue.
 - Vous recevez aussi un message à chaque réponse par e-mail.
 
 ### Les nouveautés
 
-**Aide & Support › Nouveautés** présente la ligne du temps des versions livrées : nouveautés, améliorations et correctifs, de la plus récente à la première. Chaque livraison y figure.
+L’icône **Nouveautés** de la barre du haut présente la ligne du temps des versions livrées : nouveautés, améliorations et correctifs, de la plus récente à la première. Chaque livraison y figure.
 
 ### L’aide intégrée
 
-**Aide & Support › Aide** ouvre ce guide : utilisez la recherche pour aller à une fiche, ou parcourez le sommaire par famille. Chaque écran y est décrit avec les gestes à faire.
+L’icône **Aide** de la barre du haut ouvre ce guide : utilisez la recherche pour aller à une fiche, ou parcourez le sommaire par famille. Chaque écran y est décrit avec les gestes à faire.
 
 ## Questions fréquentes
 
