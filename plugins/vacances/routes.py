@@ -641,6 +641,16 @@ def create_blueprint(context):
                     "SELECT transaction_id FROM vacances_depenses"
                 ).fetchall()
             }
+            # Pas de double comptage avec Loisirs ni Projets.
+            for table in ("loisirs_depenses", "projets_depenses"):
+                try:
+                    linked_ids.update(
+                        item["transaction_id"]
+                        for item in db.execute(
+                            f"SELECT transaction_id FROM {table}").fetchall()
+                    )
+                except Exception:
+                    pass
             candidates = [
                 item for item in context.list_expense_transactions(db)
                 if item["id"] not in linked_ids
@@ -731,6 +741,19 @@ def create_blueprint(context):
                 return jsonify(
                     error="Cette opération est déjà rattachée à un voyage."
                 ), 409
+            for table, label in (("loisirs_depenses", "une activité"),
+                                 ("projets_depenses", "un projet")):
+                try:
+                    elsewhere = db.execute(
+                        f"SELECT 1 FROM {table} WHERE transaction_id = ?",
+                        (transaction_id,),
+                    ).fetchone()
+                except Exception:
+                    elsewhere = None
+                if elsewhere is not None:
+                    return jsonify(
+                        error=f"Cette opération est déjà rattachée à {label}."
+                    ), 409
             try:
                 etape_id = _optional_id(data.get("etape_id"), "Choisissez une étape valide.")
             except ValueError as exc:

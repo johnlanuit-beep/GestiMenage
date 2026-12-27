@@ -13,3 +13,5 @@ _*
 # Paquet des modules internes : ses __init__.py font partie du code
 !plugins/__init__.py
 !plugins/vacances/__init__.py
+!plugins/loisirs/__init__.py
+!plugins/projets/__init__.py

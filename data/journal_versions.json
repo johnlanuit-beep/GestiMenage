@@ -1,9 +1,26 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.10.0",
+  "version_actuelle": "1.11.0",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.11.0",
+      "date": "2026-12-27",
+      "type": "evolution",
+      "titre": "Module Projets intégré, jalons et baromètre de santé",
+      "resume": "Troisième module enfichable, même approche que Voyages et Loisirs : l'option Projets, activable par foyer, se charge dans GestiMénage et reprend les projets déjà en base, étapes, suivi et voyage lié compris.",
+      "nouveautes": [
+        "Option Projets pilotée par le plugin, intégrée au shell : activée, l'entrée s'affiche en tête de Projets & Loisirs ; désactivée, elle disparaît sans perte de données.",
+        "Chaque projet devient un dossier : objectif concret, type, responsable et membres concernés, statut modifiable, dates, priorité et infos pratiques.",
+        "Jalons attribués : date cible, membre, état à faire, en cours ou fait, retard calculé et avancement en pourcentage ; tuile Prochains jalons sur la Vue d'ensemble.",
+        "Baromètre graphique de santé sur carte et fiche : avancement, délais et budget en vert, orange ou rouge, avec libellés textuels.",
+        "Budget et financement ouverts, équilibre forcé indicatif pour les anciens projets, retour sur investissement optionnel avec délai de retour calculé.",
+        "Gestion complète : modifier, supprimer, archiver et désarchiver, archives consultables avec tout le dossier, souvenirs en liens."
+      ],
+      "ameliorations": [],
+      "correctifs": []
+    },
     {
       "version": "1.10.0",
       "date": "2026-12-27",
