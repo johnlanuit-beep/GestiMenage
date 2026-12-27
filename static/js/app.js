@@ -392,6 +392,11 @@ function activateShellView(name, breadcrumb) {
       name === 'module' ? isModule === state.moduleActive : (!isModule && button.dataset.view === name),
     );
   });
+  $$('.top-nav-icon').forEach(button => {
+    const actif = name !== 'module' && button.dataset.view === name;
+    button.classList.toggle('active', actif);
+    if (actif) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
+  });
   state.vueActive = name;
   ouvrirFamilleDeLaVue(name);
   appliquerFamillesNav();
@@ -945,6 +950,11 @@ function setView(name, options = {}) {
   if (target && target.hidden) name = 'overview';
   $$('.view').forEach(view => view.classList.toggle('active', view.id === `view-${name}`));
   $$('.nav-item').forEach(button => button.classList.toggle('active', !button.dataset.moduleNav && button.dataset.view === name));
+  $$('.top-nav-icon').forEach(button => {
+    const actif = button.dataset.view === name;
+    button.classList.toggle('active', actif);
+    if (actif) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
+  });
   state.vueActive = name;
   ouvrirFamilleDeLaVue(name);
   appliquerFamillesNav();
@@ -1021,7 +1031,7 @@ async function init() {
 }
 
 function bindEvents() {
-  $$('.nav-item:not([data-module-nav])').forEach(button => button.addEventListener('click', () => setView(button.dataset.view, { push: true })));
+  $$('.nav-item:not([data-module-nav]), .top-nav-icon').forEach(button => button.addEventListener('click', () => setView(button.dataset.view, { push: true })));
   $('#sidebar').addEventListener('click', event => {
     const item = event.target.closest('[data-module-nav]');
     if (item) showModuleView(item.dataset.moduleNav, '', { push: true });

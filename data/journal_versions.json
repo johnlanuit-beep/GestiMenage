@@ -1,9 +1,23 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.12.0",
+  "version_actuelle": "1.12.1",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.12.1",
+      "date": "2026-12-27",
+      "type": "correctif",
+      "titre": "Aide, Nouveautés et Support dans la barre du haut",
+      "resume": "Les trois options Aide, Nouveautés et Support quittent le menu latéral gauche pour la barre du haut, à côté de la boîte à outils : le menu de gauche gagne de la place, les écrans restent les mêmes.",
+      "nouveautes": [],
+      "ameliorations": [
+        "Icônes Aide, Nouveautés et Support à côté de la boîte à outils, avec infobulles, état actif et badge de tickets non lus conservé.",
+        "Branche Aide & Support supprimée du menu latéral ; les adresses #aide, #nouveautes et #support restent valables.",
+        "Barre du haut resserrée sur petit écran pour accueillir les trois icônes sans débordement."
+      ],
+      "correctifs": []
+    },
     {
       "version": "1.12.0",
       "date": "2026-12-27",

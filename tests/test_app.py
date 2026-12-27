@@ -6311,12 +6311,13 @@ class BudgetAppTests(unittest.TestCase):
     def test_navigation_grouped_and_dedicated_accounts_view(self):
         page = self.client.get("/").get_data(as_text=True)
         # Regroupements du menu de gauche et Paramètres séparé au fond.
-        self.assertEqual(page.count('data-nav-group='), 5)
+        self.assertEqual(page.count('data-nav-group='), 4)
         self.assertIn('BUDGET DU FOYER', page)
         self.assertIn('FOYER &amp; PATRIMOINE', page)
         self.assertIn('PROTECTION &amp; SANTÉ', page)
         self.assertIn('PROJETS &amp; LOISIRS', page)
-        self.assertIn('AIDE &amp; SUPPORT', page)
+        self.assertNotIn('AIDE &amp; SUPPORT', page)
+        self.assertNotIn('data-nav-group="aide"', page)
         self.assertIn('class="nav-settings"', page)
         self.assertIn('data-view="comptes"', page)
         # Protection et Santé sont pilotés par les plugins : plus
@@ -6329,12 +6330,20 @@ class BudgetAppTests(unittest.TestCase):
         # codée en dur, le menu est construit depuis le manifeste.
         self.assertNotIn('data-view="loisirs"', page)
         self.assertIn('id="moduleLoisirsPanel"', page)
-        self.assertIn('data-view="aide"', page)
-        self.assertIn('data-view="nouveautes"', page)
-        self.assertIn('data-view="support"', page)
-        # Le groupe d’aide est le dernier avant les paramètres.
-        self.assertLess(page.index('data-nav-group="aide"'), page.index('class="nav-settings"'))
-        self.assertLess(page.index('data-nav-group="projets"'), page.index('data-nav-group="aide"'))
+        # Aide, Nouveautés et Support vivent dans la barre du haut, à côté
+        # de la boîte à outils, plus dans le menu latéral.
+        for view, label in (('aide', 'Aide'), ('nouveautes', 'Nouveautés'), ('support', 'Support')):
+            self.assertIn(f'class="top-icon top-nav-icon" data-view="{view}" aria-label="{label}" title="{label}"', page)
+            self.assertNotIn(f'class="nav-item" data-view="{view}"', page)
+        self.assertIn('class="top-help" role="group" aria-label="Aide et support"', page)
+        self.assertIn('class="top-badge" id="supportBadge"', page)
+        self.assertLess(page.index('id="toolboxButton"'), page.index('class="top-help"'))
+        self.assertLess(page.index('data-view="support"'), page.index('id="openImport"'))
+        script = (Path(__file__).resolve().parent.parent / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("$$('.nav-item:not([data-module-nav]), .top-nav-icon')", script)
+        self.assertIn("button.setAttribute('aria-current', 'page')", script)
+        for view in ('aide', 'nouveautes', 'support'):
+            self.assertIn(f"'{view}'", script[script.index('const knownViews'):script.index('const knownViews') + 220])
         # Les comptes ont leur propre écran : le panneau n’est plus dans Mon ménage.
         household = page[page.index('id="view-household"'):page.index('id="view-comptes"')]
         comptes = page[page.index('id="view-comptes"'):page.index('id="view-patrimoine"')]
@@ -6360,13 +6369,13 @@ class BudgetAppTests(unittest.TestCase):
         """Panneau latéral allégé : chaque famille est un bouton repliable."""
         page = self.client.get("/").get_data(as_text=True)
         # Chaque légende de famille est un bouton qui pilote sa famille.
-        for cle in ('budget', 'foyer', 'protection', 'projets', 'aide'):
+        for cle in ('budget', 'foyer', 'protection', 'projets'):
             self.assertIn(f'id="nav-group-{cle}"', page)
             self.assertIn(f'data-nav-toggle="{cle}"', page)
             self.assertIn(f'aria-controls="nav-group-{cle}"', page)
         self.assertIn('aria-expanded="true"', page)
         # La légende n’est plus un simple titre : un chevron signale le repli.
-        self.assertEqual(page.count('class="nav-chevron"'), 5)
+        self.assertEqual(page.count('class="nav-chevron"'), 4)
         self.assertNotIn('<div class="nav-caption">', page,
                          "Les légendes doivent être des boutons, plus des titres")
         # Commande globale : tout replier / tout déplier.
