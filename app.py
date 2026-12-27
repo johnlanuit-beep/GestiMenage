@@ -13689,6 +13689,79 @@ def _module_create_trip_history(db: sqlite3.Connection, fields: dict) -> dict:
     return dict(row)
 
 
+def _module_leisure_history(db: sqlite3.Connection) -> dict:
+    """Service cœur (lecture seule) : historique Loisirs & activités.
+
+    Le module Loisirs refond l'ancienne section en une seule option :
+    il reprend ses fiches et leur historique sans écrire dans
+    ``leisure_activities`` ni additionner le coût historique à ses
+    propres totaux.
+    """
+    rows = _leisure_rows(db)
+    return {
+        "section_enabled": bool(_sidebar_options(db).get("loisirs")),
+        "activities": rows,
+    }
+
+
+def _module_members(db: sqlite3.Connection) -> list[dict]:
+    """Service cœur (lecture seule) : membres actifs du foyer."""
+    rows = db.execute(
+        "SELECT id, name FROM members WHERE active = 1 ORDER BY position, name LIMIT 100"
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def _module_create_leisure_history(db: sqlite3.Connection, fields: dict) -> dict:
+    """Service cœur : crée la fiche Loisirs historique d'une activité.
+
+    L'option refondue est l'écran unique, mais la fiche historique
+    reste créée par le cœur, avec ses règles, pour préserver les
+    données et les automatisations existantes.
+    """
+    category_map = {
+        "sport": "Sport", "culture": "Arts", "musique": "Arts",
+        "cours": "Activité extra-scolaire", "club": "Sport",
+        "sortie": "Cinéma", "autre": "Autre",
+    }
+    status_map = {
+        "idee": "En pause", "inscrit": "Actif", "en_cours": "Actif",
+        "en_pause": "En pause", "termine": "Terminé", "annule": "Résilié",
+    }
+    leisure_fields = _leisure_payload({
+        "label": fields.get("title"),
+        "category": category_map.get(fields.get("activity_type"), "Autre"),
+        "kind": "Cours" if fields.get("activity_type") == "cours"
+                else "Entrée libre" if fields.get("rhythm") == "ponctuel"
+                else "Abonnement",
+        "member_id": fields.get("member_id"),
+        "provider": fields.get("provider") or "",
+        "place": fields.get("place") or "",
+        "address": "",
+        "phone": "",
+        "website": "",
+        "start_date": fields.get("start_date") or "",
+        "end_date": fields.get("end_date") or "",
+        "cost": fields.get("cost") or 0,
+        "frequency": fields.get("frequency") or (
+            "Unique" if fields.get("rhythm") == "ponctuel" else "Mensuel"),
+        "budget": fields.get("budget") or 0,
+        "category_expense": "Loisirs",
+        "status": status_map.get(fields.get("status"), "Actif"),
+        "notes": fields.get("comments") or "",
+    })
+    columns = LEISURE_COLUMNS
+    cursor = db.execute(
+        f"INSERT INTO leisure_activities({', '.join(columns)}) "
+        f"VALUES({', '.join('?' for _ in columns)})",
+        tuple(leisure_fields[column] for column in columns),
+    )
+    record = next(
+        (row for row in _leisure_rows(db) if row["id"] == cursor.lastrowid), None
+    )
+    return record or {"id": cursor.lastrowid}
+
+
 # Modules internes en liste blanche (voir plugins/__init__.py et docs/MODULES.md).
 # Un module qui échoue à se charger est signalé et n'empêche pas le démarrage.
 plugins.register_modules(app, plugins.ModuleContext(
@@ -13704,6 +13777,9 @@ plugins.register_modules(app, plugins.ModuleContext(
     create_trip_history=_module_create_trip_history,
     list_transactions=_module_transactions,
     list_accounts=_module_accounts,
+    list_leisure_history=_module_leisure_history,
+    create_leisure_history=_module_create_leisure_history,
+    list_members=_module_members,
 ))
 
 init_db_all()

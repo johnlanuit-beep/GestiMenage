@@ -61,7 +61,7 @@ class ModuleVacancesTests(unittest.TestCase):
         return response.get_json()
 
     def test_registre_liste_blanche_et_compatibilite(self):
-        self.assertEqual(list(plugins.ALLOWED_MODULES), ["vacances"])
+        self.assertEqual(list(plugins.ALLOWED_MODULES), ["vacances", "loisirs"])
         manifests = plugins.manifests()
         self.assertEqual(manifests[0]["id"], "vacances")
         self.assertEqual(manifests[0]["label"], "Voyages")
@@ -534,6 +534,264 @@ class ModuleVacancesTests(unittest.TestCase):
             archived = self.client.patch(
                 "/api/modules/vacances/trips/1", json={"archived": 1})
             self.assertEqual(archived.status_code, 403)
+        finally:
+            budget_app.app.config.update(DEMO_MODE=False)
+
+
+class ModuleLoisirsTests(unittest.TestCase):
+    """Plugin Loisirs & activités : même approche que Voyages."""
+
+    @classmethod
+    def setUpClass(cls):
+        budget_app.app.config.update(TESTING=True, AUTH_REQUIRED=False)
+        cls.client = budget_app.app.test_client()
+
+    def setUp(self):
+        budget_app.app.config.update(AUTH_REQUIRED=False, DEMO_MODE=False)
+        with budget_app.connect_db() as db:
+            for table in ("loisirs_depenses", "loisirs_financements",
+                          "loisirs_souvenirs", "loisirs_activites",
+                          "vacances_depenses", "vacances_voyages",
+                          "leisure_history", "leisure_activities",
+                          "transactions", "members", "app_settings"):
+                db.execute(f"DELETE FROM {table}")
+
+    def _enable(self, enabled=True):
+        response = self.client.put(
+            "/api/settings", json={"modules_enabled": {"loisirs": enabled}})
+        self.assertEqual(response.status_code, 200)
+        return response.get_json()
+
+    def _member(self, name="Léa"):
+        with budget_app.connect_db() as db:
+            cursor = db.execute(
+                "INSERT INTO members(name, active, position) VALUES(?, 1, 0)", (name,))
+            return cursor.lastrowid
+
+    def _legacy(self, member_id=None):
+        response = self.client.post("/api/leisures", json={
+            "label": "Club de football — Léa", "category": "Sport",
+            "kind": "Abonnement", "member_id": member_id,
+            "provider": "RSC Uccle", "place": "Hall omnisports",
+            "cost": 240, "frequency": "Annuel", "budget": 300,
+            "status": "Actif", "start_date": "2024-09-01",
+            "notes": "Entraînement mardi et jeudi.",
+        })
+        self.assertEqual(response.status_code, 201)
+        return response.get_json()
+
+    def _create(self, **extra):
+        payload = {
+            "title": "Cours de piano", "activity_type": "musique",
+            "status": "en_cours", "rhythm": "recurrent",
+            "weekday": "Mercredi", "schedule": "17h00 – 18h00",
+            "place": "Académie", "season": "Septembre à juin",
+            "budget": 600, "budget_period": "saison",
+            "provider": "Académie de musique",
+        }
+        payload.update(extra)
+        response = self.client.post("/api/modules/loisirs/activities", json=payload)
+        self.assertEqual(response.status_code, 201)
+        return response.get_json()["activity"]
+
+    def test_manifeste_integre_et_desactive_par_defaut(self):
+        manifests = {m["id"]: m for m in plugins.manifests()}
+        loisirs = manifests["loisirs"]
+        self.assertEqual(loisirs["label"], "Loisirs & activités")
+        self.assertEqual(loisirs["integration"]["mode"], "integrated")
+        self.assertEqual(loisirs["integration"]["route"], "module/loisirs")
+        self.assertEqual(loisirs["integration"]["group"], "projets")
+        settings = self.client.get("/api/settings").get_json()
+        module = next(m for m in settings["modules"] if m["id"] == "loisirs")
+        self.assertFalse(module["enabled"])
+        blocked = self.client.get("/api/modules/loisirs/activities")
+        self.assertEqual(blocked.status_code, 403)
+        self.assertTrue(blocked.get_json()["module_disabled"])
+        self.assertEqual(self.client.get("/api/modules/loisirs/view").status_code, 403)
+        legacy = self.client.get("/loisirs/42")
+        self.assertEqual(legacy.status_code, 302)
+        self.assertTrue(legacy.headers["Location"].endswith("/#module/loisirs/activity/42"))
+
+        self._enable(True)
+        fragment = self.client.get("/api/modules/loisirs/view")
+        self.assertEqual(fragment.status_code, 200)
+        html = fragment.get_data(as_text=True)
+        self.assertIn('data-module-view="loisirs"', html)
+        self.assertNotIn("<html", html)
+        self.assertNotIn("<header", html)
+        self.assertNotIn("<style", html)
+        script = self.client.get("/modules/loisirs/static/loisirs.js")
+        self.assertEqual(script.status_code, 200)
+        self.assertIn("GestiModules.register('loisirs'", script.get_data(as_text=True))
+        script.close()
+
+    def test_refonte_anciennes_donnees_reprises_puis_masquees_sans_perte(self):
+        member_id = self._member()
+        legacy = self._legacy(member_id)
+        self.client.post(f"/api/leisures/{legacy['id']}/history", json={
+            "date": "2024-09-01", "event": "Inscription", "amount": 210,
+            "note": "Première saison."})
+        self._enable(True)
+        payload = self.client.get("/api/modules/loisirs/activities").get_json()
+        self.assertEqual(len(payload["activities"]), 1)
+        item = payload["activities"][0]
+        self.assertEqual(item["title"], "Club de football — Léa")
+        self.assertEqual(item["activity_type"], "sport")
+        self.assertEqual(item["status"], "en_cours")
+        self.assertEqual(item["member_label"], "Léa")
+        self.assertEqual(item["spent"], 240)
+        self.assertEqual(item["spent_source"], "historique")
+        self.assertEqual(item["period"], "current")
+        detail = self.client.get(
+            f"/api/modules/loisirs/activities/{item['id']}").get_json()
+        self.assertEqual(len(detail["history_entries"]), 1)
+        # Reprise idempotente : pas de doublon au second passage.
+        payload = self.client.get("/api/modules/loisirs/activities").get_json()
+        self.assertEqual(len(payload["activities"]), 1)
+        # Modification par le gestionnaire jamais écrasée par la resync.
+        self.client.patch(f"/api/modules/loisirs/activities/{item['id']}",
+                          json={"status": "en_pause"})
+        payload = self.client.get("/api/modules/loisirs/activities").get_json()
+        self.assertEqual(payload["activities"][0]["status"], "en_pause")
+        # Désactivation : option masquée, données conservées.
+        self._enable(False)
+        self.assertEqual(
+            self.client.get("/api/modules/loisirs/activities").status_code, 403)
+        self._enable(True)
+        payload = self.client.get("/api/modules/loisirs/activities").get_json()
+        self.assertEqual(len(payload["activities"]), 1)
+        self.assertEqual(payload["activities"][0]["status"], "en_pause")
+
+    def test_creation_unifiee_statut_modification_suppression(self):
+        member_id = self._member("Hugo")
+        self._enable(True)
+        item = self._create(member_id=member_id)
+        self.assertEqual(item["member_label"], "Hugo")
+        self.assertEqual(item["budget_period"], "saison")
+        self.assertIsNotNone(item["core_leisure_id"])
+        with budget_app.connect_db() as db:
+            core = db.execute(
+                "SELECT label FROM leisure_activities WHERE id=?",
+                (item["core_leisure_id"],)).fetchone()
+        self.assertEqual(core["label"], "Cours de piano")
+        patched = self.client.patch(
+            f"/api/modules/loisirs/activities/{item['id']}",
+            json={"status": "termine"})
+        self.assertEqual(patched.get_json()["activity"]["status_label"], "Terminé")
+        self.assertEqual(patched.get_json()["activity"]["period"], "past")
+        updated = self.client.put(
+            f"/api/modules/loisirs/activities/{item['id']}",
+            json={"title": "Piano — Hugo", "budget": 650})
+        self.assertEqual(updated.get_json()["activity"]["title"], "Piano — Hugo")
+        self.assertEqual(updated.get_json()["activity"]["budget"], 650)
+        expense = self.client.post("/api/transactions", json={
+            "date": "2026-09-10", "kind": "expense", "label": "Cotisation piano",
+            "amount": 200,
+            "allocations": [{"category": "Activités", "amount": 200}]})
+        self.assertEqual(expense.status_code, 201)
+        linked = self.client.post(
+            f"/api/modules/loisirs/activities/{item['id']}/expenses",
+            json={"transaction_id": expense.get_json()["id"]})
+        self.assertEqual(linked.status_code, 201)
+        self.assertEqual(linked.get_json()["activity"]["spent"], 200)
+        self.assertEqual(linked.get_json()["activity"]["spent_source"], "operations")
+        deleted = self.client.delete(f"/api/modules/loisirs/activities/{item['id']}")
+        self.assertEqual(deleted.status_code, 200)
+        self.assertEqual(
+            self.client.get(f"/api/modules/loisirs/activities/{item['id']}").status_code, 404)
+        with budget_app.connect_db() as db:
+            remaining = db.execute("SELECT COUNT(*) AS n FROM transactions").fetchone()["n"]
+        self.assertEqual(remaining, 1)
+
+    def test_financement_ouvert_equilibre_force_souvenirs(self):
+        self._enable(True)
+        item = self._create(title="Atelier théâtre", activity_type="culture",
+                            status="termine", budget=350, budget_period="annee",
+                            start_date="2024-09-01", end_date="2025-06-30")
+        for payload in (
+            {"source_type": "remboursement", "label": "Mutuelle", "amount": 100},
+            {"source_type": "compte_commun", "label": "Compte commun", "amount": 150},
+            {"source_type": "offerte", "label": "Offerte par les grands-parents", "amount": 100},
+        ):
+            response = self.client.post(
+                f"/api/modules/loisirs/activities/{item['id']}/financements",
+                json=payload)
+            self.assertEqual(response.status_code, 201)
+        detail = self.client.get(
+            f"/api/modules/loisirs/activities/{item['id']}").get_json()
+        self.assertEqual(detail["activity"]["funding_total"], 350)
+        self.assertEqual(len(detail["financements"]), 3)
+        forced = self.client.patch(
+            f"/api/modules/loisirs/activities/{item['id']}",
+            json={"force_balance": 1})
+        saved = forced.get_json()["activity"]
+        self.assertEqual(saved["spent"], 350)
+        self.assertEqual(saved["remaining"], 0)
+        self.assertEqual(saved["spent_source"], "equilibre")
+        self.assertEqual(saved["funding_gap"], 0)
+        souvenir = self.client.post(
+            f"/api/modules/loisirs/activities/{item['id']}/souvenirs",
+            json={"label": "Spectacle de fin d'année",
+                  "reference": "https://photos.example/album"})
+        self.assertEqual(souvenir.status_code, 201)
+        refused = self.client.post(
+            f"/api/modules/loisirs/activities/{item['id']}/souvenirs",
+            json={"label": "Lien exotique", "reference": "javascript://alert(1)"})
+        self.assertEqual(refused.status_code, 400)
+        unforced = self.client.patch(
+            f"/api/modules/loisirs/activities/{item['id']}",
+            json={"force_balance": 0})
+        self.assertFalse(unforced.get_json()["activity"]["force_balance"])
+
+    def test_archivage_isolation_et_tuile(self):
+        self._enable(True)
+        item = self._create(cost=42, frequency="Mensuel")
+        summary = self.client.get("/api/modules/loisirs/summary").get_json()
+        self.assertTrue(summary["enabled"])
+        self.assertEqual(summary["current_count"], 1)
+        self.assertEqual(summary["monthly"], 42)
+        archived = self.client.patch(
+            f"/api/modules/loisirs/activities/{item['id']}",
+            json={"archived": 1})
+        self.assertTrue(archived.get_json()["activity"]["archived"])
+        payload = self.client.get("/api/modules/loisirs/activities").get_json()
+        self.assertEqual(payload["activities"], [])
+        self.assertEqual(len(payload["archived_activities"]), 1)
+        self.assertEqual(payload["summary"]["all"]["count"], 0)
+        summary = self.client.get("/api/modules/loisirs/summary").get_json()
+        self.assertEqual(summary["current_count"], 0)
+        with budget_app.connect_db() as db:
+            db.execute(
+                "INSERT INTO loisirs_activites(household_id, title, budget) "
+                "VALUES('autre-foyer', 'Secret', 999)")
+            other_id = db.execute(
+                "SELECT id FROM loisirs_activites WHERE household_id='autre-foyer'"
+            ).fetchone()["id"]
+        payload = self.client.get("/api/modules/loisirs/activities").get_json()
+        self.assertNotIn(other_id, [i["id"] for i in payload["activities"]])
+        self.assertEqual(self.client.patch(
+            f"/api/modules/loisirs/activities/{other_id}",
+            json={"archived": 0}).status_code, 404)
+        restored = self.client.patch(
+            f"/api/modules/loisirs/activities/{item['id']}",
+            json={"archived": 0})
+        self.assertFalse(restored.get_json()["activity"]["archived"])
+        self.assertEqual(restored.get_json()["activity"]["status"], "en_cours")
+
+    def test_mode_demo_lecture_seule_donnees_virtuelles(self):
+        self._legacy()
+        budget_app.app.config.update(DEMO_MODE=True)
+        try:
+            settings = self.client.get("/api/settings").get_json()
+            module = next(m for m in settings["modules"] if m["id"] == "loisirs")
+            self.assertTrue(module["enabled"])
+            payload = self.client.get("/api/modules/loisirs/activities").get_json()
+            self.assertEqual(len(payload["activities"]), 1)
+            self.assertTrue(payload["activities"][0]["virtual"])
+            created = self.client.post(
+                "/api/modules/loisirs/activities", json={"title": "Interdit"})
+            self.assertEqual(created.status_code, 403)
+            self.assertTrue(created.get_json()["demo_readonly"])
         finally:
             budget_app.app.config.update(DEMO_MODE=False)
 

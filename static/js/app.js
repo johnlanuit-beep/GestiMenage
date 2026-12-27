@@ -161,8 +161,9 @@ function applySidebarOptions(options) {
   let hideActive = false;
   $$('.nav-item[data-option]').forEach(button => {
     const key = button.dataset.option;
-    // Voyages est piloté par le plugin, pas par les options des sections.
-    const enabled = key === 'voyages' ? false : merged[key] !== false;
+    // Voyages et Loisirs sont pilotés par leurs plugins, pas par les
+    // options des sections : l'ancien écran ne s'affiche plus.
+    const enabled = (key === 'voyages' || key === 'loisirs') ? false : merged[key] !== false;
     button.hidden = !enabled;
     if (!enabled && button.classList.contains('active')) hideActive = true;
   });
@@ -182,14 +183,14 @@ function renderSidebarOptions(options, meta) {
     { key: 'voyages', label: 'Voyages', hint: 'Gestion et historique des voyages du ménage et des membres.' },
     { key: 'sante', label: 'Santé', hint: 'Suivi médical des membres : praticiens, pathologies, traitements et ligne du temps.' },
   ];
-  list.innerHTML = entries.filter(entry => entry.key !== 'voyages').map(entry => `<label class="option-toggle">
+  list.innerHTML = entries.filter(entry => entry.key !== 'voyages' && entry.key !== 'loisirs').map(entry => `<label class="option-toggle">
     <input type="checkbox" data-sidebar-option="${escapeHtml(entry.key)}" ${merged[entry.key] !== false ? 'checked' : ''}>
     <span class="option-toggle-body"><strong>${escapeHtml(entry.label)}</strong><small>${escapeHtml(entry.hint || '')}</small></span>
     <span class="switch" aria-hidden="true"></span>
   </label>`).join('');
   const badge = $('#optionsBadge');
   if (badge) {
-    const visibleEntries = entries.filter(entry => entry.key !== 'voyages');
+    const visibleEntries = entries.filter(entry => entry.key !== 'voyages' && entry.key !== 'loisirs');
     const enabled = visibleEntries.filter(entry => merged[entry.key] !== false).length;
     badge.textContent = `${enabled} / ${visibleEntries.length} ACTIVES`;
   }
@@ -251,6 +252,9 @@ function moduleById(id) {
 }
 
 function moduleIconSvg(icon) {
+  if (icon === 'play') {
+    return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/></svg>';
+  }
   if (icon === 'globe') {
     return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/></svg>';
   }
@@ -273,11 +277,9 @@ function renderModuleNav(modules) {
     if (state.vueActive === 'module' && state.moduleActive === entry.id) {
       button.classList.add('active');
     }
-    // Dans Projets & Loisirs, les modules se placent avant Loisirs, comme
-    // l'ancienne entrée Voyages entre Projets et Loisirs & activités.
-    const loisirs = group.querySelector('.nav-item[data-view="loisirs"]');
-    if (loisirs) group.insertBefore(button, loisirs);
-    else group.appendChild(button);
+    // Dans Projets & Loisirs, les modules suivent Projets dans l'ordre
+    // de la liste blanche : Voyages, puis Loisirs & activités.
+    group.appendChild(button);
   });
 }
 
@@ -288,6 +290,10 @@ function applyModules(modules) {
   const panel = $('#moduleVacancesPanel');
   if (vacances && vacances.enabled) loadModuleVacancesTile();
   else if (panel) panel.hidden = true;
+  const loisirs = moduleById('loisirs');
+  const loisirsPanel = $('#moduleLoisirsPanel');
+  if (loisirs && loisirs.enabled) loadModuleLoisirsTile();
+  else if (loisirsPanel) loisirsPanel.hidden = true;
   if (state.vueActive === 'module') {
     const active = moduleById(state.moduleActive);
     if (!active || !active.enabled) setView('overview');
@@ -420,7 +426,8 @@ function routeFromHash() {
     showModuleView(moduleMatch[1], moduleMatch[2] || '');
     return;
   }
-  const knownViews = ['transactions', 'recurring', 'household', 'comptes', 'patrimoine', 'locations', 'emprunts', 'assurances', 'projets', 'voyages', 'loisirs', 'sante', 'aide', 'nouveautes', 'support', 'parametres'];
+  if (hash === 'loisirs') { showModuleView('loisirs', ''); return; }
+  const knownViews = ['transactions', 'recurring', 'household', 'comptes', 'patrimoine', 'locations', 'emprunts', 'assurances', 'projets', 'voyages', 'sante', 'aide', 'nouveautes', 'support', 'parametres'];
   setView(knownViews.includes(hash) ? hash : 'overview');
 }
 
@@ -479,6 +486,26 @@ async function loadModuleVacancesTile() {
     text.textContent = trip
       ? `${trip.title}${trip.destination ? ` · ${trip.destination}` : ''}${trip.start_date ? ` · départ ${fmtDate(trip.start_date)}` : ''} — budget ${money(trip.budget)}, dépensé ${money(trip.spent)}, reste ${money(trip.remaining)}.`
       : 'Aucun voyage à venir. Ouvrez Voyages pour préparer le prochain.';
+    panel.hidden = false;
+  } catch (error) {
+    panel.hidden = true;
+  }
+}
+
+async function loadModuleLoisirsTile() {
+  const panel = $('#moduleLoisirsPanel');
+  const text = $('#moduleLoisirsText');
+  if (!panel || !text) return;
+  try {
+    const data = await api('/api/modules/loisirs/summary');
+    if (!data.enabled) { panel.hidden = true; return; }
+    const names = (data.current || []).map(item =>
+      `${item.title}${item.weekday ? ` (${item.weekday}${item.schedule ? ` ${item.schedule}` : ''})` : ''}`).join(', ');
+    text.textContent = data.current_count
+      ? `${data.current_count} activité(s) en cours${data.monthly ? ` · coût récurrent ${money(data.monthly)}/mois` : ''}${names ? ` — ${names}` : ''}.`
+      : (data.upcoming_count
+        ? `${data.upcoming_count} activité(s) à venir. Ouvrez Loisirs & activités pour les préparer.`
+        : 'Aucune activité en cours. Ouvrez Loisirs & activités pour en ajouter une.');
     panel.hidden = false;
   } catch (error) {
     panel.hidden = true;

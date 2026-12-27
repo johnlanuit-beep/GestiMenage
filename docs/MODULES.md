@@ -177,14 +177,67 @@ plutôt que deux écrans qui se complètent.
   au module et la resynchronisation historique n'écrase plus ses champs
   édités.
 
+## Option Loisirs & activités refondue et intégrée (module 0.1.0)
+
+Même approche que Voyages, validée par John le 27 décembre 2026 :
+refondre le plugin avec l'ancien développement « Loisirs & activités »
+en une seule option cohérente, intégrée au shell.
+
+- Le plugin pilote toute l'option : activé dans Paramètres > Modules,
+  l'entrée **Loisirs & activités** s'affiche dans Projets & Loisirs,
+  après Voyages ; désactivé, plus aucune entrée, ancien écran compris,
+  routes en 403, données conservées. L'ancienne option des sections
+  latérales ne pilote plus Loisirs.
+- Données reprises de façon idempotente depuis `leisure_activities` et
+  `leisure_history` via le service lecture seule
+  `list_leisure_history` du cœur, association `core_leisure_id` :
+  import des fiches inconnues, rapprochement d'une activité
+  manifestement identique, champs édités jamais écrasés par la
+  resynchronisation. Catégories historiques mappées vers les types
+  Sport, Culture, Musique, Cours, Club, Sortie, Autre ; statuts Actif,
+  En pause, Terminé, Résilié mappés vers En cours, En pause, Terminé,
+  Annulé. Le coût historique annualisé reste affiché comme dépensé
+  indicatif tant qu'aucune opération n'est rattachée, jamais
+  additionné. Historique des inscriptions et renouvellements visible
+  sur la fiche.
+- Création unifiée : une nouvelle activité crée aussi sa fiche
+  historique par le service du cœur `create_leisure_history`. Membre
+  concerné ou famille entière via le service lecture seule
+  `list_members`.
+- Dossier activité : type, membre, statut modifiable (Idée, Inscrit,
+  En cours, En pause, Terminé, Annulé) depuis carte et fiche, rythme
+  ponctuel ou récurrent, jour, horaire, lieu, saison ou période,
+  club ou organisateur, contact, numéro de membre, commentaires ;
+  budget par saison ou par an ; gestion complète modifier, supprimer
+  avec confirmation, archiver et désarchiver, archivage distinct du
+  statut, hors liste et totaux, consultable dans Archives.
+- Financement ouvert (`loisirs_financements`) : compte courant,
+  épargne ou fonds propres, compte commun, participation,
+  remboursement mutuelle ou employeur, activité offerte, autre ;
+  rattachement facultatif opération ou compte, écart financement
+  moins dépenses. Équilibre forcé indicatif désactivable, badge
+  « Équilibré, indicatif », reste 0.
+- Dépenses rattachées facultatives (`loisirs_depenses`), une opération
+  déjà rattachée à un voyage ou une activité n'est pas re-proposée :
+  pas de double comptage entre modules. Souvenirs
+  (`loisirs_souvenirs`) en liens ou références, sans images en base.
+- Suivi : filtres par période (en cours, à venir, passées, archives),
+  membre et type, totaux par période et coût récurrent mensuel ;
+  tuile « Activités en cours » sur la Vue d'ensemble. Démo lecture
+  seule, fiches historiques affichées en virtuel sans écriture.
+- Hors périmètre de ce lot : calendrier des séances une par une,
+  présences, rappels, répartition entre participants.
+
 ## Limites du prototype
 
 - Pas de répartition entre participants, documents, checklist ni rappels.
+- Loisirs : pas de calendrier des séances, présences ni rappels dans ce lot.
 - Pas de photos hébergées : souvenirs en liens ou références seulement.
 - Pas de création d'opération depuis le module : on rattache l'existant.
 - Pas de plugins tiers, pas de marketplace, pas de signature de code.
-- L'ancien écran Voyages reste dans le code mais n'est plus affiché :
-  sa suppression complète viendra après validation de la refonte.
+- Les anciens écrans Voyages et Loisirs restent dans le code mais ne
+  sont plus affichés : leur suppression complète viendra après
+  validation des refontes.
 
 ## Ajouter un module
 

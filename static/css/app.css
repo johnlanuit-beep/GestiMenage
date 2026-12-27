@@ -2214,8 +2214,8 @@ html[data-theme="dark"] .aide-toc,html[data-theme="dark"] .aide-content,html[dat
 .module-panel-subtitle{margin-bottom:14px}
 .module-link-grid{grid-template-columns:minmax(0,1fr)}
 .module-small-button{min-height:28px;font-size:9px}
-.module-vacances-modal .modal-head>div{min-width:0}
-.module-vacances-modal .section-kicker{display:block;margin-bottom:3px}
+.module-vacances-modal .modal-head>div,.module-loisirs-modal .modal-head>div{min-width:0}
+.module-vacances-modal .section-kicker,.module-loisirs-modal .section-kicker{display:block;margin-bottom:3px}
 .module-heading-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 .module-status-field{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:9px;font-weight:700}
 .module-status-field select{min-height:32px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--paper);color:var(--ink);font-size:10px;font-weight:600}

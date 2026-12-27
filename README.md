@@ -307,11 +307,13 @@ L’option **Voyages** (menu latéral, sous Projets) est **pilotée par le plugi
 - **Souvenirs** : un voyage **Terminé** ou **Annulé** reste affiché à titre informatif (badge « Souvenir », bordure pointillée, note en étoiles, notes) sans analyse de financement.
 - **Suppression** : supprimer un voyage supprime le projet qu’il a créé ; un projet préexistant (voyage créé par l’automatisation d’un projet) est conservé. Supprimer un projet supprime le voyage lié. Un projet de type Voyage peut aussi créer le voyage automatiquement (bouton **⚙ Automatiser** du projet).
 
-## Modules internes et option Voyages (prototype)
+## Modules internes : options Voyages et Loisirs & activités
 
 GestiMénage peut grandir par **modules internes enfichables**, activables par foyer dans **Paramètres › Modules**, sans alourdir le cœur famille, ménage et comptes. Seuls les modules livrés avec l’application et présents dans la liste blanche du code sont chargés ; aucun plugin tiers téléchargé n’est exécuté. Un module désactivé disparaît du menu et de la Vue d’ensemble, ses données sont conservées, et un module en erreur n’empêche pas l’application de démarrer. Architecture et contrat : [docs/MODULES.md](docs/MODULES.md).
 
 Premier module, **Voyages** (désactivé par défaut) : refonte de l’ancien écran Voyages en une seule option pilotée par le plugin, **intégrée dans l’application** — barre latérale visible, mêmes cartes, badges, jauges et formulaires que le reste de GestiMénage, sans page supplémentaire. Activée, elle affiche les voyages passés, en cours et à venir, données déjà en base reprises sans perte, avec **dépensé et reste calculés depuis les opérations réelles rattachées** — on rattache une dépense déjà encodée au lieu de ressaisir un montant, donc aucun double comptage — et tuile « Prochain voyage » sur la Vue d’ensemble. Chaque voyage est un **dossier complet** : statut modifiable (Idée à Terminé), modification, suppression et archivage (distinct du statut : hors liste et totaux, consultable dans Archives, désarchivage sans perte), **sources de financement ouvertes** même hors base (voyage gagné, emprunt, épargne, compte commun non renseigné) avec rattachement facultatif à une opération ou un compte, **équilibre forcé** indicatif pour les voyages anciens non traçables, **étapes** avec budgets, infos pratiques (agence, compagnie, aéroports, réservation, commentaires) et souvenirs en liens d’albums. Désactivée, toute l’option disparaît, données conservées.
+
+Deuxième module, **Loisirs & activités** (désactivé par défaut, même approche) : refonte de l’ancien écran en une seule option pilotée par le plugin, intégrée au shell. Chaque activité est un **dossier** : type (Sport, Culture, Musique, Cours, Club, Sortie, Autre), membre concerné ou famille entière, statut modifiable (Idée, Inscrit, En cours, En pause, Terminé, Annulé), rythme ponctuel ou récurrent avec jour, horaire, lieu et saison, budget par saison ou par an, dépenses réelles rattachées de façon facultative, **financement ouvert** (participation, remboursement mutuelle ou employeur, activité offerte, compte commun…), **équilibre forcé** indicatif, souvenirs en liens, gestion complète modifier, supprimer, archiver, filtres par période, membre et type, et tuile « Activités en cours » sur la Vue d’ensemble. Les abonnements, cartes et cours déjà en base, avec leur historique, sont repris sans perte ; désactivée, l’option disparaît, données conservées.
 
 ## Portraits, arbre de la famille et animaux du foyer
 
@@ -339,7 +341,7 @@ L’écran **Assurances** (menu latéral, famille *Protection & santé*, option 
 
 ## Loisirs & activités : abonnements, cartes et cours
 
-L’écran **Loisirs & activités** (menu latéral, famille *Projets & loisirs*, option activée par défaut) gère les abonnements et loisirs du ménage ou d’un membre.
+L’option **Loisirs & activités** (menu latéral, famille *Projets & loisirs*) est **pilotée par le plugin Loisirs**, désactivé par défaut : activez-la dans **Paramètres › Modules**. Elle gère les abonnements et loisirs du ménage ou d’un membre ; les fiches historiques décrites ci-dessous restent la base de données de l’option refondue.
 
 - **Catégories** : Sport, Arts, Cinéma, Danse, Activité extra-scolaire, Abonnement, Autre. **Formules** : Abonnement, Carte de fidélité, Cours, Stage, Entrée libre, Autre.
 - **Champs** : organisme / club, lieu, adresse, téléphone, site, **coût** et **fréquence** (mensuel, trimestriel, semestriel, annuel, par séance, unique), **budget consacré** sur l’année, nature d’opération liée, statut (actif, en pause, terminé, résilié), dates et notes.

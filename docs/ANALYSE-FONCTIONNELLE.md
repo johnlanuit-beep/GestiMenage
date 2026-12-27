@@ -82,7 +82,7 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Ligne de paiement proposée avant l’échéance | 3 jours ouvrables |
 | Base par défaut de l’indice santé | 2013 |
 | Durée maximale d’un renting | 60 mois |
-| Lignes de code | `app.py` : 13717 · `static/js/app.js` : 12639 · `templates/index.html` : 1900 · `static/css/app.css` : 2237 · `tests/` : 8427 |
+| Lignes de code | `app.py` : 13793 · `static/js/app.js` : 12666 · `templates/index.html` : 1904 · `static/css/app.css` : 2237 · `tests/` : 8430 |
 <!-- AUTO:CONSTATS:END -->
 
 ## 2. Glossaire
@@ -881,7 +881,7 @@ Le panneau **OPÉRATIONS › Natures d’opération** liste, pour les **recettes
 
 Le panneau **NAVIGATION › Options des sections** permet d’activer ou de masquer les sections facultatives du menu latéral :
 
-- **Emprunts** (activé par défaut), **Assurances** (activé par défaut), **Projets** (activé par défaut), **Voyages** (désactivé par défaut), **Loisirs & activités** (activé par défaut) et **Santé** (activé par défaut).
+- **Emprunts** (activé par défaut), **Assurances** (activé par défaut), **Projets** (activé par défaut), **Voyages** (désactivé par défaut), **Loisirs & activités** (piloté par le plugin, désactivé par défaut) et **Santé** (activé par défaut).
 - Une section désactivée **disparaît du menu** ; ses données sont conservées et réapparaissent dès que l’option est réactivée. Si la vue en cours est masquée, l’application revient à la Vue d’ensemble. Lorsque toutes les sections d’une famille du menu sont masquées, le **titre de la famille** disparaît également.
 - **API** : `GET /api/settings` renvoie `sidebar_options` (objet booléen par section) et `sidebar_options_meta` (libellé, description, valeur par défaut). `PUT /api/settings` accepte `{"sidebar_options": {"voyages": true}}` : fusion avec les valeurs courantes ; clé inconnue ou valeur non booléenne → HTTP 400.
 
@@ -988,9 +988,11 @@ Quatre compteurs : **praticiens référencés**, **entrées médicales** (et nom
 - Panneau **Primes théoriques & dépenses réellement enregistrées** : compare l’équivalent mensuel et annuel des polices actives aux dépenses de l’année ventilées dans les natures d’opérations (la nature **Assurances** est mise en évidence), puis répartit les primes **par type de police** et **par membre** (les polices du ménage apparaissent sous « Ménage »).
 - **API** : `GET /api/insurance/overview?year=AAAA` renvoie `policies`, `active`, `monthly_total`, `annual_total`, `by_type`, `by_member`, `expense_categories` (dépenses validées de l’année par nature) et `companies`.
 
-### 5.16 Loisirs & activités — abonnements, cartes et cours
+### 5.16 Loisirs & activités — module intégré, dossier par activité
 
-Écran **Loisirs & activités** (menu latéral, famille *Projets & loisirs*, option **Loisirs & activités** activée par défaut). Il gère les abonnements et loisirs du ménage ou d’un membre, avec leur historique et le **lien avec les dépenses**.
+Option **Loisirs & activités** (menu latéral, famille *Projets & loisirs*) **pilotée par le plugin Loisirs**, désactivé par défaut, activable par foyer dans **Paramètres › Modules**, intégrée au shell sans page séparée. Elle refond l’ancien écran : les abonnements, cartes et cours déjà en base (`leisure_activities`, `leisure_history`) sont repris de façon idempotente et visibles à l’activation, coût historique annualisé affiché comme dépensé indicatif tant qu’aucune opération n’est rattachée. Désactivée, l’option disparaît sans perte.
+
+Chaque activité est un **dossier** : type (Sport, Culture, Musique, Cours, Club, Sortie, Autre), membre concerné ou famille entière, **statut modifiable** (Idée, Inscrit, En cours, En pause, Terminé, Annulé) depuis carte et fiche, rythme ponctuel ou récurrent, jour, horaire, lieu, saison ou période, club ou organisateur, contact, numéro de membre, commentaires ; budget par saison ou par an ; **dépenses réelles rattachées de façon facultative**, sans double comptage avec Voyages ; **financement ouvert** typé (compte courant, épargne, compte commun, participation, remboursement mutuelle ou employeur, activité offerte, autre) avec écart financement moins dépenses ; **équilibre forcé** indicatif ; souvenirs en liens ; gestion complète modifier, supprimer, **archiver et désarchiver** (distinct du statut, hors totaux) ; filtres par période, membre et type, totaux et coût récurrent mensuel ; tuile **Activités en cours** sur la Vue d’ensemble. Hors périmètre : calendrier des séances, présences, rappels, répartition entre participants. Les fiches historiques ci-dessous restent la base de données de l’option.
 
 #### 5.16.1 Activité
 
