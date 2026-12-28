@@ -2359,3 +2359,13 @@ section[id^="module"][id$="Panel"].panel{padding:18px 20px;margin-bottom:15px}
 .fiscal-advice p{margin:4px 0 8px;color:var(--muted);font-size:12px;line-height:1.5}
 .fiscal-estimator{margin-top:14px}
 @media(max-width:900px){.fiscal-figures{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.month-metric.forecast.positive strong{color:#23805f}
+.month-metric.forecast.negative{border-color:rgba(201,107,86,.55);background:rgba(201,107,86,.08)}
+.month-metric.forecast.negative strong{color:#b5503c}
+.month-metric.forecast.watch{border-color:rgba(196,144,44,.55);background:rgba(196,144,44,.08)}
+.month-metric.forecast.watch strong{color:#9a6d14}
+.month-metric.forecast.neutral strong{color:#56729f}
+html[data-theme="dark"] .month-metric.forecast.positive strong{color:#63d3a8}
+html[data-theme="dark"] .month-metric.forecast.negative strong{color:#f2937f}
+html[data-theme="dark"] .month-metric.forecast.watch strong{color:#e8c268}

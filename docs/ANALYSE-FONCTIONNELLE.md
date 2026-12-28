@@ -77,12 +77,12 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Natures par défaut | 27 (9 recettes, 18 dépenses) |
 | Modèles de courriers de location | 4 |
 | Variables de courriers | 20 |
-| Tests automatisés | 134 |
+| Tests automatisés | 135 |
 | Tolérance de retard de loyer | 5 jours ouvrables |
 | Ligne de paiement proposée avant l’échéance | 3 jours ouvrables |
 | Base par défaut de l’indice santé | 2013 |
 | Durée maximale d’un renting | 60 mois |
-| Lignes de code | `app.py` : 13962 · `static/js/app.js` : 12915 · `templates/index.html` : 1991 · `static/css/app.css` : 2361 · `tests/` : 8444 |
+| Lignes de code | `app.py` : 13982 · `static/js/app.js` : 12937 · `templates/index.html` : 1996 · `static/css/app.css` : 2371 · `tests/` : 8493 |
 <!-- AUTO:CONSTATS:END -->
 
 ## 2. Glossaire
@@ -416,7 +416,7 @@ Les transferts apparaissent avec une icône ⇄, un badge « Transfert interne �
 
 #### 5.2.7 Bilan du mois et montant sur compte
 
-- **Entrées**, **Dépenses**, **Montant sur compte**, **Solde du compte** avec la formule `montant sur compte + entrées − dépenses`.
+- **Entrées**, **Dépenses**, **Montant sur compte**, **Solde du compte** avec la formule `montant sur compte + entrées − dépenses`, et **Prévisionnel fin de mois** : `solde du compte + entrées non validées du mois − dépenses non validées du mois`, recalculé à chaque ajout, modification, suppression ou validation d'opération et au changement de mois. Les opérations comptent dans leur mois d'imputation, transferts classés comme dans les totaux validés (neutres exclus). Le détail des montants à valider est affiché sous le prévisionnel, signalé sobrement s'il passe sous zéro ou en baisse marquée.
 - Le montant sur compte se modifie en ligne (✎ ou clic sur la valeur, validation par ✓ ou Entrée, annulation par Échap).
 - À l’entrée dans un nouveau mois sans montant enregistré, une fenêtre demande le montant disponible au 1er du mois (avec proposition du solde de clôture du mois précédent). À défaut, il vaut 0 €. L’entrée dans un nouveau mois s’apprécie selon le **mois en cours** (jour pivot) : avec un pivot au 25, le changement de mois survient le 25.
 - Le bilan affiche aussi la comparaison au mois précédent (variation en %), la tendance et le graphique sparkline de l’année.
@@ -1829,7 +1829,7 @@ Les natures ci-dessous sont proposées par défaut ; l’interface les complète
 ## Annexe C — Catalogue des tests
 
 <!-- AUTO:TESTS:START -->
-Total : **134 tests** (`BudgetAppTests` · `AuthTests` · `DocumentationTests` · `DemoModeTests` · `ToolboxCalculatorTests` · `MultiClientTests`).
+Total : **135 tests** (`BudgetAppTests` · `AuthTests` · `DocumentationTests` · `DemoModeTests` · `ToolboxCalculatorTests` · `MultiClientTests`).
 
 | Classe | Test |
 | --- | --- |
@@ -1852,6 +1852,7 @@ Total : **134 tests** (`BudgetAppTests` · `AuthTests` · `DocumentationTests` �
 | `BudgetAppTests` | `test_operations_accounts_designation_and_labels` |
 | `BudgetAppTests` | `test_sync_operations_account_balance_with_current_month` |
 | `BudgetAppTests` | `test_members_can_be_reordered` |
+| `BudgetAppTests` | `test_forecast_balance_uses_pending_operations_of_imputed_month` |
 | `BudgetAppTests` | `test_savings_accounts_can_be_reordered_and_current_account_comes_first` |
 | `BudgetAppTests` | `test_property_multiple_owners_and_member_archive` |
 | `BudgetAppTests` | `test_real_estate_property_crud_with_loan_and_inheritance` |

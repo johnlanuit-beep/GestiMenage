@@ -1680,6 +1680,28 @@ function renderMonthSummary() {
     : 'Aucun compte courant n’est désigné pour les opérations du ménage : précisez-le dans Mon ménage.';
   const formula = $('#monthBalanceFormula');
   if (formula) formula.textContent = `${money(data.opening_balance)} + ${money(data.income)} − ${money(data.expense)}`;
+  const forecast = Number(data.forecast_balance ?? closing);
+  const pendingIncome = Number(data.pending_income || 0);
+  const pendingExpense = Number(data.pending_expense || 0);
+  const forecastMetric = $('#monthForecastMetric');
+  if (forecastMetric) {
+    $('#monthForecast').textContent = signedMoney(forecast);
+    const detail = $('#monthForecastDetail');
+    if (pendingIncome === 0 && pendingExpense === 0) {
+      detail.textContent = 'Aucune opération à valider ce mois-ci';
+    } else {
+      detail.textContent = `Solde ${signedMoney(closing)} + ${money(pendingIncome)} à valider − ${money(pendingExpense)} à valider`;
+    }
+    forecastMetric.classList.remove('positive', 'negative', 'watch', 'neutral');
+    let forecastState = 'neutral';
+    let forecastNote = 'stable par rapport au solde actuel';
+    if (forecast < 0) { forecastState = 'negative'; forecastNote = 'négatif : apport à prévoir avant la fin du mois'; }
+    else if (closing > 0 && forecast < closing * 0.5) { forecastState = 'watch'; forecastNote = 'en baisse marquée par rapport au solde actuel'; }
+    else if (forecast > closing) { forecastState = 'positive'; forecastNote = 'en hausse par rapport au solde actuel'; }
+    forecastMetric.classList.add(forecastState);
+    forecastMetric.setAttribute('aria-label', `Prévisionnel fin de mois ${signedMoney(forecast)}, ${forecastNote}. Calcul : solde actuel ${signedMoney(closing)} plus entrées non validées ${money(pendingIncome)} moins dépenses non validées ${money(pendingExpense)}.`);
+    forecastMetric.title = forecastMetric.getAttribute('aria-label');
+  }
   const transferNote = $('#monthTransferNote');
   if (transferNote) {
     const transferCount = Number(data.transfer_count || 0);

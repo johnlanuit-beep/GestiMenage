@@ -1,9 +1,22 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.13.0",
+  "version_actuelle": "1.13.1",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.13.1",
+      "date": "2026-12-28",
+      "type": "evolution",
+      "titre": "Prévisionnel fin de mois dans Opérations",
+      "resume": "Le bilan du mois affiche un prévisionnel fin de mois : solde du compte plus les entrées non validées du mois, moins les dépenses non validées, recalculé à chaque opération.",
+      "nouveautes": [
+        "Zone Prévisionnel fin de mois à côté du solde du compte, avec le détail des montants à valider qui l'expliquent.",
+        "Signal sobre si le prévisionnel passe sous zéro ou en baisse marquée, pour voir si un apport est à prévoir."
+      ],
+      "ameliorations": [],
+      "correctifs": []
+    },
     {
       "version": "1.13.0",
       "date": "2026-12-27",
