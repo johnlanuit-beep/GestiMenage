@@ -2816,6 +2816,20 @@ def month_summary():
         transfer_count = transfer_row["count"] or 0
         transfer_total = round(float(transfer_row["total"] or 0), 2)
         transfer_scope = _scoped_transfer_totals(db, operations_account_ids, period_key=f"{year}-{month:02d}")
+        # Prévisionnel fin de mois : opérations non validées imputées à ce mois,
+        # transferts classés comme dans les totaux validés (neutres exclus).
+        pending_rows = db.execute(
+            "SELECT kind, SUM(amount) AS total, COUNT(*) AS count FROM transactions "
+            "WHERE imputation_month = ? AND kind <> 'transfer' AND validated=0 GROUP BY kind",
+            (f"{year}-{month:02d}",),
+        ).fetchall()
+        pending_values = {row["kind"]: (round(row["total"] or 0, 2), row["count"] or 0) for row in pending_rows}
+        pending_transfers = _scoped_transfer_totals(
+            db, operations_account_ids, period_key=f"{year}-{month:02d}", validated=0)
+        pending_income = round(pending_values.get("income", (0.0, 0))[0] + pending_transfers["income_total"], 2)
+        pending_expense = round(pending_values.get("expense", (0.0, 0))[0] + pending_transfers["expense_total"], 2)
+        pending_income_count = pending_values.get("income", (0.0, 0))[1] + len(pending_transfers["income"])
+        pending_expense_count = pending_values.get("expense", (0.0, 0))[1] + len(pending_transfers["expense"])
         series = []
         for target_month in range(1, 13):
             month_income, month_expense, month_balance = totals_for_month(db, year, target_month, operations_account_ids)
@@ -2841,6 +2855,11 @@ def month_summary():
         "opening_balance": opening_balance,
         "opening_recorded": opening_recorded,
         "closing_balance": round(opening_balance + balance, 2),
+        "pending_income": pending_income,
+        "pending_expense": pending_expense,
+        "pending_income_count": pending_income_count,
+        "pending_expense_count": pending_expense_count,
+        "forecast_balance": round(opening_balance + balance + pending_income - pending_expense, 2),
         "operations_accounts": operations_accounts,
         "transfer_count": transfer_count,
         "transfer_total": transfer_total,
@@ -6236,7 +6255,8 @@ def _transfer_effect(data: dict, account_ids: set[int]) -> str:
 
 
 def _scoped_transfer_totals(db: sqlite3.Connection, account_ids: set[int], *, period_key: str | None = None,
-                            start_key: str | None = None, end_key: str | None = None) -> dict:
+                            start_key: str | None = None, end_key: str | None = None,
+                            validated: int = 1) -> dict:
     """Transferts d’une période classés vus des comptes des opérations du ménage.
 
     Retourne les transferts comptés en recette (alimentation du compte courant), ceux
@@ -6248,7 +6268,7 @@ def _scoped_transfer_totals(db: sqlite3.Connection, account_ids: set[int], *, pe
         clause, params = "imputation_month BETWEEN ? AND ?", (start_key, end_key)
     rows = db.execute(
         f"SELECT date, imputation_month, amount, account_id, transfer_account_id, kind FROM transactions "
-        f"WHERE {clause} AND kind = 'transfer' AND validated=1", params,
+        f"WHERE {clause} AND kind = 'transfer' AND validated=?", (*params, validated),
     ).fetchall()
     income_items: list[dict] = []
     expense_items: list[dict] = []

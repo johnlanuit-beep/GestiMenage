@@ -1071,6 +1071,55 @@ class BudgetAppTests(unittest.TestCase):
         self.assertEqual(self.client.put("/api/members/order", json={"ids": order + [fourth]}).status_code, 200)
         self.assertEqual(names(), ["Mère Test", "Fils Test", "Père Test", "Fille Test"])
 
+    def test_forecast_balance_uses_pending_operations_of_imputed_month(self):
+        today = budget_app.date.today()
+        year, month = today.year, today.month
+        next_year, next_month = (year + 1, 1) if month == 12 else (year, month + 1)
+        account = self.client.post("/api/savings", json={
+            "name": "Compte prévisionnel", "account_type": "Compte courant", "member_id": None,
+            "balance": 1000, "operations_account": True,
+        }).get_json()
+        savings = self.client.post("/api/savings", json={
+            "name": "Épargne prévisionnel", "account_type": "Épargne", "member_id": None, "balance": 0,
+        }).get_json()
+        self.client.put("/api/savings/operations", json={"ids": [account["id"]]})
+        self.client.put("/api/month-opening", json={"year": year, "month": month, "opening": 1000})
+        self.client.put("/api/month-opening", json={"year": next_year, "month": next_month, "opening": 1000})
+        date = f"{year}-{month:02d}-10"
+        # Mois sans non-validées : prévisionnel égal au solde actuel.
+        summary = self.client.get(f"/api/month-summary?year={year}&month={month}").get_json()
+        self.assertEqual(summary["forecast_balance"], summary["closing_balance"])
+        # Entrée et dépense non validées du mois, plus transfert sortant non validé.
+        for payload in (
+            {"date": date, "kind": "income", "label": "Prime à valider", "amount": 300,
+             "allocations": [{"category": "Salaire", "amount": 300}]},
+            {"date": date, "kind": "expense", "label": "Facture à valider", "amount": 450,
+             "allocations": [{"category": "Autre", "amount": 450}]},
+            {"date": date, "kind": "transfer", "label": "Vers épargne à valider", "amount": 100,
+             "account_id": account["id"], "transfer_account_id": savings["id"]},
+            {"date": date, "kind": "expense", "label": "Grosse dépense mois suivant", "amount": 2000,
+             "next_month": True, "allocations": [{"category": "Autre", "amount": 2000}]},
+        ):
+            self.assertEqual(self.client.post("/api/transactions", json=payload).status_code, 201)
+        with budget_app.connect_db() as db:
+            db.execute("UPDATE transactions SET validated=0")
+            pending_id = db.execute(
+                "SELECT id FROM transactions WHERE label='Facture à valider'").fetchone()[0]
+        summary = self.client.get(f"/api/month-summary?year={year}&month={month}").get_json()
+        self.assertEqual((summary["pending_income"], summary["pending_expense"]), (300, 550))
+        self.assertEqual(summary["forecast_balance"], 750)  # 1000 + 300 - 450 - 100
+        # L'opération imputée au mois suivant compte dans le mois suivant, prévisionnel négatif.
+        following = self.client.get(f"/api/month-summary?year={next_year}&month={next_month}").get_json()
+        self.assertEqual(following["pending_expense"], 2000)
+        self.assertEqual(following["forecast_balance"], -1000)
+        # Valider la facture la fait passer dans les totaux : le prévisionnel ne bouge pas,
+        # le solde actuel baisse d'autant.
+        self.assertEqual(self.client.post(f"/api/transactions/{pending_id}/validate").status_code, 200)
+        summary = self.client.get(f"/api/month-summary?year={year}&month={month}").get_json()
+        self.assertEqual(summary["closing_balance"], 550)
+        self.assertEqual(summary["pending_expense"], 100)
+        self.assertEqual(summary["forecast_balance"], 750)
+
     def test_savings_accounts_can_be_reordered_and_current_account_comes_first(self):
         member_id = self.client.post("/api/members", json={"name": "John Test", "relationship": "Père"}).get_json()["id"]
         other_id = self.client.post("/api/members", json={"name": "Autre Test", "relationship": "Mère"}).get_json()["id"]
