@@ -25,7 +25,7 @@ import json
 import sqlite3
 from datetime import date, timedelta
 
-DEMO_SEED_VERSION = 4
+DEMO_SEED_VERSION = 5
 
 TABLES_TO_CLEAR = (
     "allocations", "transactions", "recurring", "month_balances",
@@ -37,6 +37,7 @@ TABLES_TO_CLEAR = (
     "member_social_events", "member_languages",
     "fiscal_depenses", "fiscal_documents", "fiscal_checklist", "fiscal_reductions",
     "fiscal_revenus", "fiscal_annees",
+    "pension_piliers", "pension_dossiers",
     "savings_accounts", "members", "app_settings",
 )
 
@@ -224,6 +225,11 @@ def seed_demo(conn: sqlite3.Connection, today: date | None = None) -> dict:
         study_field="Sciences économiques", school="UCLouvain", study_end="2008-06-30", social_goal="",
         social_note="Télétravail deux jours par semaine.", email="camille.renard@example.be",
         phone="+32 470 11 22 33", city="Uccle",
+        pension_legal_age=67, pension_first_date=f"{year + 23}-06-01",
+        pension_legal_date=f"{year + 25}-06-01", pension_regime="Salarié",
+        pension_monthly_amount=2150, pension_complements_monthly=180,
+        pension_complements_note="Épargne pension + assurance groupe (fictif).",
+        pension_updated_at=today.isoformat(),
         cv_profile="Responsable crédits hypothécaires, 11 ans d’expérience dans la banque de détail.",
         cv_skills="Crédit hypothécaire\nAnalyse financière\nGestion d’équipe\nExcel avancé",
         photo=_portrait("#e9f5ef", "#f2c9a8", "#6b4226", "#14856b", long_hair=True),
@@ -239,6 +245,10 @@ def seed_demo(conn: sqlite3.Connection, today: date | None = None) -> dict:
         school="La Cambre Horta — ULB", study_end="2006-06-30", social_goal="",
         social_note="Société en personne physique — acomptes trimestriels.", email="thomas.renard@example.be",
         phone="+32 472 44 55 66", city="Uccle",
+        pension_legal_age=67, pension_first_date=f"{year + 20}-11-01",
+        pension_legal_date=f"{year + 22}-11-01", pension_regime="Indépendant",
+        pension_monthly_amount=1480, pension_complements_monthly=0,
+        pension_complements_note="", pension_updated_at="",
         cv_profile="Architecte associé, spécialisé en réhabilitation et logement collectif.",
         cv_skills="Conception architecturale\nPermis d’urbanisme\nSuivi de chantier\nAutoCAD, Revit",
         photo=_portrait("#edf2fc", "#eec4a2", "#3a2d25", "#4b78cf"),
@@ -1437,6 +1447,47 @@ def seed_demo(conn: sqlite3.Connection, today: date | None = None) -> dict:
             ]:
                 _insert(conn, "fiscal_checklist", household_id="default", annee_id=fiscal_id,
                         label=label, category=category, status=state)
+    except Exception:
+        pass
+
+    # ---- Pension : deux dossiers fictifs, un avec piliers, un sans ----
+    # household_id "demo" : c'est l'identifiant du foyer en mode démo.
+    try:
+        camille_pension = _insert(
+            conn, "pension_dossiers", household_id="demo", member_id=camille,
+            member_name="Camille Renard", status="À jour",
+            social_situation="Travailleur salarié", regime="Salarié",
+            career_years=18, career_note="Carrière salariée continue (fictif).",
+            legal_age=67, first_date=f"{year + 23}-06-01",
+            legal_date=f"{year + 25}-06-01", chosen_date=f"{year + 24}-06-01",
+            pension_monthly_first=1980, pension_monthly_legal=2310,
+            pension_monthly_chosen=0, current_net_monthly=0,
+            source="MyPension recopié", official_updated_at=today.isoformat(),
+            salary_growth_pct=1, pension_index_pct=1, savings_return_pct=2,
+            lifestyle_target_monthly=0, drawdown_years=25,
+            notes="Données fictives de démonstration.")
+        _insert(conn, "pension_piliers", household_id="demo",
+                dossier_id=camille_pension, kind="Épargne pension",
+                label="Épargne pension (fictif)", capital=12400,
+                monthly_contribution=85, monthly_income=0,
+                notes="Versement mensuel fictif.")
+        _insert(conn, "pension_piliers", household_id="demo",
+                dossier_id=camille_pension, kind="Assurance groupe",
+                label="Assurance groupe employeur (fictif)", capital=18900,
+                monthly_contribution=120, monthly_income=0)
+        thomas_pension = _insert(
+            conn, "pension_dossiers", household_id="demo", member_id=thomas,
+            member_name="Thomas Renard", status="En suivi",
+            social_situation="Indépendant", regime="Indépendant",
+            career_years=14, career_note="Indépendant depuis 2012 (fictif).",
+            legal_age=67, first_date=f"{year + 20}-11-01",
+            legal_date=f"{year + 22}-11-01", chosen_date="",
+            pension_monthly_first=1320, pension_monthly_legal=1560,
+            pension_monthly_chosen=0, current_net_monthly=0,
+            source="Manuel", official_updated_at="",
+            salary_growth_pct=1, pension_index_pct=1, savings_return_pct=2,
+            lifestyle_target_monthly=0, drawdown_years=25,
+            notes="Données fictives : aucun pilier, avis préventif attendu.")
     except Exception:
         pass
 

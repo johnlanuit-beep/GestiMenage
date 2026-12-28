@@ -359,8 +359,8 @@ ouvert à la fois, cartes de vue d'ensemble et recherche d'un réglage :
   l'application, Palette de couleurs.
 - **Produit et budget** : Début du mois budgétaire (pivot), Natures
   d'opération, Gestion des lettres et documents location.
-- **Plugins** : activation par foyer des six modules (Projets,
-  Voyages, Loisirs & activités, Protection, Santé, Fiscal).
+- **Plugins** : activation par foyer des sept modules (Projets,
+  Voyages, Loisirs & activités, Protection, Santé, Fiscal, Pension).
 - **Connexion et mail** : Configuration Email (SMTP), Connexion à
   l'application (Google OAuth et mot de passe de secours).
 - **Données et base** : Sauvegarde de la base de données
@@ -414,11 +414,58 @@ gestion optimale.
   de gain. Estimateur indicatif simple, pas un simulateur officiel.
 - Liens ménage : membres et qui déclare quoi, opérations du foyer
   rattachées aux réductions sans double comptage avec les autres
-  modules (contrôle croisé dans les six modules), compte de
+  modules (contrôle croisé dans les modules), compte de
   remboursement, tuile Échéances fiscales sur la Vue d'ensemble.
 - Tables `fiscal_annees`, `fiscal_revenus`, `fiscal_reductions`,
   `fiscal_checklist`, `fiscal_depenses`, `fiscal_documents`,
   isolées par `household_id`, migrations douces idempotentes.
+
+## Plugin Pension (module 0.1.0)
+
+Direction validée par John le 28 décembre 2026 : préparer la pension
+par membre actif, en préventif, sans reproduire le calcul officiel.
+
+- Activable par foyer dans Paramètres > Plugins, intégré au shell,
+  branche **Fiscalité & Pension** affichée seulement si Fiscal ou
+  Pension est sélectionné. Désactivé, l'entrée disparaît sans perte ;
+  démo lecture seule avec deux dossiers fictifs (un avec piliers, un
+  sans, avis préventif visible).
+- Fiche membre : onglet renommé **Carrière et situation
+  professionnelle**, nouveau volet **Pension** léger (régime, âge
+  légal, première date, date à l'âge légal, pension mensuelle
+  estimée, compléments mensuels et détail, date de mise à jour).
+- Dossier par membre actif (salarié, indépendant, fonctionnaire,
+  chômeur, maladie…) : statut, carrière, dates et montants à la
+  première date, à l'âge légal et à une date choisie, source
+  (Manuel, MyPension recopié, Mixte), hypothèses modifiables,
+  gestion complète créer/modifier/supprimer/archiver.
+- **Guidance pas à pas** vers mypension.be : l'utilisateur se
+  connecte lui-même avec itsme, recopie première date, montant
+  estimé et carrière champ par champ. Aucune connexion automatique,
+  aucun code itsme demandé ou stocké ; encodage manuel complet
+  toujours possible.
+- **Piliers complémentaires** : épargne pension, assurance groupe,
+  assurance complémentaire, rente, épargne libre — capital,
+  versement mensuel, rente mensuelle, gestion complète.
+- **Prédictif du foyer** : somme nette encore à percevoir jusqu'à
+  chaque date (revalorisation annuelle), train de vie depuis les
+  opérations réelles (moyenne, minima 25e centile, maxima 75e
+  centile, entrées et dépenses annuelles moyennes), comparaison
+  première date / date choisie / âge légal, taux de remplacement,
+  impact sur le bilan du ménage, emprunts restant à solder et
+  épargnes simulées prudemment (rendement affiché, capital étalé
+  sur un nombre d'années modifiable).
+- **Avis préventifs indicatifs** : trou de revenu sans pilier avec
+  capital indicatif et épargne mensuelle pour le couvrir, piliers
+  existants mis en évidence, gain d'attendre, rappel annuel de
+  rafraîchissement des données officielles. Avis, jamais décision.
+- Pas de financement ni d'équilibre forcé : un dossier pension n'est
+  pas un dossier de dépenses, il n'y a ni budget à financer ni
+  solde à forcer ; les montants viennent de mypension.be ou de la
+  saisie manuelle.
+- Tables `pension_dossiers`, `pension_piliers`, isolées par
+  `household_id` ; contexte foyer en lecture seule via le cœur
+  (`list_pension_context` : membres, train de vie, emprunts, comptes).
 
 ## Limites du prototype
 
@@ -434,6 +481,9 @@ gestion optimale.
   complète viendra après validation des refontes.
 - Protection et Santé : pas de rappels automatiques ni de pièces
   jointes hébergées dans ce lot ; documents en liens ou références.
+- Pension : pas de connexion itsme automatique ni de calcul
+  officiel reproduit ; guidance de recopie et saisie manuelle,
+  prédictif indicatif sur hypothèses affichées.
 - Fiscal : pas de simulateur officiel ni de calcul d'impôt complet,
   avis et estimateur indicatifs seulement ; import PDF au mieux
   (scan ou PDF chiffré illisible, dit clairement), fichier officiel

@@ -159,6 +159,7 @@ SOCIAL_STATUSES = [
     "Chômeur", "Étudiant", "Maladie / invalidité", "Autre",
 ]
 SOCIAL_WORK_REGIMES = ["Temps plein", "Temps partiel", "Autre"]
+PENSION_REGIMES = ["Salarié", "Indépendant", "Fonctionnaire", "Mixte", "Autre"]
 SOCIAL_SECTORS = [
     "Santé", "Enseignement", "Administration publique", "Finance / assurances",
     "Informatique / télécoms", "Industrie", "Construction", "Commerce / Horeca",
@@ -1246,6 +1247,15 @@ def init_db() -> None:
             ("departed_at", "TEXT NOT NULL DEFAULT ''"),
             ("departure_kind", "TEXT NOT NULL DEFAULT ''"),
             ("departure_note", "TEXT NOT NULL DEFAULT ''"),
+            # Volet Pension léger de la fiche membre (le détail vit dans le plugin Pension).
+            ("pension_legal_age", "REAL NOT NULL DEFAULT 0"),
+            ("pension_first_date", "TEXT NOT NULL DEFAULT ''"),
+            ("pension_legal_date", "TEXT NOT NULL DEFAULT ''"),
+            ("pension_regime", "TEXT NOT NULL DEFAULT ''"),
+            ("pension_monthly_amount", "REAL NOT NULL DEFAULT 0"),
+            ("pension_complements_monthly", "REAL NOT NULL DEFAULT 0"),
+            ("pension_complements_note", "TEXT NOT NULL DEFAULT ''"),
+            ("pension_updated_at", "TEXT NOT NULL DEFAULT ''"),
         ):
             ensure_column(db, "members", column, definition)
         # Parcours de vie : piste (professionnel, scolaire, projet), fin de période et niveau d’études.
@@ -3846,6 +3856,9 @@ MEMBER_SOCIAL_COLUMNS = (
     "meal_voucher_value", "meal_voucher_days", "meal_voucher_share",
     "study_level", "study_field", "school", "study_end", "social_goal", "social_note",
     "email", "phone", "city", "cv_profile", "cv_skills",
+    "pension_legal_age", "pension_first_date", "pension_legal_date", "pension_regime",
+    "pension_monthly_amount", "pension_complements_monthly",
+    "pension_complements_note", "pension_updated_at",
 )
 
 
@@ -3962,6 +3975,26 @@ def member_payload(data: dict) -> dict:
     city = clean_text(data.get("city"), 80)
     cv_profile = clean_text(data.get("cv_profile"), 800)
     cv_skills = clean_text(data.get("cv_skills"), 800)
+    # Volet Pension léger : âge légal, dates, montant estimé, compléments.
+    pension_regime = clean_text(data.get("pension_regime"), 30)
+    if pension_regime and pension_regime not in PENSION_REGIMES:
+        raise ValueError("Choisissez un régime de pension valide.")
+    pension_first_date = _social_date(data.get("pension_first_date"), "première date de pension")
+    pension_legal_date = _social_date(data.get("pension_legal_date"), "date de pension à l’âge légal")
+    if pension_first_date and pension_legal_date and pension_legal_date < pension_first_date:
+        raise ValueError("L’âge légal ne peut pas précéder la première date de pension possible.")
+    try:
+        pension_legal_age = round(float(data.get("pension_legal_age") or 0), 1)
+    except (TypeError, ValueError):
+        raise ValueError("L’âge légal de la pension n’est pas valide.")
+    if pension_legal_age and not 50 <= pension_legal_age <= 80:
+        raise ValueError("L’âge légal de la pension doit être entre 50 et 80 ans.")
+    pension_monthly_amount = _social_amount(
+        data.get("pension_monthly_amount"), "pension mensuelle estimée", 100_000)
+    pension_complements_monthly = _social_amount(
+        data.get("pension_complements_monthly"), "compléments de pension mensuels", 100_000)
+    pension_complements_note = clean_text(data.get("pension_complements_note"), 500)
+    pension_updated_at = _social_date(data.get("pension_updated_at"), "mise à jour pension")
     # Portrait du membre (photo ou rendu dessin animé) : facultatif.
     photo = _member_photo(data.get("photo"))
     photo_style = clean_text(data.get("photo_style"), 20) or "normal"
@@ -3980,6 +4013,14 @@ def member_payload(data: dict) -> dict:
         "study_end": study_end, "social_goal": social_goal, "social_note": social_note,
         "email": email, "phone": phone, "city": city, "cv_profile": cv_profile, "cv_skills": cv_skills,
         "photo": photo, "photo_style": photo_style,
+        "pension_legal_age": pension_legal_age,
+        "pension_first_date": pension_first_date,
+        "pension_legal_date": pension_legal_date,
+        "pension_regime": pension_regime,
+        "pension_monthly_amount": pension_monthly_amount,
+        "pension_complements_monthly": pension_complements_monthly,
+        "pension_complements_note": pension_complements_note,
+        "pension_updated_at": pension_updated_at,
     }
 
 
@@ -4363,7 +4404,9 @@ def _member_record(db: sqlite3.Connection, row, reference: dict | None = None) -
     """Fiche complète d’un membre : champs, soldes, situation sociale, parcours, langues et comparaison."""
     member = dict(row)
     for key in ("salary_gross", "salary_net", "prime_13th", "prime_holiday", "prime_annual",
-                "meal_voucher_value", "meal_voucher_share", "current_total", "savings_total"):
+                "meal_voucher_value", "meal_voucher_share", "current_total", "savings_total",
+                "pension_legal_age", "pension_monthly_amount",
+                "pension_complements_monthly"):
         member[key] = _member_number(member.get(key))
     member["meal_voucher_days"] = int(_member_number(member.get("meal_voucher_days")))
     reference = reference or _load_social_reference()
@@ -11748,7 +11791,7 @@ def _project_adequacy(project: dict, income: float, months_left: int | None, sav
         "percent": 0,
         "level": "unknown",
         "label": "Revenus non renseignés",
-        "advice": "Renseignez le salaire net dans Mon ménage › Situation sociale pour évaluer l’adéquation du budget.",
+        "advice": "Renseignez le salaire net dans Mon ménage › Carrière et situation professionnelle pour évaluer l’adéquation du budget.",
         "warnings": _project_savings_warnings(savings, remaining, cash_needed),
     }
     if remaining <= 0:
@@ -13945,6 +13988,94 @@ def _module_create_sante_history(db: sqlite3.Connection, kind: str, fields: dict
     raise ValueError("Type de fiche Santé inconnu.")
 
 
+def _module_pension_context(db: sqlite3.Connection) -> dict:
+    """Service cœur (lecture seule) : contexte du plugin Pension.
+
+    Membres actifs enrichis (net mensuel lissé primes comprises,
+    volet Pension léger), train de vie mensuel du foyer depuis les
+    opérations (hors transferts, 24 derniers mois), emprunts en
+    cours avec restant indicatif et comptes du foyer.
+    """
+    members = []
+    for row in db.execute(
+        "SELECT * FROM members WHERE active = 1 ORDER BY position, name LIMIT 100"
+    ).fetchall():
+        member = dict(row)
+        net = float(member.get("salary_net") or 0)
+        primes = (
+            net * float(member.get("prime_13th") or 0) / 100.0
+            + net * float(member.get("prime_holiday") or 0) / 100.0
+            + float(member.get("prime_annual") or 0)
+        ) / 12.0
+        members.append({
+            "id": member["id"], "name": member["name"],
+            "birth_date": member.get("birth_date") or "",
+            "social_status": member.get("social_status") or "",
+            "net_monthly": round(net + primes, 2),
+            "pension_legal_age": member.get("pension_legal_age") or 0,
+            "pension_first_date": member.get("pension_first_date") or "",
+            "pension_legal_date": member.get("pension_legal_date") or "",
+            "pension_regime": member.get("pension_regime") or "",
+            "pension_monthly_amount": member.get("pension_monthly_amount") or 0,
+            "pension_complements_monthly": member.get("pension_complements_monthly") or 0,
+        })
+    monthly = {}
+    for row in db.execute(
+        "SELECT COALESCE(NULLIF(imputation_month, ''), substr(date, 1, 7)) AS period, "
+        "kind, SUM(ABS(amount)) AS total FROM transactions "
+        "WHERE kind IN ('income', 'expense') "
+        "AND date >= date('now', '-24 months') "
+        "GROUP BY period, kind ORDER BY period"
+    ).fetchall():
+        monthly.setdefault(row["period"], {"income": 0.0, "expense": 0.0})
+        monthly[row["period"]][row["kind"]] = round(float(row["total"] or 0), 2)
+    periods = sorted(monthly)[-24:]
+    loans = []
+    today = date.today()
+    for row in db.execute(
+        "SELECT * FROM loans WHERE active = 1 ORDER BY monthly_payment DESC LIMIT 100"
+    ).fetchall():
+        loan = dict(row)
+        start_text = loan.get("first_payment_date") or loan.get("start_date") or ""
+        try:
+            start = date.fromisoformat(str(start_text)[:10])
+        except ValueError:
+            start = None
+        duration = int(loan.get("duration_months") or 0)
+        elapsed = 0
+        if start:
+            elapsed = max(0, (today.year - start.year) * 12
+                          + (today.month - start.month)
+                          + (1 if today.day >= start.day else 0))
+        remaining_months = max(0, duration - elapsed) if duration else 0
+        end_date = ""
+        if start and duration:
+            total = start.year * 12 + (start.month - 1) + duration
+            end_date = date(total // 12, total % 12 + 1, min(start.day, 28)).isoformat()
+        loans.append({
+            "id": loan["id"], "label": loan.get("label") or "",
+            "lender": loan.get("lender") or "",
+            "member_id": loan.get("member_id"),
+            "monthly_payment": round(float(loan.get("monthly_payment") or 0), 2),
+            "remaining_months": remaining_months,
+            "remaining": round(
+                float(loan.get("monthly_payment") or 0) * remaining_months
+                + float(loan.get("residual_value") or 0), 2),
+            "end_date": end_date,
+        })
+    accounts = [dict(row) for row in db.execute(
+        "SELECT id, name, bank, account_type, balance, member_id "
+        "FROM savings_accounts WHERE active = 1 ORDER BY position, name LIMIT 200"
+    ).fetchall()]
+    return {
+        "members": members,
+        "monthly_incomes": [monthly[p]["income"] for p in periods],
+        "monthly_expenses": [monthly[p]["expense"] for p in periods],
+        "loans": loans,
+        "accounts": accounts,
+    }
+
+
 # Modules internes en liste blanche (voir plugins/__init__.py et docs/MODULES.md).
 # Un module qui échoue à se charger est signalé et n'empêche pas le démarrage.
 plugins.register_modules(app, plugins.ModuleContext(
@@ -13969,6 +14100,7 @@ plugins.register_modules(app, plugins.ModuleContext(
     create_protection_history=_module_create_protection_history,
     list_sante_history=_module_sante_history,
     create_sante_history=_module_create_sante_history,
+    list_pension_context=_module_pension_context,
 ))
 
 init_db_all()

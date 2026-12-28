@@ -67,7 +67,7 @@ class ModuleVacancesTests(unittest.TestCase):
 
     def test_registre_liste_blanche_et_compatibilite(self):
         self.assertEqual(list(plugins.ALLOWED_MODULES),
-                         ["projets", "vacances", "loisirs", "protection", "sante", "fiscal"])
+                         ["projets", "vacances", "loisirs", "protection", "sante", "fiscal", "pension"])
         manifests = plugins.manifests()
         self.assertEqual(manifests[0]["id"], "projets")
         self.assertEqual(manifests[1]["id"], "vacances")
@@ -1727,11 +1727,11 @@ class ParametresThemesTests(unittest.TestCase):
                       "Connexion et mail", "Données et base"):
             self.assertIn(label, page)
 
-    def test_theme_plugins_six_modules_et_liens_directs(self):
+    def test_theme_plugins_sept_modules_et_liens_directs(self):
         settings = self.client.get("/api/settings").get_json()
         self.assertEqual([m["id"] for m in settings["modules"]],
                          ["projets", "vacances", "loisirs",
-                          "protection", "sante", "fiscal"])
+                          "protection", "sante", "fiscal", "pension"])
         page = self.client.get("/").get_data(as_text=True)
         for label in ("Projets", "Voyages", "Loisirs &amp; activités",
                       "Protection", "Santé"):
@@ -1906,6 +1906,172 @@ class ModuleFiscalTests(unittest.TestCase):
         budget_app.app.config.update(DEMO_MODE=True)
         listing = self.client.get("/api/modules/fiscal/years")
         self.assertEqual(listing.status_code, 200)
+
+
+class ModulePensionTests(unittest.TestCase):
+    """Plugin Pension : guidance MyPension, prédictif, avis préventifs."""
+
+    @classmethod
+    def setUpClass(cls):
+        budget_app.app.config.update(TESTING=True, AUTH_REQUIRED=False)
+        cls.client = budget_app.app.test_client()
+
+    def setUp(self):
+        budget_app.app.config.update(AUTH_REQUIRED=False, DEMO_MODE=False)
+        with budget_app.connect_db() as db:
+            for table in ("pension_piliers", "pension_dossiers",
+                          "transactions", "members", "app_settings"):
+                db.execute(f"DELETE FROM {table}")
+
+    def _enable(self, enabled=True):
+        response = self.client.put(
+            "/api/settings", json={"modules_enabled": {"pension": enabled}})
+        self.assertEqual(response.status_code, 200)
+        return response.get_json()
+
+    def _member(self, name="Alex Fictif", net=3000):
+        response = self.client.post("/api/members", json={
+            "name": name, "social_status": "Travailleur salarié",
+            "salary_gross": max(4200, net + 1200), "salary_net": net,
+            "pension_legal_age": 67, "pension_first_date": "2049-06-01",
+            "pension_legal_date": "2051-06-01", "pension_regime": "Salarié",
+            "pension_monthly_amount": 2100,
+            "pension_complements_monthly": 150,
+            "pension_complements_note": "Épargne pension fictive",
+            "pension_updated_at": "2026-12-28",
+        })
+        self.assertEqual(response.status_code, 201, response.get_data(as_text=True))
+        return response.get_json()
+
+    def _dossier(self, member_id, **extra):
+        payload = {
+            "member_id": member_id, "status": "En suivi",
+            "social_situation": "Travailleur salarié", "regime": "Salarié",
+            "career_years": 20, "legal_age": 67,
+            "first_date": "2049-06-01", "legal_date": "2051-06-01",
+            "chosen_date": "2050-06-01",
+            "pension_monthly_first": 1900, "pension_monthly_legal": 2300,
+            "source": "MyPension recopié", "official_updated_at": "2026-12-28",
+        }
+        payload.update(extra)
+        response = self.client.post("/api/modules/pension/dossiers", json=payload)
+        self.assertEqual(response.status_code, 201, response.get_data(as_text=True))
+        return response.get_json()["dossier"]
+
+    def test_activation_fragment_et_guidance(self):
+        settings = self._enable(False)
+        module = next(m for m in settings["modules"] if m["id"] == "pension")
+        self.assertEqual(module["integration"]["group"], "fiscal")
+        self.assertEqual(
+            self.client.get("/api/modules/pension/dossiers").status_code, 403)
+        self._enable(True)
+        listing = self.client.get("/api/modules/pension/dossiers").get_json()
+        self.assertEqual(len(listing["guidance"]), 6)
+        self.assertIn("itsme", listing["guidance"][1]["detail"])
+        self.assertIn("jamais votre code", listing["guidance"][1]["detail"])
+        self.assertIn("ne reproduit pas le calcul officiel", listing["disclaimer"])
+        fragment = self.client.get("/api/modules/pension/view")
+        self.assertEqual(fragment.status_code, 200)
+        self.assertIn('data-module-view="pension"', fragment.get_data(as_text=True))
+        script = self.client.get("/modules/pension/static/pension.js")
+        self.assertIn("GestiModules.register('pension'", script.get_data(as_text=True))
+        legacy = self.client.get("/pension")
+        self.assertTrue(legacy.headers["Location"].endswith("/#module/pension"))
+
+    def test_fiche_membre_volet_pension_et_renommage(self):
+        member = self._member()
+        self.assertEqual(member["pension_legal_age"], 67)
+        self.assertEqual(member["pension_first_date"], "2049-06-01")
+        self.assertEqual(member["pension_monthly_amount"], 2100)
+        page = self.client.get("/").get_data(as_text=True)
+        self.assertIn("Carrière et situation professionnelle", page)
+        self.assertIn('data-member-tab="pension"', page)
+        self.assertIn('id="memberTabPension"', page)
+        app_js = (Path(__file__).resolve().parent.parent
+                  / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("'identity', 'social', 'pension', 'parcours', 'cv'", app_js)
+        bad = self.client.post("/api/members", json={
+            "name": "Incohérent", "pension_first_date": "2052-01-01",
+            "pension_legal_date": "2050-01-01"})
+        self.assertEqual(bad.status_code, 400)
+
+    def test_predictif_comparaison_dates_et_piliers(self):
+        self._enable(True)
+        member = self._member()
+        dossier = self._dossier(member["id"])
+        self.assertEqual(dossier["current_net_monthly"], 3000)
+        self.assertTrue(dossier["net_from_member"])
+        labels = [s["label"] for s in dossier["scenarios"]]
+        self.assertEqual(labels, ["Première date", "Date choisie", "Âge légal"])
+        first, chosen, legal = dossier["scenarios"]
+        self.assertGreater(legal["salary_still_to_receive"],
+                           first["salary_still_to_receive"])
+        self.assertGreater(chosen["pension_monthly"], first["pension_monthly"])
+        self.assertGreater(legal["pension_monthly"], chosen["pension_monthly"])
+        pilier = self.client.post(
+            f"/api/modules/pension/dossiers/{dossier['id']}/piliers", json={
+                "kind": "Épargne pension", "label": "Épargne fictive",
+                "capital": 20000, "monthly_contribution": 85})
+        self.assertEqual(pilier.status_code, 201)
+        detail = self.client.get(
+            f"/api/modules/pension/dossiers/{dossier['id']}").get_json()
+        scenario = detail["dossier"]["scenarios"][0]
+        self.assertGreater(scenario["capital_projected"], 20000)
+        self.assertGreater(scenario["capital_monthly"], 0)
+        self.assertGreater(scenario["total_monthly"], scenario["pension_monthly"])
+
+    def test_avis_trou_sans_pilier_et_manuel(self):
+        self._enable(True)
+        member = self._member(net=4500)
+        dossier = self._dossier(
+            member["id"], source="Manuel", official_updated_at="",
+            pension_monthly_first=1200, pension_monthly_legal=1400,
+            lifestyle_target_monthly=4200)
+        titles = [a["title"] for a in dossier["advice"]]
+        self.assertIn("Trou de revenu sans pilier complémentaire", titles)
+        warning = next(a for a in dossier["advice"] if a["kind"] == "warning")
+        self.assertGreater(warning["estimate"], 0)
+        self.assertGreater(warning["monthly_saving"], 0)
+        self.assertFalse(dossier["refresh_due"])
+
+    def test_crud_archivage_isolation_demo(self):
+        self._enable(True)
+        member = self._member()
+        dossier = self._dossier(member["id"])
+        patched = self.client.patch(
+            f"/api/modules/pension/dossiers/{dossier['id']}",
+            json={"status": "À jour"})
+        self.assertEqual(patched.get_json()["dossier"]["status"], "À jour")
+        archived = self.client.patch(
+            f"/api/modules/pension/dossiers/{dossier['id']}",
+            json={"archived": 1})
+        self.assertTrue(archived.get_json()["dossier"]["archived"])
+        listing = self.client.get("/api/modules/pension/dossiers").get_json()
+        self.assertEqual(listing["summary"]["dossiers"], 0)
+        self.assertEqual(len(listing["archived_dossiers"]), 1)
+        with budget_app.connect_db() as db:
+            db.execute(
+                "UPDATE pension_dossiers SET household_id = 'autre' WHERE id = ?",
+                (dossier["id"],))
+        self.assertEqual(self.client.get(
+            f"/api/modules/pension/dossiers/{dossier['id']}").status_code, 404)
+        budget_app.app.config.update(DEMO_MODE=True)
+        self.assertEqual(
+            self.client.get("/api/modules/pension/dossiers").status_code, 200)
+
+    def test_formules_pures(self):
+        from datetime import date
+        from plugins.pension.routes import (
+            lifestyle, months_between, monthly_saving_needed,
+            project_capital, salary_still_to_receive)
+        self.assertEqual(months_between(date(2026, 12, 28), date(2027, 12, 28)), 12)
+        self.assertEqual(salary_still_to_receive(3000, 12, 0), 36000)
+        self.assertGreater(salary_still_to_receive(3000, 24, 2), 72000)
+        self.assertGreater(project_capital(10000, 100, 12, 2), 11200)
+        self.assertGreater(monthly_saving_needed(12000, 12, 0), 999)
+        life = lifestyle([2000, 3000, 4000, 5000], [4000, 4200])
+        self.assertEqual(life["average_expense_monthly"], 3500)
+        self.assertLess(life["min_expense_monthly"], life["max_expense_monthly"])
 
 
 if __name__ == "__main__":

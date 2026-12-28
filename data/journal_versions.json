@@ -1,9 +1,27 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.13.1",
+  "version_actuelle": "1.14.0",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.14.0",
+      "date": "2026-12-28",
+      "type": "evolution",
+      "titre": "Plugin Pension et volet Pension du membre",
+      "resume": "Septième module enfichable : dossier pension par membre actif, guidance pas à pas vers mypension.be avec itsme par l'utilisateur, prédictif du foyer et avis préventifs. La fiche membre renomme Situation sociale en Carrière et situation professionnelle et gagne un volet Pension léger.",
+      "nouveautes": [
+        "Option Pension activable par foyer, intégrée au shell, branche Fiscalité & Pension affichée seulement si Fiscal ou Pension est sélectionné ; dossier par membre actif, piliers complémentaires, gestion complète et archivage.",
+        "Guidance MyPension en six étapes : connexion itsme par l'utilisateur, recopie guidée de la première date, du montant estimé et de la carrière ; aucun code demandé ni stocké, encodage manuel complet toujours possible.",
+        "Prédictif : somme nette encore à percevoir, train de vie minima/maxima depuis les opérations réelles, comparaison première date, date choisie et âge légal, taux de remplacement, impact sur le bilan du ménage, emprunts et épargnes simulées prudemment.",
+        "Avis préventifs indicatifs : trou de revenu sans pilier chiffré avec épargne mensuelle pour le couvrir, piliers mis en évidence, rappel annuel de rafraîchissement des données officielles.",
+        "Fiche membre : Carrière et situation professionnelle remplace Situation sociale ; nouveau volet Pension (âge légal, première date, montant estimé, compléments), modifiable."
+      ],
+      "ameliorations": [
+        "Tuile Première date de pension sur la Vue d'ensemble ; démo avec deux dossiers fictifs."
+      ],
+      "correctifs": []
+    },
     {
       "version": "1.13.1",
       "date": "2026-12-28",

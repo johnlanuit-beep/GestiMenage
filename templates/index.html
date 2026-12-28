@@ -57,7 +57,7 @@
           <button type="button" class="nav-caption" data-nav-toggle="protection" aria-expanded="true" aria-controls="nav-group-protection"><span>PROTECTION &amp; SANTÉ</span><svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
         </div>
         <div class="nav-group" data-nav-group="fiscal" id="nav-group-fiscal" hidden>
-          <button type="button" class="nav-caption" data-nav-toggle="fiscal" aria-expanded="true" aria-controls="nav-group-fiscal"><span>FISCALITÉ</span><svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+          <button type="button" class="nav-caption" data-nav-toggle="fiscal" aria-expanded="true" aria-controls="nav-group-fiscal"><span>FISCALITÉ &amp; PENSION</span><svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
         </div>
         <div class="nav-group" data-nav-group="projets" id="nav-group-projets" hidden>
           <button type="button" class="nav-caption" data-nav-toggle="projets" aria-expanded="true" aria-controls="nav-group-projets"><span>PROJETS &amp; LOISIRS</span><svg class="nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -184,6 +184,11 @@
           <section class="panel" id="moduleFiscalPanel" hidden aria-label="Option Fiscal">
             <div class="panel-heading"><div><div class="section-kicker">OPTION FISCAL</div><h2>Échéances fiscales</h2></div><a class="text-action" href="#module/fiscal">Ouvrir Fiscal <span>→</span></a></div>
             <p class="advice-headline" id="moduleFiscalText"></p>
+          </section>
+
+          <section class="panel" id="modulePensionPanel" hidden aria-label="Option Pension">
+            <div class="panel-heading"><div><div class="section-kicker">OPTION PENSION</div><h2>Première date de pension</h2></div><a class="text-action" href="#module/pension">Ouvrir Pension <span>→</span></a></div>
+            <p class="advice-headline" id="modulePensionText"></p>
           </section>
 
           <section class="panel advice-panel" id="advicePanel" aria-label="Avis et conseil">
@@ -897,13 +902,14 @@
   <dialog class="modal modal-wide" id="memberModal">
     <form id="memberForm" method="dialog" novalidate>
       <div class="modal-head">
-        <div><span class="section-kicker">COMPOSITION DU FOYER</span><h2 id="memberModalTitle">Nouveau membre</h2><p class="rental-subtitle" id="memberModalSubtitle">Identité, situation familiale et situation sociale (statut, activité, revenus, parcours).</p></div>
+        <div><span class="section-kicker">COMPOSITION DU FOYER</span><h2 id="memberModalTitle">Nouveau membre</h2><p class="rental-subtitle" id="memberModalSubtitle">Identité, carrière et situation professionnelle, pension, parcours et CV.</p></div>
         <button type="button" class="icon-button" data-close aria-label="Fermer">×</button>
       </div>
       <div class="modal-body">
         <div class="rental-tabs member-tabs" role="tablist" aria-label="Sections de la fiche membre">
           <button type="button" class="rental-tab active" data-member-tab="identity" role="tab" aria-selected="true">Identité</button>
-          <button type="button" class="rental-tab" data-member-tab="social" role="tab" aria-selected="false">Situation sociale</button>
+          <button type="button" class="rental-tab" data-member-tab="social" role="tab" aria-selected="false">Carrière et situation professionnelle</button>
+          <button type="button" class="rental-tab" data-member-tab="pension" role="tab" aria-selected="false">Pension</button>
           <button type="button" class="rental-tab" data-member-tab="parcours" role="tab" aria-selected="false">Parcours &amp; langues</button>
           <button type="button" class="rental-tab" data-member-tab="cv" role="tab" aria-selected="false">CV</button>
         </div>
@@ -980,6 +986,21 @@
               <button type="button" class="button button-quiet" id="memberPayrollCompute">Calculer</button>
               <button type="button" class="button button-primary-soft" id="memberPayrollApply" disabled>Reporter dans le salaire</button>
               <span class="settings-status" id="memberPayrollStatus" role="status"></span>
+            </div>
+          </div>
+        </div>
+        <div id="memberTabPension" hidden>
+          <div class="form-section">
+            <div class="form-section-head"><strong>Pension — l’essentiel</strong><span>Âge légal, première date possible, montant estimé et compléments. Le détail, la guidance MyPension et le prédictif vivent dans le plugin Pension ; tout reste modifiable ici.</span></div>
+            <div class="form-grid">
+              <label class="field"><span>Régime de pension</span><select name="pension_regime"><option value="">Non précisé</option><option>Salarié</option><option>Indépendant</option><option>Fonctionnaire</option><option>Mixte</option><option>Autre</option></select></label>
+              <label class="field"><span>Âge légal (ans)</span><input name="pension_legal_age" type="number" min="50" max="80" step="0.5" placeholder="Ex. 67"></label>
+              <label class="field"><span>Première date possible</span><input name="pension_first_date" type="date"></label>
+              <label class="field"><span>Date à l’âge légal</span><input name="pension_legal_date" type="date"></label>
+              <label class="field"><span>Pension mensuelle estimée</span><div class="amount-input"><input name="pension_monthly_amount" type="number" min="0" step="0.01" placeholder="0,00"><b>€</b></div><small class="field-help">Montant normal ou indépendant selon le cas, depuis mypension.be ou encodé manuellement.</small></label>
+              <label class="field"><span>Compléments mensuels (épargne, rente…)</span><div class="amount-input"><input name="pension_complements_monthly" type="number" min="0" step="0.01" placeholder="0,00"><b>€</b></div></label>
+              <label class="field field-wide"><span>Compléments : détail</span><textarea name="pension_complements_note" rows="2" maxlength="500" placeholder="Ex. épargne pension, assurance groupe, rente…"></textarea></label>
+              <label class="field"><span>Données mises à jour le</span><input name="pension_updated_at" type="date"></label>
             </div>
           </div>
         </div>
@@ -1572,7 +1593,7 @@
             <span class="settings-status" id="projectCalcStatus" role="status"></span>
           </div>
         </div>
-        <p class="form-hint">L’assistant compare l’effort mensuel nécessaire (reste à financer divisé par les mois restants) au revenu net mensuel du membre ou du foyer, saisi dans Mon ménage › Situation sociale.</p>
+        <p class="form-hint">L’assistant compare l’effort mensuel nécessaire (reste à financer divisé par les mois restants) au revenu net mensuel du membre ou du foyer, saisi dans Mon ménage › Carrière et situation professionnelle.</p>
         <p class="form-error" id="projectError" role="alert"></p>
       </div>
       <div class="modal-foot">

@@ -281,6 +281,9 @@ function moduleIconSvg(icon) {
   if (icon === 'percent') {
     return '<svg viewBox="0 0 24 24"><path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/></svg>';
   }
+  if (icon === 'umbrella') {
+    return '<svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 1 9 9H3a9 9 0 0 1 9-9z"/><path d="M12 12v6a3 3 0 0 0 6 0"/></svg>';
+  }
   if (icon === 'heart') {
     return '<svg viewBox="0 0 24 24"><path d="M12 21s-7-4.6-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.4-7 10-7 10z"/><path d="M12 11v4M10 13h4"/></svg>';
   }
@@ -337,6 +340,10 @@ function applyModules(modules) {
   const fiscalPanel = $('#moduleFiscalPanel');
   if (fiscal && fiscal.enabled) loadModuleFiscalTile();
   else if (fiscalPanel) fiscalPanel.hidden = true;
+  const pension = moduleById('pension');
+  const pensionPanel = $('#modulePensionPanel');
+  if (pension && pension.enabled) loadModulePensionTile();
+  else if (pensionPanel) pensionPanel.hidden = true;
   if (state.vueActive === 'module') {
     const active = moduleById(state.moduleActive);
     if (!active || !active.enabled) setView('overview');
@@ -737,6 +744,23 @@ async function loadModuleFiscalTile() {
     text.textContent = summary.latest_income_year
       ? `Revenus ${summary.latest_income_year} : ${summary.latest_status || ''}${summary.checklist_missing ? ` · ${summary.checklist_missing} document(s) manquant(s)` : ''}${next ? ` — ${next}` : ''}.`
       : 'Aucun dossier fiscal. Ouvrez Fiscal pour préparer la déclaration du ménage.';
+    panel.hidden = false;
+  } catch (error) {
+    panel.hidden = true;
+  }
+}
+
+async function loadModulePensionTile() {
+  const panel = $('#modulePensionPanel');
+  const text = $('#modulePensionText');
+  if (!panel || !text) return;
+  try {
+    const data = await api('/api/modules/pension/summary');
+    if (!data.enabled) { panel.hidden = true; return; }
+    const summary = data.summary || {};
+    text.textContent = summary.dossiers
+      ? `${summary.dossiers} dossier(s) pension${summary.next_first_date ? ` · première date la plus proche : ${fmtDate(summary.next_first_date)}${summary.next_first_member ? ` (${summary.next_first_member})` : ''}` : ''}${summary.refresh_due ? ` · ${summary.refresh_due} donnée(s) MyPension à rafraîchir` : ''}.`
+      : 'Aucun dossier pension. Ouvrez Pension pour préparer le départ par membre actif.';
     panel.hidden = false;
   } catch (error) {
     panel.hidden = true;
@@ -2835,13 +2859,13 @@ function populateMemberSocialSelects() {
 }
 
 function switchMemberTab(name) {
-  const target = ['identity', 'social', 'parcours', 'cv'].includes(name) ? name : 'identity';
+  const target = ['identity', 'social', 'pension', 'parcours', 'cv'].includes(name) ? name : 'identity';
   $$('#memberForm [data-member-tab]').forEach(button => {
     const active = button.dataset.memberTab === target;
     button.classList.toggle('active', active);
     button.setAttribute('aria-selected', active ? 'true' : 'false');
   });
-  const panels = { identity: '#memberTabIdentity', social: '#memberTabSocial', parcours: '#memberTabParcours', cv: '#memberTabCv' };
+  const panels = { identity: '#memberTabIdentity', social: '#memberTabSocial', pension: '#memberTabPension', parcours: '#memberTabParcours', cv: '#memberTabCv' };
   for (const [key, selector] of Object.entries(panels)) {
     const panel = $(selector);
     if (panel) panel.hidden = key !== target;
@@ -2985,7 +3009,7 @@ function renderMembers() {
         <button type="button" class="row-move" data-member-up="${member.id}" aria-label="Monter ${name}" title="Monter" ${index === 0 ? 'disabled' : ''}>▲</button>
         <button type="button" class="row-move" data-member-down="${member.id}" aria-label="Descendre ${name}" title="Descendre" ${index === active.length - 1 ? 'disabled' : ''}>▼</button>
         <button type="button" class="member-accounts-button" data-member-accounts="${member.id}" title="Gérer les comptes de ${name}">Comptes</button>
-        <button type="button" class="member-accounts-button" data-member-social="${member.id}" title="Voir la situation sociale de ${name}">Situation</button>
+        <button type="button" class="member-accounts-button" data-member-social="${member.id}" title="Voir la carrière et la situation professionnelle de ${name}">Carrière</button>
         <button type="button" class="member-accounts-button" data-member-cv="${member.id}" title="Générer le CV de ${name}">CV</button>
         <button type="button" class="member-accounts-button" data-member-health="${member.id}" title="Suivi médical de ${name}">Santé</button>
         <button type="button" class="row-edit" data-member-edit="${member.id}" aria-label="Modifier ${name}" title="Modifier">✎</button>
@@ -3452,6 +3476,14 @@ function memberFormPayload(form) {
     study_end: form.elements.study_end.value,
     social_goal: form.elements.social_goal.value,
     social_note: form.elements.social_note.value,
+    pension_regime: form.elements.pension_regime.value,
+    pension_legal_age: numberOrZero(form.elements.pension_legal_age.value),
+    pension_first_date: form.elements.pension_first_date.value,
+    pension_legal_date: form.elements.pension_legal_date.value,
+    pension_monthly_amount: numberOrZero(form.elements.pension_monthly_amount.value),
+    pension_complements_monthly: numberOrZero(form.elements.pension_complements_monthly.value),
+    pension_complements_note: form.elements.pension_complements_note.value,
+    pension_updated_at: form.elements.pension_updated_at.value,
     photo: form.elements.photo.value,
     photo_style: form.elements.photo_style.value || 'normal',
     cv_profile: form.elements.cv_profile.value,
@@ -3496,6 +3528,15 @@ function openMember(member = null, tab = 'identity') {
     form.elements.school.value = member.school || '';
     form.elements.study_end.value = member.study_end || '';
     form.elements.social_note.value = member.social_note || '';
+    form.elements.social_goal.value = member.social_goal || '';
+    form.elements.pension_regime.value = member.pension_regime || '';
+    form.elements.pension_legal_age.value = Number(member.pension_legal_age || 0) > 0 ? member.pension_legal_age : '';
+    form.elements.pension_first_date.value = member.pension_first_date || '';
+    form.elements.pension_legal_date.value = member.pension_legal_date || '';
+    form.elements.pension_monthly_amount.value = Number(member.pension_monthly_amount || 0) > 0 ? member.pension_monthly_amount : '';
+    form.elements.pension_complements_monthly.value = Number(member.pension_complements_monthly || 0) > 0 ? member.pension_complements_monthly : '';
+    form.elements.pension_complements_note.value = member.pension_complements_note || '';
+    form.elements.pension_updated_at.value = member.pension_updated_at || '';
     form.elements.cv_profile.value = member.cv_profile || '';
     form.elements.cv_skills.value = member.cv_skills || '';
   }
@@ -8682,7 +8723,7 @@ function projectAdequacy({ memberId, budget, spent, targetDate }) {
     scope, income, remaining, cash_needed: cashNeeded, savings_used: usable, savings,
     months_left: monthsLeft, monthly_needed: 0, percent: 0,
     level: 'unknown', label: 'Revenus non renseignés',
-    advice: 'Renseignez le salaire net dans Mon ménage › Situation sociale pour évaluer l’adéquation du budget.',
+    advice: 'Renseignez le salaire net dans Mon ménage › Carrière et situation professionnelle pour évaluer l’adéquation du budget.',
     warnings: projectSavingsWarnings(savings, remaining, cashNeeded),
   };
   if (remaining <= 0) {
