@@ -1,0 +1,781 @@
+"""Routes du plugin Pension intégré au shell.
+
+Dossier par membre actif, guidance de recopie depuis mypension.be
+(l'utilisateur se connecte lui-même avec itsme, l'app ne demande
+jamais de code et ne se connecte à rien), encodage manuel complet,
+piliers complémentaires, prédictif du foyer et avis préventifs.
+
+Formules (indicatives, hypothèses modifiables par dossier) :
+- somme nette encore à percevoir : net mensuel actuel projeté
+  jusqu'à la date de départ, revalorisé chaque année de
+  ``salary_growth_pct`` ;
+- train de vie : dépenses mensuelles réelles du foyer (opérations,
+  hors transferts), moyenne, minima (25e centile) et maxima
+  (75e centile) ; cible manuelle possible ;
+- pension à la date choisie : montant encodé, sinon interpolation
+  linéaire entre première date et âge légal, indexée de
+  ``pension_index_pct`` par an jusqu'au départ ;
+- piliers : capital projeté au départ (rendement prudent
+  ``savings_return_pct``, versements mensuels), converti en revenu
+  mensuel indicatif étalé sur ``drawdown_years`` années, plus les
+  rentes mensuelles encodées ;
+- impact foyer : autres entrées du foyer (moyenne des entrées
+  moins le net du membre) + pension totale, comparées au train
+  de vie ;
+- trou éventuel : train de vie moyen moins pension totale ;
+  capital indicatif pour le couvrir et épargne mensuelle pour
+  l'atteindre d'ici la première date.
+Aucun calcul officiel n'est reproduit : les montants de pension
+viennent de mypension.be ou de la saisie manuelle.
+"""
+
+from __future__ import annotations
+
+import math
+from datetime import date, datetime
+from pathlib import Path
+
+from flask import Blueprint, jsonify, redirect, render_template, request
+
+MODULE_ID = "pension"
+STATUSES = ["À compléter", "En suivi", "À jour"]
+SITUATIONS = ["Travailleur salarié", "Indépendant", "Fonctionnaire",
+              "Chômeur", "Maladie / invalidité", "Retraité / pensionné", "Autre"]
+REGIMES = ["Salarié", "Indépendant", "Fonctionnaire", "Mixte", "Autre"]
+SOURCES = ["Manuel", "MyPension recopié", "Mixte"]
+PILIER_KINDS = ["Épargne pension", "Assurance groupe",
+                "Assurance complémentaire", "Rente", "Épargne libre", "Autre"]
+DISCLAIMER = (
+    "Estimations indicatives, en ordre de grandeur : GestiMénage ne "
+    "reproduit pas le calcul officiel de la pension et ne promet "
+    "aucun montant. Les chiffres de référence restent ceux de "
+    "mypension.be et de votre organisme de pension ; les hypothèses "
+    "(revalorisation, indexation, rendement) sont affichées et "
+    "modifiables. Un avis, jamais une décision à votre place."
+)
+GUIDANCE_STEPS = [
+    {"title": "Ouvrir le site officiel",
+     "detail": "Ouvrez mypension.be dans votre navigateur. C'est le "
+               "site officiel belge de la pension, commun aux "
+               "salariés, indépendants et fonctionnaires."},
+    {"title": "Vous connecter avec itsme",
+     "detail": "Cliquez sur « Se connecter » et confirmez avec "
+               "l'app itsme sur votre téléphone. GestiMénage ne "
+               "demande jamais votre code itsme, ne le voit pas et "
+               "ne se connecte à rien à votre place."},
+    {"title": "Lire la première date possible",
+     "detail": "Dans « Ma pension » / l'estimation, repérez la "
+               "première date à laquelle vous pouvez partir et la "
+               "date à l'âge légal. Recopiez-les dans le dossier."},
+    {"title": "Lire le montant estimé",
+     "detail": "Notez le montant mensuel estimé à la première "
+               "date et celui à l'âge légal. Ce sont des "
+               "estimations officielles, pas des garanties."},
+    {"title": "Vérifier la carrière",
+     "detail": "Parcourez « Ma carrière » : années prestées, "
+               "périodes assimilées, éventuels trous. Notez les "
+               "années de carrière et tout point à régulariser."},
+    {"title": "Reporter et dater",
+     "detail": "Enregistrez le dossier avec la source « MyPension "
+               "recopié » et la date du jour : GestiMénage vous "
+               "rappellera de rafraîchir dans un an. Sans confiance "
+               "dans le site, l'encodage manuel complet reste "
+               "possible, champ par champ."},
+]
+
+
+def _money(value):
+    return round(float(value or 0), 2)
+
+
+def _parse_date(value, label):
+    text = str(value or "").strip()[:10]
+    if not text:
+        return ""
+    try:
+        parsed = datetime.strptime(text, "%Y-%m-%d").date()
+    except ValueError:
+        raise ValueError(f"{label} n'est pas valide.")
+    if not 1900 <= parsed.year <= 2200:
+        raise ValueError(f"{label} n'est pas valide.")
+    return parsed.isoformat()
+
+
+def _as_date(text):
+    try:
+        return datetime.strptime(str(text or "")[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def months_between(start: date, end: date) -> int:
+    """Mois entiers entre deux dates, jamais négatif."""
+    months = (end.year - start.year) * 12 + (end.month - start.month)
+    if end.day < start.day:
+        months -= 1
+    return max(0, months)
+
+
+def salary_still_to_receive(net_monthly, months, growth_pct):
+    """Somme nette projetée sur ``months`` mois, revalorisée par an."""
+    total = 0.0
+    for month in range(max(0, months)):
+        total += net_monthly * (1 + growth_pct / 100.0) ** (month // 12)
+    return _money(total)
+
+
+def project_capital(capital, monthly_contribution, months, return_pct):
+    """Capital projeté : rendement prudent + versements mensuels."""
+    monthly_rate = (1 + return_pct / 100.0) ** (1 / 12.0) - 1
+    value = float(capital or 0)
+    for _ in range(max(0, months)):
+        value = value * (1 + monthly_rate) + float(monthly_contribution or 0)
+    return _money(value)
+
+
+def monthly_saving_needed(target_capital, months, return_pct):
+    """Épargne mensuelle pour atteindre un capital en ``months`` mois."""
+    if target_capital <= 0 or months <= 0:
+        return 0.0
+    monthly_rate = (1 + return_pct / 100.0) ** (1 / 12.0) - 1
+    if monthly_rate <= 0:
+        return _money(target_capital / months)
+    factor = ((1 + monthly_rate) ** months - 1) / monthly_rate
+    return _money(target_capital / factor)
+
+
+def percentile(values, pct):
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    rank = (len(ordered) - 1) * pct / 100.0
+    low, high = math.floor(rank), math.ceil(rank)
+    if low == high:
+        return _money(ordered[int(rank)])
+    return _money(ordered[low] + (ordered[high] - ordered[low]) * (rank - low))
+
+
+def lifestyle(monthly_expenses, monthly_incomes, target=0):
+    """Train de vie du foyer depuis les opérations réelles."""
+    expenses = [float(v) for v in monthly_expenses if v is not None]
+    incomes = [float(v) for v in monthly_incomes if v is not None]
+    average_expense = _money(sum(expenses) / len(expenses)) if expenses else 0.0
+    return {
+        "months_observed": len(expenses),
+        "average_income_monthly": _money(sum(incomes) / len(incomes)) if incomes else 0.0,
+        "average_expense_monthly": average_expense,
+        "min_expense_monthly": percentile(expenses, 25),
+        "max_expense_monthly": percentile(expenses, 75),
+        "annual_income_average": _money(
+            (sum(incomes) / len(incomes) * 12) if incomes else 0),
+        "annual_expense_average": _money(average_expense * 12),
+        "target_monthly": _money(target) if target else average_expense,
+        "target_is_manual": bool(target),
+    }
+
+
+def pension_at(dossier, target: date, today: date):
+    """Pension mensuelle estimée à une date de départ.
+
+    Montant encodé pour la date choisie s'il existe, sinon
+    interpolation linéaire première date → âge légal, puis
+    indexation annuelle jusqu'au départ.
+    """
+    first = _as_date(dossier.get("first_date"))
+    legal = _as_date(dossier.get("legal_date"))
+    chosen = _as_date(dossier.get("chosen_date"))
+    amount_first = float(dossier.get("pension_monthly_first") or 0)
+    amount_legal = float(dossier.get("pension_monthly_legal") or 0)
+    amount_chosen = float(dossier.get("pension_monthly_chosen") or 0)
+    if chosen and target == chosen and amount_chosen:
+        base = amount_chosen
+    elif first and legal and legal > first and amount_first and amount_legal:
+        span = months_between(first, legal)
+        done = months_between(first, target) if target > first else 0
+        ratio = min(1.0, done / span) if span else 1.0
+        base = amount_first + (amount_legal - amount_first) * ratio
+    elif legal and target >= legal and amount_legal:
+        base = amount_legal
+    else:
+        base = amount_first or amount_legal
+    years = months_between(today, target) / 12.0
+    indexed = base * (1 + float(dossier.get("pension_index_pct") or 0) / 100.0) ** years
+    return _money(indexed)
+
+
+def scenario(dossier, piliers, life, label, target, today, other_income):
+    if target is None:
+        return None
+    months = months_between(today, target)
+    net = float(dossier.get("current_net_monthly") or 0)
+    pension = pension_at(dossier, target, today)
+    capital_projected = _money(sum(
+        project_capital(p["capital"], p["monthly_contribution"], months,
+                        dossier.get("savings_return_pct") or 0)
+        for p in piliers))
+    drawdown_months = max(12, int(dossier.get("drawdown_years") or 25) * 12)
+    capital_monthly = _money(capital_projected / drawdown_months)
+    annuity = _money(sum(float(p.get("monthly_income") or 0) for p in piliers))
+    total_monthly = _money(pension + capital_monthly + annuity)
+    household_after = _money(other_income + total_monthly)
+    target_lifestyle = life["target_monthly"]
+    return {
+        "label": label,
+        "date": target.isoformat(),
+        "months_to_go": months,
+        "years_to_go": round(months / 12.0, 1),
+        "salary_still_to_receive": salary_still_to_receive(
+            net, months, dossier.get("salary_growth_pct") or 0),
+        "pension_monthly": pension,
+        "capital_projected": capital_projected,
+        "capital_monthly": capital_monthly,
+        "annuity_monthly": annuity,
+        "total_monthly": total_monthly,
+        "replacement_rate": round(100 * total_monthly / net, 1) if net else None,
+        "income_loss_monthly": _money(net - total_monthly) if net else None,
+        "household_income_after": household_after,
+        "household_balance_vs_lifestyle": _money(household_after - target_lifestyle),
+        "gap_vs_lifestyle": _money(target_lifestyle - total_monthly - other_income),
+        "covers_min": household_after >= life["min_expense_monthly"] if life["min_expense_monthly"] else None,
+        "covers_average": household_after >= life["average_expense_monthly"] if life["average_expense_monthly"] else None,
+        "covers_max": household_after >= life["max_expense_monthly"] if life["max_expense_monthly"] else None,
+    }
+
+
+def advice(dossier, piliers, life, scenarios, today):
+    """Avis préventifs chiffrés en ordre de grandeur, jamais promis."""
+    items = []
+    first = next((s for s in scenarios if s and s["label"] == "Première date"), None)
+    legal = next((s for s in scenarios if s and s["label"] == "Âge légal"), None)
+    reference = first or legal
+    has_pilier = any(
+        (p.get("capital") or 0) > 0 or (p.get("monthly_contribution") or 0) > 0
+        or (p.get("monthly_income") or 0) > 0 for p in piliers)
+    if not dossier.get("first_date") or not (
+            dossier.get("pension_monthly_first") or dossier.get("pension_monthly_legal")):
+        items.append({
+            "title": "Données de pension à compléter",
+            "detail": "Première date ou montant estimé manquant : suivez "
+                      "la guidance MyPension ci-dessous, ou encodez "
+                      "manuellement ce que vous connaissez déjà.",
+            "estimate": None, "kind": "info"})
+    if reference and reference["gap_vs_lifestyle"] > 0:
+        gap = reference["gap_vs_lifestyle"]
+        capital_needed = _money(gap * 12 * 20)
+        saving = monthly_saving_needed(
+            capital_needed, reference["months_to_go"],
+            dossier.get("savings_return_pct") or 0)
+        if not has_pilier:
+            items.append({
+                "title": "Trou de revenu sans pilier complémentaire",
+                "detail": f"À la {reference['label'].lower()}, le foyer "
+                          f"serait environ {gap:,.0f} €/mois sous son "
+                          "train de vie moyen, sans épargne pension ni "
+                          "assurance complémentaire encodée. Un pilier "
+                          "du type épargne pension ou assurance "
+                          "complémentaire est la piste classique pour "
+                          "couvrir ce trou, en tout ou partie."
+                          .replace(",", " "),
+                "estimate": capital_needed, "kind": "warning",
+                "estimate_label": "Capital indicatif pour couvrir le trou",
+                "monthly_saving": saving})
+        else:
+            items.append({
+                "title": "Piliers présents, trou restant à surveiller",
+                "detail": f"Vos piliers projetés apportent environ "
+                          f"{reference['capital_monthly'] + reference['annuity_monthly']:,.0f} €/mois "
+                          f"indicatifs ; il resterait environ {gap:,.0f} €/mois "
+                          "sous le train de vie moyen. Renforcer un "
+                          "pilier ou décaler la date sont les deux "
+                          "leviers, chiffres à l'appui ci-dessus."
+                          .replace(",", " "),
+                "estimate": capital_needed, "kind": "warning",
+                "estimate_label": "Capital indicatif pour couvrir le trou",
+                "monthly_saving": saving})
+    elif reference and has_pilier:
+        items.append({
+            "title": "Choix de date renforcé par les piliers",
+            "detail": f"À la {reference['label'].lower()}, pension et "
+                      f"piliers couvrent le train de vie moyen du foyer "
+                      f"({reference['total_monthly']:,.0f} €/mois indicatifs, "
+                      f"taux de remplacement {reference['replacement_rate']} %)."
+                      .replace(",", " "),
+            "estimate": None, "kind": "good"})
+    elif reference:
+        items.append({
+            "title": "Train de vie couvert à cette date",
+            "detail": "La pension estimée et les autres entrées du "
+                      "foyer couvrent le train de vie moyen encodé. "
+                      "Un pilier complémentaire reste une marge de "
+                      "sécurité, pas une obligation.",
+            "estimate": None, "kind": "good"})
+    if first and legal and legal["total_monthly"] > first["total_monthly"]:
+        items.append({
+            "title": "Attendre rapporte, en ordre de grandeur",
+            "detail": f"Entre la première date et l'âge légal, le "
+                      f"revenu mensuel indicatif passerait de "
+                      f"{first['total_monthly']:,.0f} € à "
+                      f"{legal['total_monthly']:,.0f} €, et la somme nette "
+                      f"encore à percevoir d'ici l'âge légal est de "
+                      f"{legal['salary_still_to_receive']:,.0f} €."
+                      .replace(",", " "),
+            "estimate": _money(legal["total_monthly"] - first["total_monthly"]),
+            "estimate_label": "Gain mensuel indicatif en attendant",
+            "kind": "info"})
+    updated = _as_date(dossier.get("official_updated_at"))
+    if dossier.get("source") != "Manuel" and (
+            updated is None or months_between(updated, today) >= 12):
+        items.append({
+            "title": "Rafraîchir les données officielles",
+            "detail": "Les chiffres MyPension datent de plus d'un an "
+                      "(ou ne sont pas datés) : une relecture annuelle "
+                      "sur mypension.be garde l'estimation fiable.",
+            "estimate": None, "kind": "info"})
+    return items
+
+
+def create_blueprint(context):
+    base_dir = Path(__file__).resolve().parent
+    blueprint = Blueprint(
+        "pension", __name__,
+        template_folder=str(base_dir / "templates"),
+        static_folder=str(base_dir / "static"),
+        static_url_path="/modules/pension/static",
+    )
+
+    def _guard(db):
+        if context.module_enabled(db, MODULE_ID):
+            return None
+        return jsonify(
+            error="L'option Pension n'est pas activée pour ce foyer. "
+                  "Activez-la dans Paramètres > Plugins.",
+            module_disabled=True,
+        ), 403
+
+    def _context_data(db):
+        try:
+            return context.list_pension_context(db) or {}
+        except Exception:
+            return {}
+
+    def _get(db, dossier_id):
+        return db.execute(
+            "SELECT * FROM pension_dossiers WHERE id = ? AND household_id = ?",
+            (dossier_id, context.household_id()),
+        ).fetchone()
+
+    def _piliers(db, dossier_id):
+        return [dict(r) for r in db.execute(
+            "SELECT * FROM pension_piliers WHERE dossier_id = ? "
+            "AND household_id = ? ORDER BY id",
+            (dossier_id, context.household_id()),
+        ).fetchall()]
+
+    def _payload(db, row, ctx):
+        item = dict(row)
+        item["archived"] = bool(item.get("archived_at"))
+        member = next((m for m in ctx.get("members", [])
+                       if item.get("member_id") and int(m["id"]) == int(item["member_id"])),
+                      None)
+        if not item["current_net_monthly"] and member:
+            item["current_net_monthly"] = _money(member.get("net_monthly") or 0)
+            item["net_from_member"] = True
+        else:
+            item["net_from_member"] = False
+        if member:
+            item["member_birth_date"] = member.get("birth_date") or ""
+            item["member_social_status"] = member.get("social_status") or ""
+        piliers = _piliers(db, item["id"])
+        life = lifestyle(ctx.get("monthly_expenses", []),
+                         ctx.get("monthly_incomes", []),
+                         item.get("lifestyle_target_monthly") or 0)
+        other_income = _money(max(
+            0.0, life["average_income_monthly"] - item["current_net_monthly"]))
+        today = date.today()
+        scenarios = [
+            scenario(item, piliers, life, "Première date",
+                     _as_date(item.get("first_date")), today, other_income),
+            scenario(item, piliers, life, "Date choisie",
+                     _as_date(item.get("chosen_date")), today, other_income),
+            scenario(item, piliers, life, "Âge légal",
+                     _as_date(item.get("legal_date")), today, other_income),
+        ]
+        scenarios = [s for s in scenarios if s]
+        item["piliers"] = piliers
+        item["piliers_capital"] = _money(sum(p["capital"] for p in piliers))
+        item["piliers_contribution"] = _money(
+            sum(p["monthly_contribution"] for p in piliers))
+        item["lifestyle"] = life
+        item["other_household_income"] = other_income
+        item["scenarios"] = scenarios
+        item["advice"] = advice(item, piliers, life, scenarios, today)
+        updated = _as_date(item.get("official_updated_at"))
+        item["refresh_due"] = bool(
+            item.get("source") != "Manuel"
+            and (updated is None or months_between(updated, today) >= 12))
+        return item
+
+    def _all(db):
+        ctx = _context_data(db)
+        rows = db.execute(
+            "SELECT * FROM pension_dossiers WHERE household_id = ? "
+            "ORDER BY archived_at, member_name, id",
+            (context.household_id(),),
+        ).fetchall()
+        return [_payload(db, row, ctx) for row in rows], ctx
+
+    def _summary(dossiers, ctx):
+        current = [d for d in dossiers if not d["archived"]]
+        next_first = sorted(
+            (d["first_date"], d["member_name"]) for d in current if d["first_date"])
+        return {
+            "dossiers": len(current),
+            "refresh_due": sum(1 for d in current if d["refresh_due"]),
+            "next_first_date": next_first[0][0] if next_first else "",
+            "next_first_member": next_first[0][1] if next_first else "",
+            "loans": ctx.get("loans", []),
+            "accounts_total": _money(sum(
+                float(a.get("balance") or 0) for a in ctx.get("accounts", []))),
+            "lifestyle": lifestyle(ctx.get("monthly_expenses", []),
+                                   ctx.get("monthly_incomes", [])),
+        }
+
+    def _fields(db, data, current=None):
+        current = dict(current) if current is not None else {}
+        pick = lambda key, default="": data[key] if key in data else current.get(key, default)
+
+        def amount(key, maximum=10_000_000.0):
+            try:
+                value = _money(float(str(pick(key, 0) or 0).replace(",", ".")))
+            except ValueError:
+                raise ValueError("Un montant n'est pas valide.")
+            if value < 0 or value > maximum:
+                raise ValueError("Un montant est hors limites.")
+            return value
+
+        def pct(key, default):
+            try:
+                value = round(float(str(pick(key, default)).replace(",", ".")), 2)
+            except ValueError:
+                raise ValueError("Une hypothèse en % n'est pas valide.")
+            if value < -5 or value > 20:
+                raise ValueError("Une hypothèse en % doit rester entre -5 et 20.")
+            return value
+
+        member_id = pick("member_id")
+        member_name = context.clean_text(pick("member_name"), 120)
+        ctx = _context_data(db)
+        if member_id not in (None, "", 0, "0"):
+            try:
+                member_id = int(member_id)
+            except (TypeError, ValueError):
+                raise ValueError("Choisissez un membre valide.")
+            member = next((m for m in ctx.get("members", [])
+                           if int(m["id"]) == member_id), None)
+            if member is None:
+                raise ValueError("Ce membre est introuvable.")
+            member_name = member.get("name") or member_name
+        else:
+            member_id = None
+        if not member_name:
+            raise ValueError("Choisissez le membre du dossier pension.")
+        status = context.clean_text(pick("status", "À compléter"), 30) or "À compléter"
+        if status not in STATUSES:
+            raise ValueError("Choisissez un statut valide.")
+        situation = context.clean_text(pick("social_situation"), 40)
+        if situation and situation not in SITUATIONS:
+            raise ValueError("Choisissez une situation sociale valide.")
+        regime = context.clean_text(pick("regime"), 30)
+        if regime and regime not in REGIMES:
+            raise ValueError("Choisissez un régime de pension valide.")
+        source = context.clean_text(pick("source", "Manuel"), 30) or "Manuel"
+        if source not in SOURCES:
+            raise ValueError("Choisissez une source valide.")
+        first = _parse_date(pick("first_date"), "La première date possible")
+        legal = _parse_date(pick("legal_date"), "La date à l'âge légal")
+        chosen = _parse_date(pick("chosen_date"), "La date choisie")
+        if first and legal and legal < first:
+            raise ValueError("L'âge légal ne peut pas précéder la première date possible.")
+        try:
+            legal_age = round(float(str(pick("legal_age", 0) or 0).replace(",", ".")), 1)
+            career_years = round(float(str(pick("career_years", 0) or 0).replace(",", ".")), 1)
+            drawdown = int(pick("drawdown_years", 25) or 25)
+        except ValueError:
+            raise ValueError("Un nombre n'est pas valide.")
+        if legal_age and not 50 <= legal_age <= 80:
+            raise ValueError("L'âge légal doit être entre 50 et 80 ans.")
+        if not 5 <= drawdown <= 50:
+            raise ValueError("L'étalement du capital doit être entre 5 et 50 ans.")
+        return {
+            "member_id": member_id, "member_name": member_name,
+            "status": status, "social_situation": situation, "regime": regime,
+            "career_years": max(0.0, career_years),
+            "career_note": context.clean_text(pick("career_note"), 1000),
+            "legal_age": legal_age, "first_date": first, "legal_date": legal,
+            "chosen_date": chosen,
+            "pension_monthly_first": amount("pension_monthly_first", 100_000),
+            "pension_monthly_legal": amount("pension_monthly_legal", 100_000),
+            "pension_monthly_chosen": amount("pension_monthly_chosen", 100_000),
+            "current_net_monthly": amount("current_net_monthly", 1_000_000),
+            "source": source,
+            "official_updated_at": _parse_date(
+                pick("official_updated_at"), "La date de mise à jour officielle"),
+            "salary_growth_pct": pct("salary_growth_pct", 1),
+            "pension_index_pct": pct("pension_index_pct", 1),
+            "savings_return_pct": pct("savings_return_pct", 2),
+            "lifestyle_target_monthly": amount("lifestyle_target_monthly", 1_000_000),
+            "drawdown_years": drawdown,
+            "notes": context.clean_text(pick("notes"), 2000),
+        }
+
+    @blueprint.get("/api/modules/pension/view")
+    def pension_fragment():
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+        return render_template("pension/fragment.html", demo_mode=context.demo_mode())
+
+    @blueprint.get("/pension")
+    def pension_page():
+        return redirect("/#module/pension", code=302)
+
+    @blueprint.get("/pension/<int:dossier_id>")
+    def pension_detail_page(dossier_id):
+        return redirect(f"/#module/pension/dossier/{dossier_id}", code=302)
+
+    @blueprint.get("/api/modules/pension")
+    @blueprint.get("/api/modules/pension/dossiers")
+    def list_dossiers():
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            dossiers, ctx = _all(db)
+            return jsonify({
+                "dossiers": [d for d in dossiers if not d["archived"]],
+                "archived_dossiers": [d for d in dossiers if d["archived"]],
+                "summary": _summary(dossiers, ctx),
+                "members": ctx.get("members", []),
+                "loans": ctx.get("loans", []),
+                "accounts": ctx.get("accounts", []),
+                "statuses": STATUSES, "situations": SITUATIONS,
+                "regimes": REGIMES, "sources": SOURCES,
+                "pilier_kinds": PILIER_KINDS,
+                "guidance": GUIDANCE_STEPS,
+                "disclaimer": DISCLAIMER,
+            })
+
+    @blueprint.post("/api/modules/pension/dossiers")
+    def create_dossier():
+        data = request.get_json(silent=True) or {}
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            try:
+                fields = _fields(db, data)
+            except ValueError as exc:
+                return jsonify(error=str(exc)), 400
+            columns = list(fields)
+            cursor = db.execute(
+                f"INSERT INTO pension_dossiers(household_id, {', '.join(columns)}) "
+                f"VALUES(?, {', '.join('?' for _ in columns)})",
+                (context.household_id(), *fields.values()),
+            )
+            dossiers, _ = _all(db)
+            created = next(d for d in dossiers if d["id"] == cursor.lastrowid)
+            return jsonify({"dossier": created}), 201
+
+    @blueprint.get("/api/modules/pension/dossiers/<int:dossier_id>")
+    def dossier_detail(dossier_id):
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            if _get(db, dossier_id) is None:
+                return jsonify(error="Dossier pension introuvable."), 404
+            dossiers, ctx = _all(db)
+            dossier = next(d for d in dossiers if d["id"] == dossier_id)
+            return jsonify({
+                "dossier": dossier, "members": ctx.get("members", []),
+                "loans": ctx.get("loans", []), "accounts": ctx.get("accounts", []),
+                "statuses": STATUSES, "situations": SITUATIONS,
+                "regimes": REGIMES, "sources": SOURCES,
+                "pilier_kinds": PILIER_KINDS, "guidance": GUIDANCE_STEPS,
+                "disclaimer": DISCLAIMER,
+            })
+
+    @blueprint.put("/api/modules/pension/dossiers/<int:dossier_id>")
+    def update_dossier(dossier_id):
+        data = request.get_json(silent=True) or {}
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            current = _get(db, dossier_id)
+            if current is None:
+                return jsonify(error="Dossier pension introuvable."), 404
+            try:
+                fields = _fields(db, data, current)
+            except ValueError as exc:
+                return jsonify(error=str(exc)), 400
+            assignments = ", ".join(f"{c} = ?" for c in fields)
+            db.execute(
+                f"UPDATE pension_dossiers SET {assignments}, "
+                "updated_at = CURRENT_TIMESTAMP WHERE id = ? AND household_id = ?",
+                (*fields.values(), dossier_id, context.household_id()),
+            )
+            dossiers, _ = _all(db)
+            return jsonify({"dossier": next(
+                d for d in dossiers if d["id"] == dossier_id)})
+
+    @blueprint.patch("/api/modules/pension/dossiers/<int:dossier_id>")
+    def patch_dossier(dossier_id):
+        data = request.get_json(silent=True) or {}
+        allowed = {k: data[k] for k in ("status", "archived") if k in data}
+        if not allowed:
+            return jsonify(error="Rien à modifier."), 400
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            current = _get(db, dossier_id)
+            if current is None:
+                return jsonify(error="Dossier pension introuvable."), 404
+            status = current["status"]
+            if "status" in allowed:
+                status = context.clean_text(allowed["status"], 30)
+                if status not in STATUSES:
+                    return jsonify(error="Choisissez un statut valide."), 400
+            archived_at = str(current["archived_at"] or "")
+            if "archived" in allowed:
+                archived_at = (
+                    archived_at or datetime.now().isoformat(timespec="seconds")
+                    if allowed["archived"] in (1, True, "1", "true", "on") else "")
+            db.execute(
+                "UPDATE pension_dossiers SET status = ?, archived_at = ?, "
+                "updated_at = CURRENT_TIMESTAMP WHERE id = ? AND household_id = ?",
+                (status, archived_at, dossier_id, context.household_id()),
+            )
+            dossiers, _ = _all(db)
+            return jsonify({"dossier": next(
+                d for d in dossiers if d["id"] == dossier_id)})
+
+    @blueprint.delete("/api/modules/pension/dossiers/<int:dossier_id>")
+    def delete_dossier(dossier_id):
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            if _get(db, dossier_id) is None:
+                return jsonify(error="Dossier pension introuvable."), 404
+            db.execute(
+                "DELETE FROM pension_piliers WHERE dossier_id = ? AND household_id = ?",
+                (dossier_id, context.household_id()),
+            )
+            db.execute(
+                "DELETE FROM pension_dossiers WHERE id = ? AND household_id = ?",
+                (dossier_id, context.household_id()),
+            )
+            return jsonify({"deleted": True})
+
+    def _pilier_fields(data, current=None):
+        current = dict(current) if current is not None else {}
+        pick = lambda key, default="": data[key] if key in data else current.get(key, default)
+        kind = context.clean_text(pick("kind", "Épargne pension"), 40) or "Épargne pension"
+        if kind not in PILIER_KINDS:
+            raise ValueError("Choisissez un type de pilier valide.")
+
+        def amount(key):
+            try:
+                value = _money(float(str(pick(key, 0) or 0).replace(",", ".")))
+            except ValueError:
+                raise ValueError("Un montant n'est pas valide.")
+            if value < 0:
+                raise ValueError("Un montant ne peut pas être négatif.")
+            return value
+
+        return {
+            "kind": kind,
+            "label": context.clean_text(pick("label"), 160) or kind,
+            "capital": amount("capital"),
+            "monthly_contribution": amount("monthly_contribution"),
+            "monthly_income": amount("monthly_income"),
+            "start_date": _parse_date(pick("start_date"), "La date de début"),
+            "end_date": _parse_date(pick("end_date"), "La date de fin"),
+            "notes": context.clean_text(pick("notes"), 1000),
+        }
+
+    @blueprint.post("/api/modules/pension/dossiers/<int:dossier_id>/piliers")
+    def create_pilier(dossier_id):
+        data = request.get_json(silent=True) or {}
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            if _get(db, dossier_id) is None:
+                return jsonify(error="Dossier pension introuvable."), 404
+            try:
+                fields = _pilier_fields(data)
+            except ValueError as exc:
+                return jsonify(error=str(exc)), 400
+            columns = list(fields)
+            cursor = db.execute(
+                f"INSERT INTO pension_piliers(household_id, dossier_id, {', '.join(columns)}) "
+                f"VALUES(?, ?, {', '.join('?' for _ in columns)})",
+                (context.household_id(), dossier_id, *fields.values()),
+            )
+            return jsonify({"id": cursor.lastrowid}), 201
+
+    @blueprint.put("/api/modules/pension/dossiers/<int:dossier_id>/piliers/<int:pilier_id>")
+    def update_pilier(dossier_id, pilier_id):
+        data = request.get_json(silent=True) or {}
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            current = db.execute(
+                "SELECT * FROM pension_piliers WHERE id = ? AND dossier_id = ? "
+                "AND household_id = ?",
+                (pilier_id, dossier_id, context.household_id()),
+            ).fetchone()
+            if current is None:
+                return jsonify(error="Pilier introuvable."), 404
+            try:
+                fields = _pilier_fields(data, current)
+            except ValueError as exc:
+                return jsonify(error=str(exc)), 400
+            assignments = ", ".join(f"{c} = ?" for c in fields)
+            db.execute(
+                f"UPDATE pension_piliers SET {assignments}, "
+                "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (*fields.values(), pilier_id),
+            )
+            return jsonify({"ok": True})
+
+    @blueprint.delete("/api/modules/pension/dossiers/<int:dossier_id>/piliers/<int:pilier_id>")
+    def delete_pilier(dossier_id, pilier_id):
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            cursor = db.execute(
+                "DELETE FROM pension_piliers WHERE id = ? AND dossier_id = ? "
+                "AND household_id = ?",
+                (pilier_id, dossier_id, context.household_id()),
+            )
+            if cursor.rowcount == 0:
+                return jsonify(error="Pilier introuvable."), 404
+            return jsonify({"deleted": True})
+
+    @blueprint.get("/api/modules/pension/summary")
+    def pension_summary():
+        with context.connect_db() as db:
+            if not context.module_enabled(db, MODULE_ID):
+                return jsonify({"enabled": False})
+            dossiers, ctx = _all(db)
+            summary = _summary(dossiers, ctx)
+            return jsonify({"enabled": True, "summary": summary, **summary})
+
+    return blueprint

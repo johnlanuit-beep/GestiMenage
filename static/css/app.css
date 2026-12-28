@@ -2369,3 +2369,13 @@ section[id^="module"][id$="Panel"].panel{padding:18px 20px;margin-bottom:15px}
 html[data-theme="dark"] .month-metric.forecast.positive strong{color:#63d3a8}
 html[data-theme="dark"] .month-metric.forecast.negative strong{color:#f2937f}
 html[data-theme="dark"] .month-metric.forecast.watch strong{color:#e8c268}
+
+/* Plugin Pension : guidance pas à pas et avis préventifs */
+.pension-steps{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:10px}
+.pension-steps li{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+.pension-step-number{flex:0 0 auto;width:26px;height:26px;border-radius:50%;background:var(--green);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:13px}
+.pension-steps strong{font-size:14px}
+.pension-steps p{margin:4px 0 0;color:var(--muted);font-size:12px;line-height:1.55}
+.pension-advice.is-warning{border-color:rgba(196,144,44,.55)}
+.pension-advice.is-good{border-color:rgba(35,128,95,.45)}
+.pension-advice .module-badge{margin-right:6px}

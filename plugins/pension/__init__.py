@@ -1,0 +1,103 @@
+"""Plugin Pension : préparer la pension du foyer, en préventif.
+
+Dossier par membre actif (salarié, indépendant, fonctionnaire,
+chômeur, maladie…), guidance pas à pas pour recopier les chiffres
+clés du site officiel mypension.be après connexion itsme par
+l'utilisateur lui-même, encodage manuel toujours possible, et
+prédictif du foyer : somme nette encore à percevoir, train de vie,
+comparaison des dates de départ et avis. Aucune connexion
+automatique, aucun code itsme demandé ou stocké, aucun calcul
+officiel reproduit. Activable par foyer, intégré au shell ;
+désactivé, l'entrée disparaît sans perte.
+"""
+
+from __future__ import annotations
+
+MANIFEST = {
+    "id": "pension",
+    "label": "Pension",
+    "version": "0.1.0",
+    "core_requires": ">=1.6.0,<2.0.0",
+    "description": (
+        "Préparation de la pension par membre actif : guidance "
+        "pas à pas vers mypension.be (itsme par l'utilisateur, "
+        "recopie guidée, manuel toujours possible), première date "
+        "et âge légal, montant estimé, piliers complémentaires, "
+        "prédictif du foyer (somme nette encore à percevoir, train "
+        "de vie minima/maxima, comparaison des dates de départ, "
+        "emprunts et épargnes) et avis préventifs indicatifs. "
+        "Désactivée, l'option disparaît sans perte."
+    ),
+    "default_enabled": False,
+    "demo_enabled": True,
+    "menu": {"label": "Pension", "href": "#module/pension", "group": "fiscal"},
+    "integration": {
+        "mode": "integrated",
+        "route": "module/pension",
+        "group": "fiscal",
+        "label": "Pension",
+        "icon": "umbrella",
+        "fragment": "/api/modules/pension/view",
+        "script": "/modules/pension/static/pension.js",
+    },
+    "settings": {"activation": "par foyer, dans Paramètres > Plugins"},
+}
+
+
+def init_schema(db) -> None:
+    """Tables préfixées du module, isolées par foyer (household_id)."""
+    db.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS pension_dossiers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            household_id TEXT NOT NULL DEFAULT 'default',
+            member_id INTEGER,
+            member_name TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'À compléter',
+            social_situation TEXT NOT NULL DEFAULT '',
+            regime TEXT NOT NULL DEFAULT '',
+            career_years REAL NOT NULL DEFAULT 0,
+            career_note TEXT NOT NULL DEFAULT '',
+            legal_age REAL NOT NULL DEFAULT 0,
+            first_date TEXT NOT NULL DEFAULT '',
+            legal_date TEXT NOT NULL DEFAULT '',
+            chosen_date TEXT NOT NULL DEFAULT '',
+            pension_monthly_first REAL NOT NULL DEFAULT 0,
+            pension_monthly_legal REAL NOT NULL DEFAULT 0,
+            pension_monthly_chosen REAL NOT NULL DEFAULT 0,
+            current_net_monthly REAL NOT NULL DEFAULT 0,
+            source TEXT NOT NULL DEFAULT 'Manuel',
+            official_updated_at TEXT NOT NULL DEFAULT '',
+            salary_growth_pct REAL NOT NULL DEFAULT 1,
+            pension_index_pct REAL NOT NULL DEFAULT 1,
+            savings_return_pct REAL NOT NULL DEFAULT 2,
+            lifestyle_target_monthly REAL NOT NULL DEFAULT 0,
+            drawdown_years INTEGER NOT NULL DEFAULT 25,
+            notes TEXT NOT NULL DEFAULT '',
+            archived_at TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS pension_piliers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            household_id TEXT NOT NULL DEFAULT 'default',
+            dossier_id INTEGER NOT NULL REFERENCES pension_dossiers(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL DEFAULT 'Épargne pension',
+            label TEXT NOT NULL DEFAULT '',
+            capital REAL NOT NULL DEFAULT 0,
+            monthly_contribution REAL NOT NULL DEFAULT 0,
+            monthly_income REAL NOT NULL DEFAULT 0,
+            start_date TEXT NOT NULL DEFAULT '',
+            end_date TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        """
+    )
+
+
+def create_blueprint(context):
+    from .routes import create_blueprint as _create
+
+    return _create(context)

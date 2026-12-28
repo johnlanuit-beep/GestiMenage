@@ -1,0 +1,77 @@
+{# Fragment Pension intégré au shell : aucun <html>, aucun style propre. #}
+<div class="module-view module-pension" data-module-view="pension">
+  <div data-pension-root>
+    <div class="page-heading">
+      <div>
+        <p class="eyebrow">FISCALITÉ · OPTION PENSION</p>
+        <h1>Pension</h1>
+        <p class="page-subtitle">Préparer la pension par membre actif : guidance MyPension, prédictif du foyer et avis préventifs.</p>
+      </div>
+      <button type="button" class="button button-primary" data-pension-new><span class="plus">+</span>Nouveau dossier</button>
+    </div>
+    <section class="panel property-empty"><div class="empty-state">
+      <div class="empty-illustration">☂</div><strong>Chargement des dossiers pension…</strong>
+      <span>La vue Pension se charge dans GestiMénage.</span>
+    </div></section>
+  </div>
+
+  <dialog class="modal modal-wide module-pension-modal" data-pension-dialog aria-labelledby="pensionDialogTitle">
+    <form data-pension-form novalidate>
+      <div class="modal-head"><div>
+        <span class="section-kicker">DOSSIER PENSION PAR MEMBRE</span>
+        <h2 id="pensionDialogTitle" data-pension-dialog-title>Nouveau dossier pension</h2>
+      </div><button type="button" class="icon-button" data-pension-close aria-label="Fermer">×</button></div>
+      <div class="modal-body"><div class="form-grid">
+        <label class="field"><span>Membre actif</span><select name="member_id" data-pension-members required></select></label>
+        <label class="field"><span>Statut du dossier</span><select name="status"><option>À compléter</option><option>En suivi</option><option>À jour</option></select></label>
+        <label class="field"><span>Situation sociale</span><select name="social_situation" data-pension-situations></select></label>
+        <label class="field"><span>Régime de pension</span><select name="regime" data-pension-regimes></select></label>
+        <label class="field"><span>Années de carrière</span><input name="career_years" type="number" min="0" step="0.5" placeholder="Ex. 32"></label>
+        <label class="field"><span>Âge légal (ans)</span><input name="legal_age" type="number" min="50" max="80" step="0.5" placeholder="Ex. 67"></label>
+        <label class="field"><span>Première date possible</span><input name="first_date" type="date"></label>
+        <label class="field"><span>Date à l'âge légal</span><input name="legal_date" type="date"></label>
+        <label class="field"><span>Date choisie (simulation)</span><input name="chosen_date" type="date"></label>
+        <label class="field"><span>Pension mensuelle à la 1re date (€)</span><input name="pension_monthly_first" type="number" min="0" step="0.01" placeholder="Ex. 1850"></label>
+        <label class="field"><span>Pension mensuelle à l'âge légal (€)</span><input name="pension_monthly_legal" type="number" min="0" step="0.01" placeholder="Ex. 2200"></label>
+        <label class="field"><span>Pension mensuelle à la date choisie (€, sinon interpolée)</span><input name="pension_monthly_chosen" type="number" min="0" step="0.01"></label>
+        <label class="field"><span>Net mensuel actuel (€, vide = fiche membre)</span><input name="current_net_monthly" type="number" min="0" step="0.01"></label>
+        <label class="field"><span>Source des chiffres</span><select name="source"><option>Manuel</option><option>MyPension recopié</option><option>Mixte</option></select></label>
+        <label class="field"><span>Données officielles mises à jour le</span><input name="official_updated_at" type="date"></label>
+        <label class="field"><span>Revalorisation salaire (%/an)</span><input name="salary_growth_pct" type="number" step="0.1" value="1"></label>
+        <label class="field"><span>Indexation pension (%/an)</span><input name="pension_index_pct" type="number" step="0.1" value="1"></label>
+        <label class="field"><span>Rendement prudent épargne (%/an)</span><input name="savings_return_pct" type="number" step="0.1" value="2"></label>
+        <label class="field"><span>Train de vie cible (€/mois, vide = moyenne réelle)</span><input name="lifestyle_target_monthly" type="number" min="0" step="0.01"></label>
+        <label class="field"><span>Capital étalé sur (années)</span><input name="drawdown_years" type="number" min="5" max="50" step="1" value="25"></label>
+        <label class="field field-wide"><span>Carrière : points d'attention</span><textarea name="career_note" maxlength="1000" rows="2" placeholder="Périodes assimilées, trous, régularisations…"></textarea></label>
+        <label class="field field-wide"><span>Commentaires</span><textarea name="notes" maxlength="2000" rows="3"></textarea></label>
+      </div><p class="form-error" data-pension-form-error role="alert"></p></div>
+      <div class="modal-foot">
+        <button type="button" class="button button-quiet" data-pension-close>Annuler</button>
+        <button type="submit" class="button button-primary" data-pension-submit>Créer le dossier</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal modal-wide module-pension-modal" data-pension-pilier-dialog aria-labelledby="pensionPilierDialogTitle">
+    <form data-pension-pilier-form novalidate>
+      <div class="modal-head"><div>
+        <span class="section-kicker">PILIER COMPLÉMENTAIRE</span>
+        <h2 id="pensionPilierDialogTitle" data-pension-pilier-dialog-title>Nouveau pilier</h2>
+      </div><button type="button" class="icon-button" data-pension-pilier-close aria-label="Fermer">×</button></div>
+      <div class="modal-body"><div class="form-grid">
+        <label class="field"><span>Type de pilier</span><select name="kind" data-pension-pilier-kinds></select></label>
+        <label class="field"><span>Libellé</span><input name="label" maxlength="160" placeholder="Ex. Épargne pension banque"></label>
+        <label class="field"><span>Capital actuel (€)</span><input name="capital" type="number" min="0" step="0.01"></label>
+        <label class="field"><span>Versement mensuel (€)</span><input name="monthly_contribution" type="number" min="0" step="0.01"></label>
+        <label class="field"><span>Rente mensuelle à la pension (€)</span><input name="monthly_income" type="number" min="0" step="0.01"></label>
+        <label class="field"><span>Depuis le</span><input name="start_date" type="date"></label>
+        <label class="field"><span>Jusqu'au</span><input name="end_date" type="date"></label>
+        <label class="field field-wide"><span>Commentaires</span><textarea name="notes" maxlength="1000" rows="2"></textarea></label>
+      </div><p class="form-error" data-pension-pilier-form-error role="alert"></p></div>
+      <div class="modal-foot">
+        <button type="button" class="button button-quiet" data-pension-pilier-close>Annuler</button>
+        <button type="submit" class="button button-primary" data-pension-pilier-submit>Enregistrer le pilier</button>
+      </div>
+    </form>
+  </dialog>
+</div>

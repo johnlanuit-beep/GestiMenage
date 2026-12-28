@@ -36,6 +36,7 @@ ALLOWED_MODULES = {
     "protection": "plugins.protection",
     "sante": "plugins.sante",
     "fiscal": "plugins.fiscal",
+    "pension": "plugins.pension",
 }
 
 
@@ -76,6 +77,9 @@ class ModuleContext:
     list_sante_history: Callable = lambda db: {
         "section_enabled": False, "practitioners": [], "records": []}
     create_sante_history: Callable = None
+    # Contexte Pension (lecture seule) : membres enrichis, train de
+    # vie mensuel du foyer, emprunts et comptes.
+    list_pension_context: Callable = lambda db: {}
 
 
 def _version_tuple(value: str) -> tuple[int, ...]:
