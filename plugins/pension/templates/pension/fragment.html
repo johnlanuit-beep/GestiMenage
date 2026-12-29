@@ -42,6 +42,29 @@
         <label class="field"><span>Rendement prudent épargne (%/an)</span><input name="savings_return_pct" type="number" step="0.1" value="2"></label>
         <label class="field"><span>Train de vie cible (€/mois, vide = moyenne réelle)</span><input name="lifestyle_target_monthly" type="number" min="0" step="0.01"></label>
         <label class="field"><span>Capital étalé sur (années)</span><input name="drawdown_years" type="number" min="5" max="50" step="1" value="25"></label>
+        <label class="field"><span>Équivalent officiel des piliers (€/mois, ex. MyPension)</span><input name="official_equivalent_monthly" type="number" min="0" step="0.01" placeholder="Ex. 1467"></label>
+        <label class="field field-wide"><span>Malus, bonus et conditions — recopiez les mentions officielles, par exemple « PAS DE MALUS », 63 ans et 42 ans travaillés. L'impact n'est appliqué au prédictif que si vous cochez la case dédiée, pour éviter tout double comptage.</span></label>
+        <label class="field"><span>Malus/bonus à la 1re date</span><select name="malus_bonus_first"><option value="">Non encodé</option><option>Sans malus</option><option>Malus</option><option>Bonus</option><option>À confirmer</option></select></label>
+        <label class="field"><span>Impact 1re date (% signé)</span><input name="malus_bonus_first_pct" type="number" step="0.01" placeholder="Ex. -5 ou 2"></label>
+        <label class="field"><span>Impact 1re date (€/mois signé)</span><input name="malus_bonus_first_monthly" type="number" step="0.01" placeholder="Ex. -120"></label>
+        <label class="field"><span>Malus/bonus à la date choisie</span><select name="malus_bonus_chosen"><option value="">Non encodé</option><option>Sans malus</option><option>Malus</option><option>Bonus</option><option>À confirmer</option></select></label>
+        <label class="field"><span>Impact date choisie (% signé)</span><input name="malus_bonus_chosen_pct" type="number" step="0.01"></label>
+        <label class="field"><span>Impact date choisie (€/mois signé)</span><input name="malus_bonus_chosen_monthly" type="number" step="0.01"></label>
+        <label class="field"><span>Malus/bonus à l'âge légal</span><select name="malus_bonus_legal"><option value="">Non encodé</option><option>Sans malus</option><option>Malus</option><option>Bonus</option><option>À confirmer</option></select></label>
+        <label class="field"><span>Impact âge légal (% signé)</span><input name="malus_bonus_legal_pct" type="number" step="0.01"></label>
+        <label class="field"><span>Impact âge légal (€/mois signé)</span><input name="malus_bonus_legal_monthly" type="number" step="0.01"></label>
+        <label class="field"><span>Appliquer l'impact encodé au prédictif</span><select name="malus_bonus_apply"><option value="0">Non, affichage seulement (défaut prudent)</option><option value="1">Oui, appliquer % et € encodés</option></select></label>
+        <label class="field"><span>Âge minimum anticipé (ans)</span><input name="early_min_age" type="number" min="0" step="0.5" placeholder="Ex. 63"></label>
+        <label class="field"><span>Années de carrière requises</span><input name="early_required_years" type="number" min="0" step="0.5" placeholder="Ex. 42"></label>
+        <label class="field"><span>Années comptabilisées</span><input name="career_counted_years" type="number" min="0" step="0.5"></label>
+        <label class="field"><span>Années compatibles</span><input name="career_compatible_years" type="number" min="0" step="0.5"></label>
+        <label class="field"><span>Jours comptés (total)</span><input name="career_days_counted" type="number" min="0" step="1"></label>
+        <label class="field"><span>Jours attendus par année</span><input name="career_days_expected_per_year" type="number" min="0" step="1" placeholder="Selon la source officielle"></label>
+        <label class="field"><span>Périodes assimilées (années)</span><input name="assimilated_years" type="number" min="0" step="0.5"></label>
+        <label class="field"><span>Temps partiel (années)</span><input name="part_time_years" type="number" min="0" step="0.5"></label>
+        <label class="field"><span>Maladie / invalidité (années)</span><input name="sickness_years" type="number" min="0" step="0.5"></label>
+        <label class="field"><span>Chômage (années)</span><input name="unemployment_years" type="number" min="0" step="0.5"></label>
+        <label class="field field-wide"><span>Conditions : notes et compatibilités</span><textarea name="conditions_note" maxlength="1500" rows="2" placeholder="Années compatibles ou non, jours attendus, périodes à régulariser…"></textarea></label>
         <label class="field field-wide"><span>Carrière : points d'attention</span><textarea name="career_note" maxlength="1000" rows="2" placeholder="Périodes assimilées, trous, régularisations…"></textarea></label>
         <label class="field field-wide"><span>Commentaires</span><textarea name="notes" maxlength="2000" rows="3"></textarea></label>
       </div><p class="form-error" data-pension-form-error role="alert"></p></div>
@@ -64,6 +87,8 @@
         <label class="field"><span>Capital actuel (€)</span><input name="capital" type="number" min="0" step="0.01"></label>
         <label class="field"><span>Versement mensuel (€)</span><input name="monthly_contribution" type="number" min="0" step="0.01"></label>
         <label class="field"><span>Rente mensuelle à la pension (€)</span><input name="monthly_income" type="number" min="0" step="0.01"></label>
+        <label class="field"><span>Mode de comptage dans le prédictif (un seul compté)</span><select name="counting_mode"><option value="">Automatique prudent : rente si encodée, sinon capital</option><option value="rente">Rente comptée, capital informatif</option><option value="capital">Capital étalé compté, rente informative</option><option value="informatif">Informatif seulement, rien compté</option></select></label>
+        <label class="field"><span>Équivalent officiel de ce pilier (€/mois)</span><input name="official_equivalent_monthly" type="number" min="0" step="0.01"></label>
         <label class="field"><span>Depuis le</span><input name="start_date" type="date"></label>
         <label class="field"><span>Jusqu'au</span><input name="end_date" type="date"></label>
         <label class="field field-wide"><span>Commentaires</span><textarea name="notes" maxlength="1000" rows="2"></textarea></label>

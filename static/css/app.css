@@ -2379,3 +2379,9 @@ html[data-theme="dark"] .month-metric.forecast.watch strong{color:#e8c268}
 .pension-advice.is-warning{border-color:rgba(196,144,44,.55)}
 .pension-advice.is-good{border-color:rgba(35,128,95,.45)}
 .pension-advice .module-badge{margin-right:6px}
+.pension-progress{height:14px;border:1px solid var(--line);border-radius:999px;background:var(--paper);overflow:hidden;margin:12px 0}
+.pension-progress span{display:block;height:100%;background:var(--green);border-radius:999px;min-width:0}
+.pension-conditions.is-at_risk .pension-progress span{background:#c4902c}
+.pension-conditions.is-unknown .pension-progress span{background:var(--muted)}
+.pension-conditions.is-at_risk{border-color:rgba(196,144,44,.55)}
+.pension-conditions.is-met,.pension-conditions.is-on_track{border-color:rgba(35,128,95,.4)}
