@@ -2385,3 +2385,13 @@ html[data-theme="dark"] .month-metric.forecast.watch strong{color:#e8c268}
 .pension-conditions.is-unknown .pension-progress span{background:var(--muted)}
 .pension-conditions.is-at_risk{border-color:rgba(196,144,44,.55)}
 .pension-conditions.is-met,.pension-conditions.is-on_track{border-color:rgba(35,128,95,.4)}
+.pension-explain-btn{appearance:none;border:0;background:none;padding:0;margin:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px;text-align:left}
+.pension-explain-btn:hover,.pension-explain-btn:focus-visible{color:var(--green);outline:2px solid var(--green);outline-offset:2px;border-radius:4px}
+.pension-explain-mark{font-size:.78em;margin-left:4px;color:var(--muted);vertical-align:super}
+.pension-explain-formula{margin:0 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--paper);font-size:13px;line-height:1.55}
+.pension-explain-rows{margin:0;display:grid;gap:0}
+.pension-explain-rows>div{display:grid;grid-template-columns:minmax(150px,34%) 1fr;gap:12px;padding:9px 2px;border-bottom:1px solid var(--line)}
+.pension-explain-rows dt{font-weight:700;font-size:12px;color:var(--muted)}
+.pension-explain-rows dd{margin:0;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.pension-lifestyle-tile{margin-bottom:12px}
+@media (max-width:640px){.pension-explain-rows>div{grid-template-columns:1fr;gap:3px}}

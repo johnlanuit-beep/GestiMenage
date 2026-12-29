@@ -1,9 +1,25 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.14.1",
+  "version_actuelle": "1.14.2",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.14.2",
+      "date": "2026-12-29",
+      "type": "evolution",
+      "titre": "Pension : chaque chiffre explique son calcul",
+      "resume": "La tuile Train de vie moyen dit exactement d'où elle vient, et chaque chiffre du prédictif foyer ouvre au clic une tuile de détail avec formule, valeurs d'entrée, hypothèses et source.",
+      "nouveautes": [
+        "Train de vie moyen détaillé : période de 24 mois et mois d'imputation retenus, opérations entrées et dépenses hors transferts, mois observés, dépenses totales divisées par les mois, minima et maxima en centiles, entrées et dépenses annuelles, cible manuelle si encodée.",
+        "Chiffres cliquables dans « Partir à quelle date ? » : pension par mois avec base encodée ou interpolée et indexation annuelle chiffrée, piliers ventilés par plan avec capital actuel, versements, rendement et capital projeté, total, taux de remplacement, foyer après, écart au train de vie et net encore à percevoir.",
+        "Tuile de détail légère et accessible : clic ou clavier, formule en langage clair, chaîne de calcul complète, malus/bonus appliqué ou seulement affiché, source et date des données, sans alourdir le tableau."
+      ],
+      "ameliorations": [
+        "Le détail piliers rapproche le total compté de l'équivalent officiel encodé et montre ce qui est informatif non compté."
+      ],
+      "correctifs": []
+    },
     {
       "version": "1.14.1",
       "date": "2026-12-29",

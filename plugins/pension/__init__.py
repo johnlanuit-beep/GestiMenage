@@ -16,7 +16,7 @@ from __future__ import annotations
 MANIFEST = {
     "id": "pension",
     "label": "Pension",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "core_requires": ">=1.6.0,<2.0.0",
     "description": (
         "Préparation de la pension par membre actif : guidance "

@@ -26,6 +26,9 @@ Formules (indicatives, hypothèses modifiables par dossier) :
 - trou éventuel : train de vie moyen moins pension totale ;
   capital indicatif pour le couvrir et épargne mensuelle pour
   l'atteindre d'ici la première date.
+- explicabilité : chaque chiffre du prédictif porte son détail
+  (formule, valeurs d'entrée, hypothèses, source et date), affiché
+  au clic dans une tuile de détail, sans alourdir le tableau.
 Aucun calcul officiel n'est reproduit : les montants de pension
 viennent de mypension.be ou de la saisie manuelle.
 """
@@ -104,6 +107,21 @@ def _money(value):
     return round(float(value or 0), 2)
 
 
+def _eur(value):
+    return f"{float(value or 0):,.2f} €".replace(",", " ").replace(".", ",")
+
+
+def _num(value, digits=2):
+    text = f"{float(value or 0):,.{digits}f}".replace(",", " ").replace(".", ",")
+    return text.rstrip("0").rstrip(",") if "," in text else text
+
+
+def _explain(title, formula, rows, note=""):
+    return {"title": title, "formula": formula,
+            "rows": [{"label": label, "value": value} for label, value in rows],
+            "note": note}
+
+
 def _parse_date(value, label):
     text = str(value or "").strip()[:10]
     if not text:
@@ -171,27 +189,76 @@ def percentile(values, pct):
     return _money(ordered[low] + (ordered[high] - ordered[low]) * (rank - low))
 
 
-def lifestyle(monthly_expenses, monthly_incomes, target=0):
-    """Train de vie du foyer depuis les opérations réelles."""
+def lifestyle(monthly_expenses, monthly_incomes, target=0, periods=None,
+              window_months=24):
+    """Train de vie du foyer depuis les opérations réelles.
+
+    ``periods`` nomme les mois d'imputation retenus (AAAA-MM) pour
+    que la tuile puisse dire exactement d'où vient le chiffre.
+    """
     expenses = [float(v) for v in monthly_expenses if v is not None]
     incomes = [float(v) for v in monthly_incomes if v is not None]
+    periods = [str(p) for p in (periods or [])]
     average_expense = _money(sum(expenses) / len(expenses)) if expenses else 0.0
+    average_income = _money(sum(incomes) / len(incomes)) if incomes else 0.0
+    target_monthly = _money(target) if target else average_expense
+    months_with_expenses = sum(1 for v in expenses if v > 0)
+    months_with_incomes = sum(1 for v in incomes if v > 0)
+    period_label = (f"{periods[0]} → {periods[-1]}" if len(periods) > 1
+                    else periods[0] if periods else "aucun mois avec opérations")
+    rows = [
+        ("Période retenue", f"{window_months} derniers mois, mois d'imputation "
+                            f"des opérations ({period_label})"),
+        ("Opérations prises en compte",
+         "Entrées et dépenses réelles du foyer, transferts entre comptes exclus"),
+        ("Mois observés", f"{len(expenses)} mois dans la fenêtre, dont "
+                          f"{months_with_expenses} avec dépenses et "
+                          f"{months_with_incomes} avec entrées"),
+        ("Dépenses totales de la période", _eur(sum(expenses))),
+        ("Train de vie moyen",
+         f"{_eur(sum(expenses))} ÷ {len(expenses)} mois = {_eur(average_expense)}/mois"
+         if expenses else "Aucune dépense observée"),
+        ("Minima (25e centile des mois)", f"{_eur(percentile(expenses, 25))}/mois"),
+        ("Maxima (75e centile des mois)", f"{_eur(percentile(expenses, 75))}/mois"),
+        ("Entrées moyennes", f"{_eur(average_income)}/mois, soit "
+                             f"{_eur(average_income * 12)}/an"),
+        ("Dépenses moyennes annuelles", f"{_eur(average_expense * 12)}/an"),
+        ("Cible retenue dans le prédictif",
+         f"{_eur(target_monthly)}/mois"
+         + (" (cible manuelle encodée dans le dossier, elle remplace la moyenne)"
+            if target else " (la moyenne réelle, aucune cible manuelle encodée)")),
+    ]
     return {
         "months_observed": len(expenses),
-        "average_income_monthly": _money(sum(incomes) / len(incomes)) if incomes else 0.0,
+        "months_with_expenses": months_with_expenses,
+        "months_with_incomes": months_with_incomes,
+        "window_months": window_months,
+        "period_start": periods[0] if periods else "",
+        "period_end": periods[-1] if periods else "",
+        "total_expenses": _money(sum(expenses)),
+        "total_incomes": _money(sum(incomes)),
+        "average_income_monthly": average_income,
         "average_expense_monthly": average_expense,
         "min_expense_monthly": percentile(expenses, 25),
         "max_expense_monthly": percentile(expenses, 75),
-        "annual_income_average": _money(
-            (sum(incomes) / len(incomes) * 12) if incomes else 0),
+        "annual_income_average": _money(average_income * 12),
         "annual_expense_average": _money(average_expense * 12),
-        "target_monthly": _money(target) if target else average_expense,
+        "target_monthly": target_monthly,
         "target_is_manual": bool(target),
+        "explanation": _explain(
+            "Train de vie moyen — d'où vient ce chiffre ?",
+            "Moyenne des dépenses mensuelles réelles du foyer sur la "
+            "fenêtre retenue, transferts exclus ; minima et maxima "
+            "sont les 25e et 75e centiles des mois observés.",
+            rows,
+            "Un mois sans opération encodée compte pour 0 dans la "
+            "moyenne : un historique incomplet tire donc le train de "
+            "vie vers le bas. La cible manuelle du dossier, si elle "
+            "est encodée, remplace la moyenne dans le prédictif."),
     }
 
-
-def pension_at(dossier, target: date, today: date):
-    """Pension mensuelle estimée à une date de départ.
+def pension_detail(dossier, target: date, today: date):
+    """Chaîne de calcul complète de la pension à une date de départ.
 
     Montant encodé pour la date choisie s'il existe, sinon
     interpolation linéaire première date → âge légal, puis
@@ -203,21 +270,46 @@ def pension_at(dossier, target: date, today: date):
     amount_first = float(dossier.get("pension_monthly_first") or 0)
     amount_legal = float(dossier.get("pension_monthly_legal") or 0)
     amount_chosen = float(dossier.get("pension_monthly_chosen") or 0)
+    detail = {"amount_first": _money(amount_first),
+              "amount_legal": _money(amount_legal),
+              "amount_chosen": _money(amount_chosen),
+              "interpolation_ratio": None, "interpolation_span_months": None,
+              "interpolation_done_months": None}
     if chosen and target == chosen and amount_chosen:
         base = amount_chosen
+        detail["base_origin"] = "montant encodé pour la date choisie"
     elif first and legal and legal > first and amount_first and amount_legal:
         span = months_between(first, legal)
         done = months_between(first, target) if target > first else 0
         ratio = min(1.0, done / span) if span else 1.0
         base = amount_first + (amount_legal - amount_first) * ratio
+        detail.update(base_origin="interpolation linéaire première date → âge légal",
+                      interpolation_ratio=round(ratio, 4),
+                      interpolation_span_months=span,
+                      interpolation_done_months=min(done, span))
     elif legal and target >= legal and amount_legal:
         base = amount_legal
+        detail["base_origin"] = "montant encodé à l'âge légal"
     else:
         base = amount_first or amount_legal
+        detail["base_origin"] = ("montant encodé à la première date"
+                                 if amount_first else
+                                 "montant encodé à l'âge légal"
+                                 if amount_legal else
+                                 "aucun montant encodé (estimation officielle "
+                                 "pas encore disponible ou non recopiée)")
     years = months_between(today, target) / 12.0
-    indexed = base * (1 + float(dossier.get("pension_index_pct") or 0) / 100.0) ** years
-    return _money(indexed)
+    index_pct = float(dossier.get("pension_index_pct") or 0)
+    factor = (1 + index_pct / 100.0) ** years
+    detail.update(base_monthly=_money(base), index_pct=index_pct,
+                  index_years=round(years, 2), index_factor=round(factor, 4),
+                  indexed_monthly=_money(base * factor))
+    return detail
 
+
+def pension_at(dossier, target: date, today: date):
+    """Pension mensuelle estimée à une date de départ, indexée."""
+    return pension_detail(dossier, target, today)["indexed_monthly"]
 
 def counting_mode(pilier):
     """Mode explicite, avec le défaut prudent des anciens piliers."""
@@ -243,10 +335,21 @@ def pilier_projection(dossier, pilier, months):
     annuity = _money(pilier.get("monthly_income") or 0)
     counted = annuity if mode == "rente" else capital_monthly if mode == "capital" else 0.0
     informative = capital_monthly if mode == "rente" else annuity if mode == "capital" else _money(capital_monthly + annuity)
+    capital_now = _money(pilier.get("capital") or 0)
+    contribution = _money(pilier.get("monthly_contribution") or 0)
+    contributions_total = _money(contribution * max(0, months))
     return {
         "id": pilier.get("id"), "label": pilier.get("label") or pilier.get("kind") or "Pilier",
         "kind": pilier.get("kind") or "", "counting_mode": mode,
         "counting_label": COUNTING_LABELS[mode],
+        "capital_now": capital_now,
+        "monthly_contribution": contribution,
+        "contributions_total": contributions_total,
+        "growth_amount": _money(capital_projected - capital_now - contributions_total),
+        "projection_months": max(0, months),
+        "return_pct": float(dossier.get("savings_return_pct") or 0),
+        "drawdown_years": max(5, int(dossier.get("drawdown_years") or 25)),
+        "notes": pilier.get("notes") or "",
         "capital_projected": capital_projected,
         "capital_monthly_indicative": capital_monthly,
         "annuity_monthly": annuity,
@@ -313,12 +416,121 @@ def conditions_summary(dossier, today):
     }
 
 
+def _source_rows(dossier):
+    return [("Source des chiffres", dossier.get("source") or "Manuel"),
+            ("Données officielles mises à jour le",
+             dossier.get("official_updated_at") or "non daté")]
+
+
+def _pension_explanation(dossier, label, target, detail, malus_bonus, pension):
+    rows = [
+        ("Montant encodé à la première date", f"{_eur(detail['amount_first'])}/mois"),
+        ("Montant encodé à l'âge légal", f"{_eur(detail['amount_legal'])}/mois"),
+    ]
+    if detail["amount_chosen"]:
+        rows.append(("Montant encodé à la date choisie",
+                     f"{_eur(detail['amount_chosen'])}/mois"))
+    rows.append(("Base retenue pour ce départ",
+                 f"{_eur(detail['base_monthly'])}/mois ({detail['base_origin']})"))
+    if detail["interpolation_ratio"] is not None:
+        rows.append(("Interpolation",
+                     f"{detail['interpolation_done_months']} mois écoulés sur "
+                     f"{detail['interpolation_span_months']} entre première date "
+                     f"et âge légal, soit {_num(detail['interpolation_ratio'] * 100, 1)} % "
+                     f"du chemin : {_eur(detail['amount_first'])} + "
+                     f"({_eur(detail['amount_legal'])} − {_eur(detail['amount_first'])}) "
+                     f"× {_num(detail['interpolation_ratio'], 4)}"))
+    rows.append(("Indexation jusqu'au départ",
+                 f"{_eur(detail['base_monthly'])} × (1 + {_num(detail['index_pct'])} %) "
+                 f"puissance {_num(detail['index_years'])} ans "
+                 f"(facteur {_num(detail['index_factor'], 4)}) "
+                 f"= {_eur(detail['indexed_monthly'])}/mois"))
+    state = malus_bonus.get("state") or "non encodé"
+    applied = bool(dossier.get("malus_bonus_apply"))
+    rows.append(("Malus / bonus à cette date",
+                 f"{state}"
+                 + (f", {_num(malus_bonus['pct'])} % encodé" if malus_bonus.get("pct") else "")
+                 + (f", {_eur(malus_bonus['monthly'])}/mois encodé" if malus_bonus.get("monthly") else "")
+                 + (" — appliqué au prédictif sur votre choix explicite"
+                    if applied and (malus_bonus.get("pct") or malus_bonus.get("monthly"))
+                    else " — affiché seulement, non réappliqué pour éviter un double comptage")))
+    if applied and (malus_bonus.get("applied_monthly") or malus_bonus.get("pct_impact_monthly")):
+        rows.append(("Impact malus/bonus appliqué",
+                     f"{_eur(malus_bonus.get('applied_monthly') or 0)} + "
+                     f"{_eur(malus_bonus.get('pct_impact_monthly') or 0)} (part en %)"))
+    rows.append(("Pension retenue dans le tableau", f"{_eur(pension)}/mois"))
+    rows += _source_rows(dossier)
+    return _explain(
+        f"Pension / mois — départ {label.lower()} ({target.isoformat()})",
+        "Base encodée (ou interpolée entre première date et âge "
+        "légal), indexée chaque année jusqu'au départ, malus/bonus "
+        "seulement s'il est appliqué sur choix explicite.",
+        rows,
+        "L'indexation est une hypothèse modifiable du dossier : elle "
+        "projette le montant encodé en euros du départ, ce n'est pas "
+        "un calcul officiel. Si le site officiel ne donne pas encore "
+        "d'estimation, la base vaut 0 et ce chiffre reste à compléter.")
+
+
+def _piliers_explanation(dossier, label, target, projections, counted,
+                         informative, official, gap, capital_projected):
+    rows = []
+    for proj in projections:
+        rows.append((
+            f"{proj['label']} ({proj['kind'] or 'pilier'})",
+            f"capital actuel {_eur(proj['capital_now'])}"
+            + (f" + versements {_eur(proj['monthly_contribution'])}/mois × "
+               f"{proj['projection_months']} mois = {_eur(proj['contributions_total'])}"
+               if proj["monthly_contribution"] else " + aucun versement encodé")
+            + f", rendement prudent {_num(proj['return_pct'])} %/an pendant "
+              f"{proj['projection_months']} mois (intérêts composés mensuels, "
+              f"gain projeté {_eur(proj['growth_amount'])})"
+            + f" → capital projeté au départ {_eur(proj['capital_projected'])}"))
+        rows.append((
+            f"  ↳ lecture retenue : {proj['counting_label']}",
+            f"compté {_eur(proj['counted_monthly'])}/mois · informatif non compté "
+            f"{_eur(proj['informative_monthly'])}/mois (rente encodée "
+            f"{_eur(proj['annuity_monthly'])}/mois ; capital projeté étalé sur "
+            f"{proj['drawdown_years']} ans = {_eur(proj['capital_projected'])} ÷ "
+            f"{proj['drawdown_years'] * 12} mois = "
+            f"{_eur(proj['capital_monthly_indicative'])}/mois)"
+            + (f" · équivalent officiel de ce pilier "
+               f"{_eur(proj['official_equivalent_monthly'])}/mois"
+               if proj["official_equivalent_monthly"] else "")))
+    if not projections:
+        rows.append(("Piliers encodés", "aucun pilier complémentaire dans le dossier"))
+    rows.append(("Capital projeté total (tous piliers)",
+                 f"{_eur(capital_projected)} — somme des capitaux projetés "
+                 "ci-dessus, chaque pilier projeté séparément"))
+    rows.append(("Total compté dans le tableau",
+                 f"{_eur(counted)}/mois — une seule lecture par pilier, "
+                 "jamais rente + capital étalé du même plan"))
+    rows.append(("Informatif non compté", f"{_eur(informative)}/mois"))
+    if official:
+        rows.append(("Équivalent officiel encodé",
+                     f"{_eur(official)}/mois · écart avec le total compté : "
+                     f"{'+' if gap >= 0 else ''}{_eur(gap)}/mois"))
+    rows += _source_rows(dossier)
+    return _explain(
+        f"Piliers / mois — départ {label.lower()} ({target.isoformat()})",
+        "Chaque pilier (assurance groupe, épargne pension, rente, "
+        "épargne libre) est projeté jusqu'au départ, puis lu d'une "
+        "seule façon : rente encodée comptée ou capital projeté "
+        "étalé compté, l'autre lecture reste informative.",
+        rows,
+        "Le capital projeté vient du capital actuel encodé, des "
+        "versements mensuels encodés et du rendement prudent "
+        "modifiable du dossier. Sans versement encodé pour un plan "
+        "actif, la projection reste sous l'estimation de l'organisme.")
+
+
 def scenario(dossier, piliers, life, label, target, today, other_income):
     if target is None:
         return None
     months = months_between(today, target)
     net = float(dossier.get("current_net_monthly") or 0)
-    pension_base = pension_at(dossier, target, today)
+    detail = pension_detail(dossier, target, today)
+    pension_base = detail["indexed_monthly"]
     malus_bonus = malus_bonus_for(dossier, label)
     # L'impact % n'est appliqué que si le gestionnaire l'a demandé
     # explicitement, pour ne pas le compter deux fois quand le
@@ -338,6 +550,87 @@ def scenario(dossier, piliers, life, label, target, today, other_income):
     total_monthly = _money(pension + piliers_counted)
     household_after = _money(other_income + total_monthly)
     target_lifestyle = life["target_monthly"]
+    explanations = {
+        "pension": _pension_explanation(dossier, label, target, detail,
+                                        malus_bonus, pension),
+        "piliers": _piliers_explanation(
+            dossier, label, target, projections, piliers_counted,
+            piliers_informative, official_equivalent,
+            _money(piliers_counted - official_equivalent) if official_equivalent else 0,
+            capital_projected),
+        "total": _explain(
+            f"Total / mois — départ {label.lower()}",
+            "Pension mensuelle + piliers comptés, rien d'autre.",
+            [("Pension", f"{_eur(pension)}/mois"),
+             ("Piliers comptés", f"{_eur(piliers_counted)}/mois"),
+             ("Total", f"{_eur(pension)} + {_eur(piliers_counted)} "
+                       f"= {_eur(total_monthly)}/mois")],
+            "Les autres entrées du foyer ne sont pas dans ce total : "
+            "elles apparaissent dans « Foyer après »."),
+        "replacement": _explain(
+            f"Taux de remplacement — départ {label.lower()}",
+            "Total pension + piliers comptés, rapporté au net mensuel "
+            "actuel du membre.",
+            [("Total pension + piliers", f"{_eur(total_monthly)}/mois"),
+             ("Net mensuel actuel", f"{_eur(net)}/mois"
+              + (" (fiche membre, primes lissées)" if dossier.get("net_from_member")
+                 else " (encodé dans le dossier)")),
+             ("Taux", f"{_eur(total_monthly)} ÷ {_eur(net)} = "
+                      f"{_num(100 * total_monthly / net, 1)} %"
+                      if net else "net actuel non encodé, taux non calculable"),
+             ("Perte de revenu mensuelle",
+              f"{_eur(net)} − {_eur(total_monthly)} = {_eur(net - total_monthly)}/mois"
+              if net else "—")],
+            "Hors autres entrées du foyer et hors pension légale si "
+            "son estimation n'est pas encore encodée."),
+        "household": _explain(
+            f"Foyer après — départ {label.lower()}",
+            "Autres entrées moyennes du foyer + total pension et "
+            "piliers comptés du membre.",
+            [("Entrées moyennes du foyer",
+              f"{_eur(life['average_income_monthly'])}/mois "
+              f"({life['months_observed']} mois observés, transferts exclus)"),
+             ("Moins le net actuel du membre", f"− {_eur(net)}/mois"),
+             ("Autres entrées retenues", f"{_eur(other_income)}/mois"),
+             ("Plus pension + piliers comptés", f"+ {_eur(total_monthly)}/mois"),
+             ("Foyer après", f"{_eur(other_income)} + {_eur(total_monthly)} "
+                             f"= {_eur(household_after)}/mois")],
+            "Les autres entrées sont supposées continuer au même "
+            "rythme moyen : si le conjoint part aussi à la pension, "
+            "créez son dossier pour comparer."),
+        "balance": _explain(
+            f"Écart vs train de vie — départ {label.lower()}",
+            "Foyer après moins la cible de train de vie retenue.",
+            [("Foyer après", f"{_eur(household_after)}/mois"),
+             ("Cible de train de vie",
+              f"{_eur(target_lifestyle)}/mois"
+              + (" (cible manuelle du dossier)" if life["target_is_manual"]
+                 else f" (moyenne réelle, {life['months_observed']} mois observés)")),
+             ("Écart", f"{_eur(household_after)} − {_eur(target_lifestyle)} "
+                       f"= {'+' if household_after - target_lifestyle >= 0 else ''}"
+                       f"{_eur(household_after - target_lifestyle)}/mois"),
+             ("Minima / maxima du train de vie",
+              f"{_eur(life['min_expense_monthly'])} / "
+              f"{_eur(life['max_expense_monthly'])} par mois "
+              "(25e et 75e centiles)")],
+            "Positif : le foyer couvre la cible en ordre de grandeur. "
+            "Négatif : trou mensuel à couvrir par un pilier, une "
+            "épargne ou un départ plus tardif."),
+        "salary": _explain(
+            f"Net encore à percevoir — départ {label.lower()}",
+            "Net mensuel actuel projeté mois par mois jusqu'au "
+            "départ, revalorisé chaque année.",
+            [("Net mensuel actuel", f"{_eur(net)}/mois"),
+             ("Mois jusqu'au départ", f"{months} mois ({_num(months / 12.0, 1)} ans)"),
+             ("Revalorisation hypothèse",
+              f"+{_num(dossier.get('salary_growth_pct') or 0)} %/an, "
+              "appliquée par palier de 12 mois"),
+             ("Somme projetée",
+              _eur(salary_still_to_receive(net, months,
+                                           dossier.get("salary_growth_pct") or 0)))],
+            "Ordre de grandeur avant pension, hors primes "
+            "exceptionnelles et changements de carrière."),
+    }
     return {
         "label": label,
         "date": target.isoformat(),
@@ -365,6 +658,7 @@ def scenario(dossier, piliers, life, label, target, today, other_income):
         "covers_min": household_after >= life["min_expense_monthly"] if life["min_expense_monthly"] else None,
         "covers_average": household_after >= life["average_expense_monthly"] if life["average_expense_monthly"] else None,
         "covers_max": household_after >= life["max_expense_monthly"] if life["max_expense_monthly"] else None,
+        "explanations": explanations,
     }
 
 
@@ -547,7 +841,9 @@ def create_blueprint(context):
         piliers = _piliers(db, item["id"])
         life = lifestyle(ctx.get("monthly_expenses", []),
                          ctx.get("monthly_incomes", []),
-                         item.get("lifestyle_target_monthly") or 0)
+                         item.get("lifestyle_target_monthly") or 0,
+                         ctx.get("monthly_periods", []),
+                         ctx.get("lifestyle_window_months") or 24)
         other_income = _money(max(
             0.0, life["average_income_monthly"] - item["current_net_monthly"]))
         today = date.today()
@@ -601,7 +897,9 @@ def create_blueprint(context):
             "accounts_total": _money(sum(
                 float(a.get("balance") or 0) for a in ctx.get("accounts", []))),
             "lifestyle": lifestyle(ctx.get("monthly_expenses", []),
-                                   ctx.get("monthly_incomes", [])),
+                                   ctx.get("monthly_incomes", []), 0,
+                                   ctx.get("monthly_periods", []),
+                                   ctx.get("lifestyle_window_months") or 24),
         }
 
     def _fields(db, data, current=None):

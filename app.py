@@ -14071,6 +14071,8 @@ def _module_pension_context(db: sqlite3.Connection) -> dict:
         "members": members,
         "monthly_incomes": [monthly[p]["income"] for p in periods],
         "monthly_expenses": [monthly[p]["expense"] for p in periods],
+        "monthly_periods": periods,
+        "lifestyle_window_months": 24,
         "loans": loans,
         "accounts": accounts,
     }
