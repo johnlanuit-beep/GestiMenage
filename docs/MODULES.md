@@ -420,7 +420,7 @@ gestion optimale.
   `fiscal_checklist`, `fiscal_depenses`, `fiscal_documents`,
   isolées par `household_id`, migrations douces idempotentes.
 
-## Plugin Pension (module 0.2.0)
+## Plugin Pension (module 0.2.1)
 
 Direction validée par John le 28 décembre 2026 : préparer la pension
 par membre actif, en préventif, sans reproduire le calcul officiel.
@@ -470,6 +470,15 @@ par membre actif, en préventif, sans reproduire le calcul officiel.
   impact sur le bilan du ménage, emprunts restant à solder et
   épargnes simulées prudemment (rendement affiché, capital étalé
   sur un nombre d'années modifiable).
+- **Explicabilité des chiffres** : tuile Train de vie moyen
+  détaillée (fenêtre 24 mois, mois d'imputation, opérations hors
+  transferts, mois observés, moyenne, centiles, cible manuelle) et
+  tuile de détail au clic sur chaque chiffre du prédictif (pension
+  base/interpolation/indexation, piliers ventilés avec capital
+  actuel, versements, rendement et capital projeté, total, taux de
+  remplacement, foyer après, écart), formule, valeurs d'entrée,
+  hypothèses, source et date, accessible clavier et lecteur
+  d'écran, sans alourdir le tableau.
 - **Avis préventifs indicatifs** : trou de revenu sans pilier avec
   capital indicatif et épargne mensuelle pour le couvrir, piliers
   existants mis en évidence, gain d'attendre, rappel annuel de

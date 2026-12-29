@@ -11,6 +11,7 @@
     const view = root.querySelector('[data-pension-root]') || root;
     const dialog = root.querySelector('[data-pension-dialog]');
     const pilierDialog = root.querySelector('[data-pension-pilier-dialog]');
+    const explainDialog = root.querySelector('[data-pension-explain-dialog]');
     const form = root.querySelector('[data-pension-form]');
     const pilierForm = root.querySelector('[data-pension-pilier-form]');
     const formError = root.querySelector('[data-pension-form-error]');
@@ -23,9 +24,32 @@
     let disposed = false, dossiers = [], archived = [], summary = {}, detail = null;
     let members = [], loans = [], situations = [], regimes = [], pilierKinds = [];
     let guidance = [], disclaimer = '', editingId = null, editingPilierId = null;
-    let filter = 'all';
+    let filter = 'all', lastExplainTrigger = null;
 
     const pct = v => v === null || v === undefined ? '—' : `${String(v).replace('.', ',')} %`;
+    function explainButton(attrs, content, label) {
+      return `<button type="button" class="pension-explain-btn" ${attrs}
+        aria-haspopup="dialog" aria-label="${escapeHtml(label)} — voir le détail du calcul"
+        title="Voir comment ce chiffre est calculé">${content}<span class="pension-explain-mark" aria-hidden="true">ⓘ</span></button>`;
+    }
+    function openExplain(explanation, trigger) {
+      if (!explanation || !explainDialog) return;
+      lastExplainTrigger = trigger || null;
+      root.querySelector('[data-pension-explain-title]').textContent = explanation.title || 'Détail du calcul';
+      root.querySelector('[data-pension-explain-body]').innerHTML = `
+        <p class="pension-explain-formula">${escapeHtml(explanation.formula || '')}</p>
+        <dl class="pension-explain-rows">${(explanation.rows || []).map(r =>
+          `<div><dt>${escapeHtml(r.label)}</dt><dd>${escapeHtml(r.value)}</dd></div>`).join('')}</dl>
+        ${explanation.note ? `<p class="module-card-note">${escapeHtml(explanation.note)}</p>` : ''}`;
+      if (typeof explainDialog.showModal === 'function' && !explainDialog.open) explainDialog.showModal();
+      const closeBtn = explainDialog.querySelector('[data-pension-explain-close]');
+      if (closeBtn) closeBtn.focus();
+    }
+    function closeExplain() {
+      if (explainDialog && explainDialog.open) explainDialog.close();
+      if (lastExplainTrigger && document.contains(lastExplainTrigger)) lastExplainTrigger.focus();
+      lastExplainTrigger = null;
+    }
     function heading(actions) {
       return `<div class="page-heading"><div>
         <p class="eyebrow">FISCALITÉ · OPTION PENSION</p><h1>Pension</h1>
@@ -47,19 +71,22 @@
       return `<div class="table-wrap"><table><thead><tr><th>DÉPART</th><th>DATE</th><th>DANS</th>
         <th>NET ENCORE À PERCEVOIR</th><th>PENSION / MOIS</th><th>PILIERS / MOIS</th>
         <th>TOTAL / MOIS</th><th>REMPLACEMENT</th><th>FOYER APRÈS</th><th>VS TRAIN DE VIE</th></tr></thead><tbody>
-        ${d.scenarios.map(s => `<tr><td><strong>${escapeHtml(s.label)}</strong></td>
+        ${d.scenarios.map((s, si) => `<tr><td><strong>${escapeHtml(s.label)}</strong></td>
           <td>${escapeHtml(fmtDate(s.date))}</td><td>${s.years_to_go} an(s)</td>
-          <td>${money(s.salary_still_to_receive)}</td><td>${money(s.pension_monthly)}</td>
-          <td><strong>${money(s.piliers_counted_monthly)}</strong> comptés<br>
+          <td>${explainButton(`data-pension-explain="${si}:salary"`, money(s.salary_still_to_receive), `Net encore à percevoir, ${s.label}`)}</td>
+          <td>${explainButton(`data-pension-explain="${si}:pension"`, money(s.pension_monthly), `Pension par mois, ${s.label}`)}</td>
+          <td>${explainButton(`data-pension-explain="${si}:piliers"`, `<strong>${money(s.piliers_counted_monthly)}</strong> comptés`, `Piliers par mois, ${s.label}`)}<br>
             <small>rentes comptées ${money(s.annuity_monthly)} · capital étalé compté ${money(s.capital_monthly)}<br>
             informatif non compté ${money(s.piliers_informative_monthly)} · capital projeté ${money(s.capital_projected)}
             ${s.official_equivalent_monthly ? `<br>équivalent officiel ${money(s.official_equivalent_monthly)} · écart ${s.official_equivalent_gap >= 0 ? '+' : ''}${money(s.official_equivalent_gap)}` : ''}
             ${s.malus_bonus && s.malus_bonus.state ? `<br>${escapeHtml(s.malus_bonus.state)}${s.malus_bonus.pct ? ` ${s.malus_bonus.pct} %` : ''}${s.malus_bonus.monthly ? ` · ${money(s.malus_bonus.monthly)}/mois encodé` : ''}` : ''}</small></td>
-          <td><strong>${money(s.total_monthly)}</strong></td><td>${pct(s.replacement_rate)}</td>
-          <td>${money(s.household_income_after)}</td>
-          <td>${s.household_balance_vs_lifestyle >= 0 ? '+' : ''}${money(s.household_balance_vs_lifestyle)}
+          <td>${explainButton(`data-pension-explain="${si}:total"`, `<strong>${money(s.total_monthly)}</strong>`, `Total par mois, ${s.label}`)}</td>
+          <td>${explainButton(`data-pension-explain="${si}:replacement"`, pct(s.replacement_rate), `Taux de remplacement, ${s.label}`)}</td>
+          <td>${explainButton(`data-pension-explain="${si}:household"`, money(s.household_income_after), `Foyer après, ${s.label}`)}</td>
+          <td>${explainButton(`data-pension-explain="${si}:balance"`, `${s.household_balance_vs_lifestyle >= 0 ? '+' : ''}${money(s.household_balance_vs_lifestyle)}`, `Écart vs train de vie, ${s.label}`)}
             <br><small>${s.covers_average ? 'couvre la moyenne' : 'sous la moyenne'}${s.covers_min ? ' · couvre le minima' : ''}${s.covers_max ? ' · couvre le maxima' : ''}</small></td></tr>`).join('')}
         </tbody></table></div>
+        <p class="module-card-note">Chaque chiffre marqué <span aria-hidden="true">ⓘ</span> est cliquable : la tuile de détail montre la formule, les valeurs d'entrée, les hypothèses et la source.</p>
         ${d.scenarios.map(s => s.piliers_detail && s.piliers_detail.length ? `<p class="module-card-note"><strong>${escapeHtml(s.label)} — détail des piliers :</strong>
           ${s.piliers_detail.map(p => `${escapeHtml(p.label)} : ${escapeHtml(p.counting_label.toLowerCase())}, compté ${money(p.counted_monthly)}/mois, informatif ${money(p.informative_monthly)}/mois (capital projeté ${money(p.capital_projected)}, capital étalé indicatif ${money(p.capital_monthly_indicative)}/mois, rente ${money(p.annuity_monthly)}/mois${p.official_equivalent_monthly ? `, équivalent officiel ${money(p.official_equivalent_monthly)}/mois` : ''})`).join(' · ')}</p>` : '').join('')}`;
     }
@@ -126,7 +153,7 @@
         <div class="loan-summary module-summary" aria-label="Résumé Pension">
           <article class="loan-stat"><span>DOSSIERS ACTIFS</span><strong>${summary.dossiers || 0}</strong><small>par membre actif du foyer</small></article>
           <article class="loan-stat"><span>PREMIÈRE DATE LA PLUS PROCHE</span><strong>${summary.next_first_date ? escapeHtml(fmtDate(summary.next_first_date)) : '—'}</strong><small>${escapeHtml(summary.next_first_member || 'aucune date encodée')}</small></article>
-          <article class="loan-stat"><span>TRAIN DE VIE MOYEN</span><strong>${money(life.average_expense_monthly || 0)}/mois</strong><small>minima ${money(life.min_expense_monthly || 0)} · maxima ${money(life.max_expense_monthly || 0)}</small></article>
+          <article class="loan-stat"><span>TRAIN DE VIE MOYEN</span><strong>${explainButton('data-pension-explain-lifestyle="summary"', `${money(life.average_expense_monthly || 0)}/mois`, 'Train de vie moyen du foyer')}</strong><small>minima ${money(life.min_expense_monthly || 0)} · maxima ${money(life.max_expense_monthly || 0)} · ${life.months_observed || 0} mois observés, transferts exclus</small></article>
           <article class="loan-stat"><span>À RAFRAÎCHIR</span><strong>${summary.refresh_due || 0}</strong><small>données MyPension de plus d’un an</small></article>
         </div>
         <section class="panel module-toolbar-panel"><div class="module-filter-tabs" role="tablist" aria-label="Filtrer les dossiers pension">
@@ -176,6 +203,14 @@
         <section class="panel"><div class="panel-heading"><div>
           <div class="section-kicker">PRÉDICTIF DU FOYER</div><h2>Partir à quelle date ?</h2></div>
           <span class="module-badge">Hypothèses modifiables dans le dossier</span></div>
+          <div class="module-card-figures fiscal-figures pension-lifestyle-tile">
+            <div><span>TRAIN DE VIE MOYEN</span><strong>${explainButton('data-pension-explain-lifestyle="detail"', `${money(life.average_expense_monthly || 0)}/mois`, 'Train de vie moyen du foyer')}</strong>
+              <small>dépenses réelles, ${life.months_observed || 0} mois observés${life.period_start ? ` (${escapeHtml(life.period_start)} → ${escapeHtml(life.period_end)})` : ''}, transferts exclus — cliquez pour le détail exact</small></div>
+            <div><span>MINIMA / MAXIMA</span><strong>${money(life.min_expense_monthly || 0)} / ${money(life.max_expense_monthly || 0)}</strong>
+              <small>25e et 75e centiles des mois observés</small></div>
+            <div><span>CIBLE RETENUE</span><strong>${money(life.target_monthly || 0)}/mois</strong>
+              <small>${life.target_is_manual ? 'cible manuelle du dossier' : 'moyenne réelle'}</small></div>
+          </div>
           <p class="module-card-note">Train de vie depuis les opérations réelles (${life.months_observed || 0} mois observés) :
             entrées moyennes ${money(life.average_income_monthly || 0)}/mois (${money(life.annual_income_average || 0)}/an),
             dépenses moyennes ${money(life.average_expense_monthly || 0)}/mois (${money(life.annual_expense_average || 0)}/an),
@@ -307,6 +342,21 @@
       showToast(message);
     }
     async function onClick(event) {
+      if (event.target.closest('[data-pension-explain-close]')) { closeExplain(); return; }
+      const explainBtn = event.target.closest('[data-pension-explain]');
+      if (explainBtn && detail) {
+        const [index, key] = explainBtn.dataset.pensionExplain.split(':');
+        const scenario = (detail.dossier.scenarios || [])[Number(index)];
+        if (scenario && scenario.explanations) openExplain(scenario.explanations[key], explainBtn);
+        return;
+      }
+      const lifestyleBtn = event.target.closest('[data-pension-explain-lifestyle]');
+      if (lifestyleBtn) {
+        const life = lifestyleBtn.dataset.pensionExplainLifestyle === 'detail' && detail
+          ? detail.dossier.lifestyle : summary.lifestyle;
+        if (life) openExplain(life.explanation, lifestyleBtn);
+        return;
+      }
       if (event.target.closest('[data-pension-new]')) { openDialog(null); return; }
       if (event.target.closest('[data-pension-close]')) { closeDialog(); return; }
       if (event.target.closest('[data-pension-pilier-close]')) { closePilier(); return; }
@@ -373,6 +423,7 @@
     if (pilierForm) pilierForm.addEventListener('submit', submitPilier);
     if (dialog) dialog.addEventListener('click', e => { if (e.target === dialog) closeDialog(); });
     if (pilierDialog) pilierDialog.addEventListener('click', e => { if (e.target === pilierDialog) closePilier(); });
+    if (explainDialog) explainDialog.addEventListener('click', e => { if (e.target === explainDialog) closeExplain(); });
 
     const subroute = String(context.subroute || '');
     const match = subroute.match(/^dossier\/(\d+)$/);
@@ -386,7 +437,7 @@
       <strong>Pension indisponible</strong><span>${escapeHtml(error.message)}</span>
       <button type="button" class="button button-quiet" data-pension-back>← Retour</button></div></section>`; });
     return function unmount() {
-      disposed = true; closeDialog(); closePilier();
+      disposed = true; closeDialog(); closePilier(); if (explainDialog && explainDialog.open) explainDialog.close();
       root.removeEventListener('click', onClick); root.removeEventListener('change', onChange);
       root.removeEventListener('keydown', onKeydown);
       if (form) form.removeEventListener('submit', submitDossier);

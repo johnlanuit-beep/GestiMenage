@@ -2149,10 +2149,95 @@ class ModulePensionTests(unittest.TestCase):
         self.assertIn("jours comptés", joined)
 
 
+    def test_explicabilite_chiffres_pension(self):
+        self._enable(True)
+        # Opérations réelles fictives : train de vie traçable.
+        for month, expense, income in (("2026-10", 3000, 6000),
+                                       ("2026-11", 4000, 6200),
+                                       ("2026-12", 5000, 6400)):
+            for kind, amount, category in (("expense", -expense, "Courses"),
+                                           ("income", income, "Salaire")):
+                response = self.client.post("/api/transactions", json={
+                    "date": f"{month}-15", "kind": kind, "amount": amount,
+                    "category": category, "label": f"Fictif {month}",
+                    "validated": True})
+                self.assertIn(response.status_code, (200, 201),
+                              response.get_data(as_text=True))
+        member = self._member(net=4950)
+        dossier = self._dossier(
+            member["id"], first_date="2039-10-01", legal_date="2043-10-01",
+            chosen_date="2041-10-01", pension_monthly_first=2400,
+            pension_monthly_legal=2525, pension_index_pct=1,
+            official_equivalent_monthly=1467,
+            malus_bonus_first="Sans malus")
+        self.client.post(
+            f"/api/modules/pension/dossiers/{dossier['id']}/piliers", json={
+                "kind": "Assurance groupe", "label": "Plan fictif",
+                "capital": 253600, "monthly_contribution": 0,
+                "monthly_income": 1345,
+                "official_equivalent_monthly": 1345})
+        detail = self.client.get(
+            f"/api/modules/pension/dossiers/{dossier['id']}").get_json()["dossier"]
+        life = detail["lifestyle"]
+        self.assertEqual(life["months_observed"], 3)
+        self.assertEqual(life["period_start"], "2026-10")
+        self.assertEqual(life["period_end"], "2026-12")
+        life_text = " ".join(r["label"] + " " + r["value"]
+                             for r in life["explanation"]["rows"])
+        for needle in ("24 derniers mois", "transferts entre comptes exclus",
+                       "12 000,00 € ÷ 3 mois", "25e centile", "75e centile",
+                       "Cible retenue"):
+            self.assertIn(needle, life_text)
+        first = next(s for s in detail["scenarios"] if s["label"] == "Première date")
+        self.assertEqual(set(first["explanations"]),
+                         {"pension", "piliers", "total", "replacement",
+                          "household", "balance", "salary"})
+        pension_text = " ".join(r["label"] + " " + r["value"]
+                                for r in first["explanations"]["pension"]["rows"])
+        for needle in ("2 400,00 €/mois", "Indexation jusqu'au départ",
+                       "(1 + 1 %)", "Sans malus", "MyPension recopié",
+                       "2026-12-28"):
+            self.assertIn(needle, pension_text)
+        # La base indexée explique l'écart avec le montant encodé.
+        self.assertGreater(first["pension_monthly"], 2400)
+        piliers_text = " ".join(r["label"] + " " + r["value"]
+                                for r in first["explanations"]["piliers"]["rows"])
+        for needle in ("Plan fictif (Assurance groupe)",
+                       "capital actuel 253 600,00 €",
+                       "rendement prudent 2 %/an", "capital projeté au départ",
+                       "Rente comptée, capital informatif",
+                       "jamais rente + capital étalé",
+                       "Équivalent officiel encodé"):
+            self.assertIn(needle, piliers_text)
+        self.assertEqual(first["piliers_counted_monthly"], 1345)
+        proj = first["piliers_detail"][0]
+        self.assertEqual(proj["capital_now"], 253600)
+        self.assertGreater(proj["growth_amount"], 0)
+        self.assertEqual(
+            round(proj["capital_now"] + proj["contributions_total"]
+                  + proj["growth_amount"], 2),
+            proj["capital_projected"])
+        # Fragment et script : tuile de détail accessible, démo consultable.
+        fragment = self.client.get("/api/modules/pension/view").get_data(as_text=True)
+        self.assertIn("data-pension-explain-dialog", fragment)
+        self.assertIn('aria-labelledby="pensionExplainTitle"', fragment)
+        script = self.client.get(
+            "/modules/pension/static/pension.js").get_data(as_text=True)
+        for needle in ("data-pension-explain", "aria-haspopup",
+                       "voir le détail du calcul", "data-pension-explain-lifestyle"):
+            self.assertIn(needle, script)
+        budget_app.app.config.update(DEMO_MODE=True)
+        listing = self.client.get("/api/modules/pension/dossiers")
+        self.assertEqual(listing.status_code, 200)
+        # Démo lecture seule : le détail reste consultable (même
+        # fragment et même script, aucune écriture requise).
+        self.assertIn("explanation", listing.get_json()["summary"]["lifestyle"])
+
+
     def test_formules_pures(self):
         from datetime import date
         from plugins.pension.routes import (
-            conditions_summary, counting_mode, lifestyle, months_between,
+            conditions_summary, counting_mode, lifestyle, months_between, pension_detail,
             monthly_saving_needed, pilier_projection, project_capital,
             salary_still_to_receive)
         self.assertEqual(months_between(date(2026, 12, 28), date(2027, 12, 28)), 12)
@@ -2169,6 +2254,14 @@ class ModulePensionTests(unittest.TestCase):
             {"label": "Fictif", "capital": 300000, "monthly_income": 1467}, 0)
         self.assertEqual(projection["counted_monthly"], 1467)
         self.assertEqual(projection["informative_monthly"], 1000)
+        detail = pension_detail(
+            {"first_date": "2039-10-01", "legal_date": "2043-10-01",
+             "pension_monthly_first": 2400, "pension_monthly_legal": 2525,
+             "pension_index_pct": 1},
+            date(2039, 10, 1), date(2026, 12, 29))
+        self.assertEqual(detail["base_monthly"], 2400)
+        self.assertEqual(detail["indexed_monthly"], 2724.64)
+        self.assertEqual(detail["index_years"], 12.75)
         summary = conditions_summary(
             {"career_counted_years": 42, "early_required_years": 42,
              "first_date": "2039-10-01"}, date(2026, 12, 29))
