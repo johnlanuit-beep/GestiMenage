@@ -50,12 +50,44 @@
         ${d.scenarios.map(s => `<tr><td><strong>${escapeHtml(s.label)}</strong></td>
           <td>${escapeHtml(fmtDate(s.date))}</td><td>${s.years_to_go} an(s)</td>
           <td>${money(s.salary_still_to_receive)}</td><td>${money(s.pension_monthly)}</td>
-          <td>${money(s.capital_monthly + s.annuity_monthly)}<br><small>capital projeté ${money(s.capital_projected)}</small></td>
+          <td><strong>${money(s.piliers_counted_monthly)}</strong> comptés<br>
+            <small>rentes comptées ${money(s.annuity_monthly)} · capital étalé compté ${money(s.capital_monthly)}<br>
+            informatif non compté ${money(s.piliers_informative_monthly)} · capital projeté ${money(s.capital_projected)}
+            ${s.official_equivalent_monthly ? `<br>équivalent officiel ${money(s.official_equivalent_monthly)} · écart ${s.official_equivalent_gap >= 0 ? '+' : ''}${money(s.official_equivalent_gap)}` : ''}
+            ${s.malus_bonus && s.malus_bonus.state ? `<br>${escapeHtml(s.malus_bonus.state)}${s.malus_bonus.pct ? ` ${s.malus_bonus.pct} %` : ''}${s.malus_bonus.monthly ? ` · ${money(s.malus_bonus.monthly)}/mois encodé` : ''}` : ''}</small></td>
           <td><strong>${money(s.total_monthly)}</strong></td><td>${pct(s.replacement_rate)}</td>
           <td>${money(s.household_income_after)}</td>
           <td>${s.household_balance_vs_lifestyle >= 0 ? '+' : ''}${money(s.household_balance_vs_lifestyle)}
             <br><small>${s.covers_average ? 'couvre la moyenne' : 'sous la moyenne'}${s.covers_min ? ' · couvre le minima' : ''}${s.covers_max ? ' · couvre le maxima' : ''}</small></td></tr>`).join('')}
-        </tbody></table></div>`;
+        </tbody></table></div>
+        ${d.scenarios.map(s => s.piliers_detail && s.piliers_detail.length ? `<p class="module-card-note"><strong>${escapeHtml(s.label)} — détail des piliers :</strong>
+          ${s.piliers_detail.map(p => `${escapeHtml(p.label)} : ${escapeHtml(p.counting_label.toLowerCase())}, compté ${money(p.counted_monthly)}/mois, informatif ${money(p.informative_monthly)}/mois (capital projeté ${money(p.capital_projected)}, capital étalé indicatif ${money(p.capital_monthly_indicative)}/mois, rente ${money(p.annuity_monthly)}/mois${p.official_equivalent_monthly ? `, équivalent officiel ${money(p.official_equivalent_monthly)}/mois` : ''})`).join(' · ')}</p>` : '').join('')}`;
+    }
+    function conditionsHtml(d) {
+      const c = d.conditions || {}, mb = c.malus_bonus || {};
+      const progress = c.progress_pct === null || c.progress_pct === undefined ? 0 : c.progress_pct;
+      const stateLabel = c.status === 'met' ? 'Condition remplie' : c.status === 'on_track' ? 'En cours, trajectoire suffisante' : c.status === 'at_risk' ? 'Condition à risque' : 'Conditions à encoder';
+      const aria = `Progression carrière pension : ${c.counted_years || 0} années comptabilisées sur ${c.required_years || 0} requises, ${progress} pour cent, ${stateLabel}. Reste ${c.remaining_years || 0} années. Projection à la première date : ${c.projected_years_at_first || 0} années.`;
+      const mbCell = (title, item) => `<div><span>${title}</span><strong>${escapeHtml((item && item.state) || 'Non encodé')}</strong>
+        <small>${item && item.pct ? `${item.pct} % · ` : ''}${item && item.monthly ? `${money(item.monthly)}/mois encodé` : 'impact non chiffré'}</small></div>`;
+      return `<section class="panel pension-conditions is-${escapeHtml(c.status || 'unknown')}">
+        <div class="panel-heading"><div><div class="section-kicker">MALUS, BONUS ET CONDITIONS</div>
+        <h2>Accès anticipé et compatibilité de carrière</h2></div>
+        <span class="module-badge ${c.status === 'met' || c.status === 'on_track' ? 'is-current' : 'is-upcoming'}">${escapeHtml(stateLabel)}</span></div>
+        <div class="pension-progress" role="progressbar" aria-label="${escapeHtml(aria)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}">
+          <span style="width:${Math.max(0, Math.min(100, progress))}%"></span></div>
+        <p class="module-card-note"><strong>${c.counted_years || 0} / ${c.required_years || 0} années comptabilisées</strong> (${progress} %) ·
+          reste ${c.remaining_years || 0} année(s) · projection à la première date ${c.projected_years_at_first || 0} année(s) ·
+          âge minimum anticipé ${c.early_min_age || '—'} ans · années compatibles ${c.compatible_years || 0} ·
+          jours comptés ${c.days_counted || 0}${c.days_expected_total ? ` / ${c.days_expected_total} attendus (${c.days_expected_per_year}/an, ${c.days_progress_pct} %)` : ''}.</p>
+        <div class="module-card-figures fiscal-figures">
+          ${mbCell('PREMIÈRE DATE', mb.first)}${mbCell('DATE CHOISIE', mb.chosen)}${mbCell('ÂGE LÉGAL', mb.legal)}
+          <div><span>PÉRIODES</span><strong>${c.assimilated_years || 0} an(s) assimilée(s)</strong>
+            <small>temps partiel ${c.part_time_years || 0} · maladie ${c.sickness_years || 0} · chômage ${c.unemployment_years || 0}</small></div>
+        </div>
+        <p class="module-card-note">Impact malus/bonus ${mb.apply_to_forecast ? '<strong>appliqué au prédictif</strong> parce que vous l’avez coché' : 'affiché seulement, <strong>non réappliqué</strong> au prédictif pour éviter un double comptage'}.
+        ${c.note ? escapeHtml(c.note) : 'Encodez les mentions officielles, par exemple « PAS DE MALUS », 63 ans et 42 ans travaillés.'}</p>
+      </section>`;
     }
     function adviceHtml(d) {
       return (d.advice || []).map(a => `<article class="fiscal-advice pension-advice is-${escapeHtml(a.kind || 'info')}">
@@ -140,6 +172,7 @@
               ${['À compléter', 'En suivi', 'À jour'].map(s => `<option ${s === d.status ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
             <button type="button" class="button button-quiet module-small-button" data-pension-archive="${d.id}" data-archived="${d.archived ? 1 : 0}" data-title="${escapeHtml(d.member_name)}" ${disabled}>${d.archived ? 'Désarchiver' : 'Archiver'}</button>
           </div></section>
+        ${conditionsHtml(d)}
         <section class="panel"><div class="panel-heading"><div>
           <div class="section-kicker">PRÉDICTIF DU FOYER</div><h2>Partir à quelle date ?</h2></div>
           <span class="module-badge">Hypothèses modifiables dans le dossier</span></div>
@@ -158,14 +191,18 @@
         <section class="panel"><div class="panel-heading"><div>
           <div class="section-kicker">PILIERS COMPLÉMENTAIRES</div><h2>Épargne pension, assurance groupe, rentes</h2></div>
           <button type="button" class="button button-quiet" data-pension-new-pilier ${disabled}>+ Ajouter</button></div>
-          ${d.piliers.length ? `<div class="table-wrap"><table><thead><tr><th>PILIER</th><th>CAPITAL</th><th>VERSEMENT</th><th>RENTE / MOIS</th><th></th></tr></thead><tbody>
+          ${d.piliers.length ? `<div class="table-wrap"><table><thead><tr><th>PILIER</th><th>CAPITAL</th><th>VERSEMENT</th><th>RENTE / MOIS</th><th>COMPTAGE PRÉDICTIF</th><th></th></tr></thead><tbody>
             ${d.piliers.map(p => `<tr><td><strong>${escapeHtml(p.label)}</strong><br><small>${escapeHtml(p.kind)}${p.notes ? ` · ${escapeHtml(p.notes)}` : ''}</small></td>
               <td>${money(p.capital)}</td><td>${money(p.monthly_contribution)}/mois</td><td>${money(p.monthly_income)}/mois</td>
+              <td><strong>${escapeHtml(p.counting_label || p.counting_mode || '')}</strong>
+                ${p.official_equivalent_monthly ? `<br><small>équivalent officiel ${money(p.official_equivalent_monthly)}/mois</small>` : ''}</td>
               <td class="align-right module-row-actions">
                 <button type="button" class="button button-quiet module-small-button" data-pension-edit-pilier="${p.id}" ${disabled}>Modifier</button>
                 <button type="button" class="button button-danger-soft module-small-button" data-pension-delete-pilier="${p.id}" ${disabled}>Supprimer</button>
               </td></tr>`).join('')}</tbody></table></div>`
             : '<div class="empty-state module-empty-inline"><strong>Aucun pilier encodé</strong><span>Épargne pension ou assurance complémentaire : c’est le palier qui couvre la perte de revenu.</span></div>'}
+          <p class="module-card-note"><strong>Un seul mode est compté par pilier</strong> : rente comptée avec capital informatif, ou capital étalé compté avec rente informative, ou informatif seulement. Les deux lectures ne sont jamais additionnées.
+            ${d.official_equivalent_monthly ? `Équivalent officiel total encodé : ${money(d.official_equivalent_monthly)}/mois, rapproché du total compté dans le prédictif.` : ''}</p>
           <p class="module-card-note">Épargnes et placements du foyer (comptes) : ${money((detail.accounts || []).reduce((sum, a) => sum + Number(a.balance || 0), 0))} au total, simulés prudemment via les piliers ci-dessus, sans exagération.</p></section>
         <section class="panel"><div class="panel-heading"><div>
           <div class="section-kicker">VENTILATION</div><h2>Emprunts à payer ou solder</h2></div></div>

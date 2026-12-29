@@ -2059,11 +2059,102 @@ class ModulePensionTests(unittest.TestCase):
         self.assertEqual(
             self.client.get("/api/modules/pension/dossiers").status_code, 200)
 
+    def test_piliers_sans_double_comptage_et_modes(self):
+        self._enable(True)
+        member = self._member()
+        dossier = self._dossier(member["id"], official_equivalent_monthly=1467)
+        for label, income in (("Plan A fictif", 39), ("Plan B fictif", 83),
+                              ("Plan C fictif", 1345)):
+            response = self.client.post(
+                f"/api/modules/pension/dossiers/{dossier['id']}/piliers", json={
+                    "kind": "Assurance groupe", "label": label,
+                    "capital": 100000, "monthly_income": income,
+                    "official_equivalent_monthly": income})
+            self.assertEqual(response.status_code, 201)
+            # Aucun mode fourni : défaut prudent rente, capital informatif.
+        detail = self.client.get(
+            f"/api/modules/pension/dossiers/{dossier['id']}").get_json()["dossier"]
+        legal = next(s for s in detail["scenarios"] if s["label"] == "Âge légal")
+        self.assertEqual(legal["piliers_counted_monthly"], 1467)
+        self.assertEqual(legal["annuity_monthly"], 1467)
+        self.assertEqual(legal["capital_monthly"], 0)
+        self.assertGreater(legal["piliers_informative_monthly"], 0)
+        self.assertEqual(legal["official_equivalent_gap"], 0)
+        self.assertTrue(all(p["counting_mode"] == "rente"
+                            for p in detail["piliers"]))
+        # Capital seul puis rente seule, puis changement de mode.
+        capital_only = self.client.post(
+            f"/api/modules/pension/dossiers/{dossier['id']}/piliers", json={
+                "kind": "Épargne pension", "label": "Capital seul fictif",
+                "capital": 30000}).get_json()["id"]
+        rente_only = self.client.post(
+            f"/api/modules/pension/dossiers/{dossier['id']}/piliers", json={
+                "kind": "Rente", "label": "Rente seule fictive",
+                "monthly_income": 100}).get_json()["id"]
+        detail = self.client.get(
+            f"/api/modules/pension/dossiers/{dossier['id']}").get_json()["dossier"]
+        modes = {p["id"]: p["counting_mode"] for p in detail["piliers"]}
+        self.assertEqual(modes[capital_only], "capital")
+        self.assertEqual(modes[rente_only], "rente")
+        changed = self.client.put(
+            f"/api/modules/pension/dossiers/{dossier['id']}/piliers/{rente_only}",
+            json={"counting_mode": "informatif"})
+        self.assertEqual(changed.status_code, 200)
+        detail = self.client.get(
+            f"/api/modules/pension/dossiers/{dossier['id']}").get_json()["dossier"]
+        legal = next(s for s in detail["scenarios"] if s["label"] == "Âge légal")
+        self.assertEqual(legal["annuity_monthly"], 1467)
+        self.assertGreater(legal["capital_monthly"], 0)
+        bad = self.client.post(
+            f"/api/modules/pension/dossiers/{dossier['id']}/piliers", json={
+                "kind": "Rente", "label": "Mode invalide",
+                "counting_mode": "les-deux"})
+        self.assertEqual(bad.status_code, 400)
+
+    def test_malus_bonus_conditions_progression_et_avis(self):
+        self._enable(True)
+        member = self._member()
+        dossier = self._dossier(
+            member["id"], malus_bonus_first="Malus",
+            malus_bonus_first_pct=-5, malus_bonus_first_monthly=-100,
+            malus_bonus_legal="Sans malus", early_min_age=63,
+            early_required_years=42, career_counted_years=14,
+            career_compatible_years=12, career_days_counted=2600,
+            career_days_expected_per_year=230, assimilated_years=1,
+            part_time_years=3, sickness_years=1, unemployment_years=2,
+            conditions_note="Années compatibles à vérifier (fictif).")
+        conditions = dossier["conditions"]
+        self.assertEqual(conditions["status"], "at_risk")
+        self.assertEqual(conditions["remaining_years"], 28)
+        self.assertGreater(conditions["progress_pct"], 33)
+        self.assertEqual(conditions["days_expected_total"], 2760)
+        titles = [a["title"] for a in dossier["advice"]]
+        self.assertIn("Condition de carrière à risque", titles)
+        self.assertIn("Malus évitable en attendant, à vérifier", titles)
+        first = next(s for s in dossier["scenarios"] if s["label"] == "Première date")
+        self.assertEqual(first["malus_bonus"]["state"], "Malus")
+        # Non appliqué par défaut : pas de double comptage.
+        self.assertEqual(first["pension_monthly"],
+                         first["pension_monthly_before_malus_bonus"])
+        updated = self.client.put(
+            f"/api/modules/pension/dossiers/{dossier['id']}",
+            json={"malus_bonus_apply": 1}).get_json()["dossier"]
+        first = next(s for s in updated["scenarios"] if s["label"] == "Première date")
+        self.assertLess(first["pension_monthly"],
+                        first["pension_monthly_before_malus_bonus"])
+        guidance = self.client.get("/api/modules/pension/dossiers").get_json()["guidance"]
+        joined = " ".join(step["detail"] for step in guidance)
+        self.assertIn("PAS DE MALUS", joined)
+        self.assertIn("63 ans et 42 ans", joined)
+        self.assertIn("jours comptés", joined)
+
+
     def test_formules_pures(self):
         from datetime import date
         from plugins.pension.routes import (
-            lifestyle, months_between, monthly_saving_needed,
-            project_capital, salary_still_to_receive)
+            conditions_summary, counting_mode, lifestyle, months_between,
+            monthly_saving_needed, pilier_projection, project_capital,
+            salary_still_to_receive)
         self.assertEqual(months_between(date(2026, 12, 28), date(2027, 12, 28)), 12)
         self.assertEqual(salary_still_to_receive(3000, 12, 0), 36000)
         self.assertGreater(salary_still_to_receive(3000, 24, 2), 72000)
@@ -2072,6 +2163,17 @@ class ModulePensionTests(unittest.TestCase):
         life = lifestyle([2000, 3000, 4000, 5000], [4000, 4200])
         self.assertEqual(life["average_expense_monthly"], 3500)
         self.assertLess(life["min_expense_monthly"], life["max_expense_monthly"])
+        self.assertEqual(counting_mode({"capital": 1000, "monthly_income": 50}), "rente")
+        projection = pilier_projection(
+            {"savings_return_pct": 0, "drawdown_years": 25},
+            {"label": "Fictif", "capital": 300000, "monthly_income": 1467}, 0)
+        self.assertEqual(projection["counted_monthly"], 1467)
+        self.assertEqual(projection["informative_monthly"], 1000)
+        summary = conditions_summary(
+            {"career_counted_years": 42, "early_required_years": 42,
+             "first_date": "2039-10-01"}, date(2026, 12, 29))
+        self.assertEqual(summary["status"], "met")
+        self.assertEqual(summary["progress_pct"], 100)
 
 
 if __name__ == "__main__":

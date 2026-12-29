@@ -420,7 +420,7 @@ gestion optimale.
   `fiscal_checklist`, `fiscal_depenses`, `fiscal_documents`,
   isolées par `household_id`, migrations douces idempotentes.
 
-## Plugin Pension (module 0.1.0)
+## Plugin Pension (module 0.2.0)
 
 Direction validée par John le 28 décembre 2026 : préparer la pension
 par membre actif, en préventif, sans reproduire le calcul officiel.
@@ -441,12 +441,27 @@ par membre actif, en préventif, sans reproduire le calcul officiel.
   gestion complète créer/modifier/supprimer/archiver.
 - **Guidance pas à pas** vers mypension.be : l'utilisateur se
   connecte lui-même avec itsme, recopie première date, montant
-  estimé et carrière champ par champ. Aucune connexion automatique,
+  estimé, mention malus/bonus (ex. « PAS DE MALUS »), conditions
+  (ex. 63 ans et 42 ans travaillés), années compatibles et jours
+  attendus, champ par champ. Aucune connexion automatique,
   aucun code itsme demandé ou stocké ; encodage manuel complet
   toujours possible.
 - **Piliers complémentaires** : épargne pension, assurance groupe,
   assurance complémentaire, rente, épargne libre — capital,
-  versement mensuel, rente mensuelle, gestion complète.
+  versement mensuel, rente mensuelle, gestion complète. Chaque
+  pilier a un **mode de comptage explicite** : rente comptée
+  (capital informatif), capital étalé compté (rente informative)
+  ou informatif seulement ; jamais les deux additionnés. Défaut
+  prudent des piliers existants : rente comptée si une rente est
+  encodée, sinon capital étalé. Équivalent officiel encodable et
+  rapproché du total compté.
+- **Malus, bonus et conditions** : mentions et impacts signés
+  (% et €/mois) à la première date, à la date choisie et à l'âge
+  légal, appliqués au prédictif seulement sur choix explicite ;
+  âge minimum et années requises, années comptabilisées et
+  compatibles, jours comptés et attendus par année, périodes
+  assimilées, temps partiel, maladie, chômage, progression
+  visuelle et avis condition à risque / malus évitable / bonus.
 - **Prédictif du foyer** : somme nette encore à percevoir jusqu'à
   chaque date (revalorisation annuelle), train de vie depuis les
   opérations réelles (moyenne, minima 25e centile, maxima 75e

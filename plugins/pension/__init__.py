@@ -16,7 +16,7 @@ from __future__ import annotations
 MANIFEST = {
     "id": "pension",
     "label": "Pension",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "core_requires": ">=1.6.0,<2.0.0",
     "description": (
         "Préparation de la pension par membre actif : guidance "
@@ -73,6 +73,28 @@ def init_schema(db) -> None:
             savings_return_pct REAL NOT NULL DEFAULT 2,
             lifestyle_target_monthly REAL NOT NULL DEFAULT 0,
             drawdown_years INTEGER NOT NULL DEFAULT 25,
+            official_equivalent_monthly REAL NOT NULL DEFAULT 0,
+            malus_bonus_first TEXT NOT NULL DEFAULT '',
+            malus_bonus_first_pct REAL NOT NULL DEFAULT 0,
+            malus_bonus_first_monthly REAL NOT NULL DEFAULT 0,
+            malus_bonus_chosen TEXT NOT NULL DEFAULT '',
+            malus_bonus_chosen_pct REAL NOT NULL DEFAULT 0,
+            malus_bonus_chosen_monthly REAL NOT NULL DEFAULT 0,
+            malus_bonus_legal TEXT NOT NULL DEFAULT '',
+            malus_bonus_legal_pct REAL NOT NULL DEFAULT 0,
+            malus_bonus_legal_monthly REAL NOT NULL DEFAULT 0,
+            malus_bonus_apply INTEGER NOT NULL DEFAULT 0,
+            early_min_age REAL NOT NULL DEFAULT 0,
+            early_required_years REAL NOT NULL DEFAULT 0,
+            career_counted_years REAL NOT NULL DEFAULT 0,
+            career_compatible_years REAL NOT NULL DEFAULT 0,
+            career_days_counted REAL NOT NULL DEFAULT 0,
+            career_days_expected_per_year REAL NOT NULL DEFAULT 0,
+            assimilated_years REAL NOT NULL DEFAULT 0,
+            part_time_years REAL NOT NULL DEFAULT 0,
+            sickness_years REAL NOT NULL DEFAULT 0,
+            unemployment_years REAL NOT NULL DEFAULT 0,
+            conditions_note TEXT NOT NULL DEFAULT '',
             notes TEXT NOT NULL DEFAULT '',
             archived_at TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -87,12 +109,68 @@ def init_schema(db) -> None:
             capital REAL NOT NULL DEFAULT 0,
             monthly_contribution REAL NOT NULL DEFAULT 0,
             monthly_income REAL NOT NULL DEFAULT 0,
+            counting_mode TEXT NOT NULL DEFAULT '',
+            official_equivalent_monthly REAL NOT NULL DEFAULT 0,
             start_date TEXT NOT NULL DEFAULT '',
             end_date TEXT NOT NULL DEFAULT '',
             notes TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
+        """
+    )
+
+
+    # Migration douce des bases existantes : ajout des colonnes
+    # malus/bonus/conditions et du mode de comptage des piliers,
+    # sans perdre aucun chiffre déjà encodé.
+    additions = {
+        "pension_dossiers": {
+            "official_equivalent_monthly": "REAL NOT NULL DEFAULT 0",
+            "malus_bonus_first": "TEXT NOT NULL DEFAULT ''",
+            "malus_bonus_first_pct": "REAL NOT NULL DEFAULT 0",
+            "malus_bonus_first_monthly": "REAL NOT NULL DEFAULT 0",
+            "malus_bonus_chosen": "TEXT NOT NULL DEFAULT ''",
+            "malus_bonus_chosen_pct": "REAL NOT NULL DEFAULT 0",
+            "malus_bonus_chosen_monthly": "REAL NOT NULL DEFAULT 0",
+            "malus_bonus_legal": "TEXT NOT NULL DEFAULT ''",
+            "malus_bonus_legal_pct": "REAL NOT NULL DEFAULT 0",
+            "malus_bonus_legal_monthly": "REAL NOT NULL DEFAULT 0",
+            "malus_bonus_apply": "INTEGER NOT NULL DEFAULT 0",
+            "early_min_age": "REAL NOT NULL DEFAULT 0",
+            "early_required_years": "REAL NOT NULL DEFAULT 0",
+            "career_counted_years": "REAL NOT NULL DEFAULT 0",
+            "career_compatible_years": "REAL NOT NULL DEFAULT 0",
+            "career_days_counted": "REAL NOT NULL DEFAULT 0",
+            "career_days_expected_per_year": "REAL NOT NULL DEFAULT 0",
+            "assimilated_years": "REAL NOT NULL DEFAULT 0",
+            "part_time_years": "REAL NOT NULL DEFAULT 0",
+            "sickness_years": "REAL NOT NULL DEFAULT 0",
+            "unemployment_years": "REAL NOT NULL DEFAULT 0",
+            "conditions_note": "TEXT NOT NULL DEFAULT ''",
+        },
+        "pension_piliers": {
+            "counting_mode": "TEXT NOT NULL DEFAULT ''",
+            "official_equivalent_monthly": "REAL NOT NULL DEFAULT 0",
+        },
+    }
+    for table, columns in additions.items():
+        existing = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+        for column, definition in columns.items():
+            if column not in existing:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+    # Défaut prudent pour les piliers existants : si une rente est
+    # encodée, c'est elle qui est comptée (équivalent officiel) et
+    # le capital reste informatif ; sinon le capital étalé est compté.
+    db.execute(
+        """
+        UPDATE pension_piliers
+        SET counting_mode = CASE
+            WHEN monthly_income > 0 THEN 'rente'
+            WHEN capital > 0 OR monthly_contribution > 0 THEN 'capital'
+            ELSE 'informatif'
+        END
+        WHERE counting_mode = ''
         """
     )
 

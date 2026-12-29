@@ -25,7 +25,7 @@ import json
 import sqlite3
 from datetime import date, timedelta
 
-DEMO_SEED_VERSION = 5
+DEMO_SEED_VERSION = 6
 
 TABLES_TO_CLEAR = (
     "allocations", "transactions", "recurring", "month_balances",
@@ -1465,16 +1465,28 @@ def seed_demo(conn: sqlite3.Connection, today: date | None = None) -> dict:
             source="MyPension recopié", official_updated_at=today.isoformat(),
             salary_growth_pct=1, pension_index_pct=1, savings_return_pct=2,
             lifestyle_target_monthly=0, drawdown_years=25,
+            official_equivalent_monthly=210,
+            malus_bonus_first="Sans malus", malus_bonus_chosen="Sans malus",
+            malus_bonus_legal="Sans malus", malus_bonus_apply=0,
+            early_min_age=63, early_required_years=40,
+            career_counted_years=18, career_compatible_years=18,
+            career_days_counted=4050, career_days_expected_per_year=225,
+            assimilated_years=1, part_time_years=2, sickness_years=0,
+            unemployment_years=0,
+            conditions_note="Fictif : PAS DE MALUS, 63 ans et 40 ans requis, trajectoire suffisante.",
             notes="Données fictives de démonstration.")
         _insert(conn, "pension_piliers", household_id="demo",
                 dossier_id=camille_pension, kind="Épargne pension",
                 label="Épargne pension (fictif)", capital=12400,
                 monthly_contribution=85, monthly_income=0,
-                notes="Versement mensuel fictif.")
+                counting_mode="capital",
+                notes="Capital étalé compté, aucune rente encodée (fictif).")
         _insert(conn, "pension_piliers", household_id="demo",
                 dossier_id=camille_pension, kind="Assurance groupe",
                 label="Assurance groupe employeur (fictif)", capital=18900,
-                monthly_contribution=120, monthly_income=0)
+                monthly_contribution=120, monthly_income=210,
+                counting_mode="rente", official_equivalent_monthly=210,
+                notes="Rente comptée, capital seulement informatif (fictif).")
         thomas_pension = _insert(
             conn, "pension_dossiers", household_id="demo", member_id=thomas,
             member_name="Thomas Renard", status="En suivi",
@@ -1487,7 +1499,18 @@ def seed_demo(conn: sqlite3.Connection, today: date | None = None) -> dict:
             source="Manuel", official_updated_at="",
             salary_growth_pct=1, pension_index_pct=1, savings_return_pct=2,
             lifestyle_target_monthly=0, drawdown_years=25,
-            notes="Données fictives : aucun pilier, avis préventif attendu.")
+            malus_bonus_first="Malus", malus_bonus_first_pct=-8,
+            malus_bonus_first_monthly=-105,
+            malus_bonus_chosen="Malus", malus_bonus_chosen_pct=-4,
+            malus_bonus_chosen_monthly=-55,
+            malus_bonus_legal="Sans malus", malus_bonus_apply=0,
+            early_min_age=63, early_required_years=42,
+            career_counted_years=14, career_compatible_years=12,
+            career_days_counted=2600, career_days_expected_per_year=230,
+            assimilated_years=0, part_time_years=3, sickness_years=1,
+            unemployment_years=2,
+            conditions_note="Fictif : années compatibles et jours à vérifier, condition à risque.",
+            notes="Données fictives : aucun pilier, malus et condition à risque, avis préventifs attendus.")
     except Exception:
         pass
 

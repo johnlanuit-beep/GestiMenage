@@ -1,9 +1,28 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.14.0",
+  "version_actuelle": "1.14.1",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.14.1",
+      "date": "2026-12-29",
+      "type": "evolution",
+      "titre": "Pension : piliers sans double comptage, malus/bonus et conditions",
+      "resume": "Chaque pilier pension a un mode de comptage explicite, rente comptée ou capital étalé compté ou informatif seulement, et le dossier affiche malus, bonus et conditions de carrière avec progression.",
+      "nouveautes": [
+        "Piliers : un seul mode compté par pilier, l'autre lecture reste informative et visible ; défaut prudent rente comptée si une rente est encodée, sinon capital étalé ; équivalent officiel rapproché du total compté.",
+        "Section Malus, bonus et conditions : mentions aux trois dates, impacts % et €/mois signés, application au prédictif seulement sur choix explicite, âge minimum et années requises, années comptabilisées et compatibles, jours comptés et attendus, périodes assimilées, temps partiel, maladie et chômage.",
+        "Visuel de progression carrière avec état rempli, en cours ou à risque, et avis préventifs condition à risque, malus évitable et bonus possible.",
+        "Guidance MyPension enrichie : recopier aussi « PAS DE MALUS », les conditions type 63 ans et 42 ans travaillés, années compatibles et jours attendus."
+      ],
+      "ameliorations": [
+        "Démo : un dossier sans malus en trajectoire suffisante, un dossier avec malus et condition à risque."
+      ],
+      "correctifs": [
+        "Le prédictif n'additionne plus rente encodée et capital étalé du même pilier."
+      ]
+    },
     {
       "version": "1.14.0",
       "date": "2026-12-28",

@@ -15,10 +15,11 @@ Formules (indicatives, hypothèses modifiables par dossier) :
 - pension à la date choisie : montant encodé, sinon interpolation
   linéaire entre première date et âge légal, indexée de
   ``pension_index_pct`` par an jusqu'au départ ;
-- piliers : capital projeté au départ (rendement prudent
-  ``savings_return_pct``, versements mensuels), converti en revenu
-  mensuel indicatif étalé sur ``drawdown_years`` années, plus les
-  rentes mensuelles encodées ;
+- piliers : chaque pilier a UN mode de comptage explicite —
+  rente mensuelle encodée comptée (capital seulement informatif),
+  capital projeté étalé sur ``drawdown_years`` années compté
+  (rente seulement informative), ou informatif seulement. Les
+  deux lectures ne sont jamais additionnées ;
 - impact foyer : autres entrées du foyer (moyenne des entrées
   moins le net du membre) + pension totale, comparées au train
   de vie ;
@@ -45,6 +46,13 @@ REGIMES = ["Salarié", "Indépendant", "Fonctionnaire", "Mixte", "Autre"]
 SOURCES = ["Manuel", "MyPension recopié", "Mixte"]
 PILIER_KINDS = ["Épargne pension", "Assurance groupe",
                 "Assurance complémentaire", "Rente", "Épargne libre", "Autre"]
+COUNTING_MODES = ["rente", "capital", "informatif"]
+COUNTING_LABELS = {
+    "rente": "Rente comptée, capital informatif",
+    "capital": "Capital étalé compté, rente informative",
+    "informatif": "Informatif seulement, rien compté",
+}
+MALUS_BONUS_STATES = ["", "Sans malus", "Malus", "Bonus", "À confirmer"]
 DISCLAIMER = (
     "Estimations indicatives, en ordre de grandeur : GestiMénage ne "
     "reproduit pas le calcul officiel de la pension et ne promet "
@@ -66,7 +74,10 @@ GUIDANCE_STEPS = [
     {"title": "Lire la première date possible",
      "detail": "Dans « Ma pension » / l'estimation, repérez la "
                "première date à laquelle vous pouvez partir et la "
-               "date à l'âge légal. Recopiez-les dans le dossier."},
+               "date à l'âge légal. Recopiez aussi la mention "
+               "malus/bonus affichée (par exemple « PAS DE MALUS ») "
+               "et les conditions, par exemple 63 ans et 42 ans "
+               "travaillés pour la pension anticipée."},
     {"title": "Lire le montant estimé",
      "detail": "Notez le montant mensuel estimé à la première "
                "date et celui à l'âge légal. Ce sont des "
@@ -74,13 +85,18 @@ GUIDANCE_STEPS = [
     {"title": "Vérifier la carrière",
      "detail": "Parcourez « Ma carrière » : années prestées, "
                "périodes assimilées, éventuels trous. Notez les "
-               "années de carrière et tout point à régulariser."},
+               "années comptabilisées, les années compatibles, les "
+               "jours comptés et attendus par année, les périodes "
+               "assimilées, temps partiel, maladie et chômage : ce "
+               "sont eux qui influencent l'accès anticipé et le "
+               "malus ou bonus."},
     {"title": "Reporter et dater",
      "detail": "Enregistrez le dossier avec la source « MyPension "
                "recopié » et la date du jour : GestiMénage vous "
                "rappellera de rafraîchir dans un an. Sans confiance "
                "dans le site, l'encodage manuel complet reste "
-               "possible, champ par champ."},
+               "possible, champ par champ, malus, bonus et "
+               "conditions compris."},
 ]
 
 
@@ -203,20 +219,123 @@ def pension_at(dossier, target: date, today: date):
     return _money(indexed)
 
 
+def counting_mode(pilier):
+    """Mode explicite, avec le défaut prudent des anciens piliers."""
+    mode = str(pilier.get("counting_mode") or "").strip()
+    if mode in COUNTING_MODES:
+        return mode
+    if float(pilier.get("monthly_income") or 0) > 0:
+        return "rente"
+    if float(pilier.get("capital") or 0) > 0 or float(
+            pilier.get("monthly_contribution") or 0) > 0:
+        return "capital"
+    return "informatif"
+
+
+def pilier_projection(dossier, pilier, months):
+    """Les deux lectures d'un pilier, une seule comptée."""
+    mode = counting_mode(pilier)
+    capital_projected = project_capital(
+        pilier.get("capital"), pilier.get("monthly_contribution"), months,
+        dossier.get("savings_return_pct") or 0)
+    drawdown_months = max(12, int(dossier.get("drawdown_years") or 25) * 12)
+    capital_monthly = _money(capital_projected / drawdown_months)
+    annuity = _money(pilier.get("monthly_income") or 0)
+    counted = annuity if mode == "rente" else capital_monthly if mode == "capital" else 0.0
+    informative = capital_monthly if mode == "rente" else annuity if mode == "capital" else _money(capital_monthly + annuity)
+    return {
+        "id": pilier.get("id"), "label": pilier.get("label") or pilier.get("kind") or "Pilier",
+        "kind": pilier.get("kind") or "", "counting_mode": mode,
+        "counting_label": COUNTING_LABELS[mode],
+        "capital_projected": capital_projected,
+        "capital_monthly_indicative": capital_monthly,
+        "annuity_monthly": annuity,
+        "counted_monthly": _money(counted),
+        "informative_monthly": _money(informative),
+        "official_equivalent_monthly": _money(
+            pilier.get("official_equivalent_monthly") or 0),
+    }
+
+
+def malus_bonus_for(dossier, label):
+    suffix = {"Première date": "first", "Date choisie": "chosen",
+              "Âge légal": "legal"}.get(label, "")
+    if not suffix:
+        return {"state": "", "pct": 0.0, "monthly": 0.0, "applied_monthly": 0.0}
+    state = str(dossier.get(f"malus_bonus_{suffix}") or "")
+    pct = round(float(dossier.get(f"malus_bonus_{suffix}_pct") or 0), 2)
+    monthly = _money(dossier.get(f"malus_bonus_{suffix}_monthly") or 0)
+    return {"state": state, "pct": pct, "monthly": monthly,
+            "applied_monthly": monthly if dossier.get("malus_bonus_apply") else 0.0}
+
+
+def conditions_summary(dossier, today):
+    """Progression carrière/conditions, sans calcul officiel."""
+    counted = float(dossier.get("career_counted_years") or dossier.get("career_years") or 0)
+    required = float(dossier.get("early_required_years") or 0)
+    compatible = float(dossier.get("career_compatible_years") or 0)
+    days_counted = float(dossier.get("career_days_counted") or 0)
+    days_per_year = float(dossier.get("career_days_expected_per_year") or 0)
+    first = _as_date(dossier.get("first_date"))
+    years_to_first = round(months_between(today, first) / 12.0, 1) if first else 0.0
+    projected = round(counted + years_to_first, 1) if first else counted
+    remaining = _money(max(0.0, required - counted)) if required else 0.0
+    progress = round(min(100.0, 100 * counted / required), 1) if required else None
+    if not required:
+        status, label = "unknown", "Conditions à encoder"
+    elif counted >= required:
+        status, label = "met", "Condition de carrière remplie"
+    elif first and projected >= required:
+        status, label = "on_track", "En cours, trajectoire suffisante"
+    else:
+        status, label = "at_risk", "Condition à risque"
+    expected_days = _money(days_per_year * (compatible or counted)) if days_per_year else 0.0
+    days_progress = round(min(100.0, 100 * days_counted / expected_days), 1) if expected_days else None
+    return {
+        "early_min_age": float(dossier.get("early_min_age") or 0),
+        "required_years": required, "counted_years": counted,
+        "compatible_years": compatible, "remaining_years": remaining,
+        "progress_pct": progress, "projected_years_at_first": projected,
+        "years_to_first": years_to_first, "status": status, "status_label": label,
+        "days_counted": days_counted, "days_expected_per_year": days_per_year,
+        "days_expected_total": expected_days, "days_progress_pct": days_progress,
+        "assimilated_years": float(dossier.get("assimilated_years") or 0),
+        "part_time_years": float(dossier.get("part_time_years") or 0),
+        "sickness_years": float(dossier.get("sickness_years") or 0),
+        "unemployment_years": float(dossier.get("unemployment_years") or 0),
+        "note": dossier.get("conditions_note") or "",
+        "malus_bonus": {
+            "first": malus_bonus_for(dossier, "Première date"),
+            "chosen": malus_bonus_for(dossier, "Date choisie"),
+            "legal": malus_bonus_for(dossier, "Âge légal"),
+            "apply_to_forecast": bool(dossier.get("malus_bonus_apply")),
+        },
+    }
+
+
 def scenario(dossier, piliers, life, label, target, today, other_income):
     if target is None:
         return None
     months = months_between(today, target)
     net = float(dossier.get("current_net_monthly") or 0)
-    pension = pension_at(dossier, target, today)
-    capital_projected = _money(sum(
-        project_capital(p["capital"], p["monthly_contribution"], months,
-                        dossier.get("savings_return_pct") or 0)
-        for p in piliers))
-    drawdown_months = max(12, int(dossier.get("drawdown_years") or 25) * 12)
-    capital_monthly = _money(capital_projected / drawdown_months)
-    annuity = _money(sum(float(p.get("monthly_income") or 0) for p in piliers))
-    total_monthly = _money(pension + capital_monthly + annuity)
+    pension_base = pension_at(dossier, target, today)
+    malus_bonus = malus_bonus_for(dossier, label)
+    # L'impact % n'est appliqué que si le gestionnaire l'a demandé
+    # explicitement, pour ne pas le compter deux fois quand le
+    # montant officiel encodé le reflète déjà.
+    pct_impact = _money(pension_base * malus_bonus["pct"] / 100.0) if dossier.get("malus_bonus_apply") else 0.0
+    malus_bonus = {**malus_bonus, "pct_impact_monthly": pct_impact}
+    pension = _money(max(0.0, pension_base + malus_bonus["applied_monthly"] + pct_impact))
+    projections = [pilier_projection(dossier, p, months) for p in piliers]
+    capital_projected = _money(sum(p["capital_projected"] for p in projections))
+    capital_monthly = _money(sum(
+        p["counted_monthly"] for p in projections if p["counting_mode"] == "capital"))
+    annuity = _money(sum(
+        p["counted_monthly"] for p in projections if p["counting_mode"] == "rente"))
+    piliers_counted = _money(capital_monthly + annuity)
+    piliers_informative = _money(sum(p["informative_monthly"] for p in projections))
+    official_equivalent = _money(dossier.get("official_equivalent_monthly") or 0)
+    total_monthly = _money(pension + piliers_counted)
     household_after = _money(other_income + total_monthly)
     target_lifestyle = life["target_monthly"]
     return {
@@ -227,9 +346,16 @@ def scenario(dossier, piliers, life, label, target, today, other_income):
         "salary_still_to_receive": salary_still_to_receive(
             net, months, dossier.get("salary_growth_pct") or 0),
         "pension_monthly": pension,
+        "pension_monthly_before_malus_bonus": pension_base,
+        "malus_bonus": malus_bonus,
         "capital_projected": capital_projected,
         "capital_monthly": capital_monthly,
         "annuity_monthly": annuity,
+        "piliers_counted_monthly": piliers_counted,
+        "piliers_informative_monthly": piliers_informative,
+        "piliers_detail": projections,
+        "official_equivalent_monthly": official_equivalent,
+        "official_equivalent_gap": _money(piliers_counted - official_equivalent) if official_equivalent else None,
         "total_monthly": total_monthly,
         "replacement_rate": round(100 * total_monthly / net, 1) if net else None,
         "income_loss_monthly": _money(net - total_monthly) if net else None,
@@ -283,7 +409,7 @@ def advice(dossier, piliers, life, scenarios, today):
             items.append({
                 "title": "Piliers présents, trou restant à surveiller",
                 "detail": f"Vos piliers projetés apportent environ "
-                          f"{reference['capital_monthly'] + reference['annuity_monthly']:,.0f} €/mois "
+                          f"{reference['piliers_counted_monthly']:,.0f} €/mois "
                           f"indicatifs ; il resterait environ {gap:,.0f} €/mois "
                           "sous le train de vie moyen. Renforcer un "
                           "pilier ou décaler la date sont les deux "
@@ -322,6 +448,39 @@ def advice(dossier, piliers, life, scenarios, today):
             "estimate": _money(legal["total_monthly"] - first["total_monthly"]),
             "estimate_label": "Gain mensuel indicatif en attendant",
             "kind": "info"})
+
+    conditions = conditions_summary(dossier, today)
+    if conditions["status"] == "at_risk":
+        items.append({
+            "title": "Condition de carrière à risque",
+            "detail": f"{conditions['counted_years']:g} année(s) comptabilisée(s) "
+                      f"pour {conditions['required_years']:g} requise(s) : même en "
+                      f"continuant jusqu'à la première date, la projection "
+                      f"atteint environ {conditions['projected_years_at_first']:g} "
+                      "année(s). Vérifiez années compatibles, jours attendus et "
+                      "périodes assimilées sur le site officiel ; cela peut "
+                      "influencer l'accès anticipé et le malus ou bonus.",
+            "estimate": None, "kind": "warning"})
+    first_mb = conditions["malus_bonus"]["first"]
+    legal_mb = conditions["malus_bonus"]["legal"]
+    if first_mb["state"] == "Malus" and legal_mb["state"] != "Malus":
+        avoidable = abs(first_mb["monthly"]) or None
+        items.append({
+            "title": "Malus évitable en attendant, à vérifier",
+            "detail": "Un malus est encodé à la première date mais pas à "
+                      "l'âge légal. Comparer les deux dates ci-dessus montre "
+                      "l'ordre de grandeur ; la règle officielle reste celle "
+                      "de mypension.be.",
+            "estimate": avoidable, "kind": "warning",
+            "estimate_label": "Malus mensuel encodé à la première date"})
+    if legal_mb["state"] == "Bonus" or conditions["malus_bonus"]["chosen"]["state"] == "Bonus":
+        items.append({
+            "title": "Bonus possible selon vos données encodées",
+            "detail": "Un bonus est encodé à la date choisie ou à l'âge "
+                      "légal. Il n'est appliqué au prédictif que si vous avez "
+                      "coché son application explicite, pour éviter de le "
+                      "compter deux fois.",
+            "estimate": None, "kind": "good"})
     updated = _as_date(dossier.get("official_updated_at"))
     if dossier.get("source") != "Manuel" and (
             updated is None or months_between(updated, today) >= 12):
@@ -401,10 +560,15 @@ def create_blueprint(context):
                      _as_date(item.get("legal_date")), today, other_income),
         ]
         scenarios = [s for s in scenarios if s]
+        for pilier in piliers:
+            pilier["counting_mode"] = counting_mode(pilier)
+            pilier["counting_label"] = COUNTING_LABELS[pilier["counting_mode"]]
         item["piliers"] = piliers
+        item["conditions"] = conditions_summary(item, date.today())
         item["piliers_capital"] = _money(sum(p["capital"] for p in piliers))
         item["piliers_contribution"] = _money(
             sum(p["monthly_contribution"] for p in piliers))
+        item["piliers_annuity"] = _money(sum(p["monthly_income"] for p in piliers))
         item["lifestyle"] = life
         item["other_household_income"] = other_income
         item["scenarios"] = scenarios
@@ -453,6 +617,33 @@ def create_blueprint(context):
                 raise ValueError("Un montant est hors limites.")
             return value
 
+        def signed_amount(key, maximum=100_000.0):
+            try:
+                value = _money(float(str(pick(key, 0) or 0).replace(",", ".")))
+            except ValueError:
+                raise ValueError("Un montant n'est pas valide.")
+            if value < -maximum or value > maximum:
+                raise ValueError("Un montant est hors limites.")
+            return value
+
+        def number(key, maximum=100.0):
+            try:
+                value = round(float(str(pick(key, 0) or 0).replace(",", ".")), 2)
+            except ValueError:
+                raise ValueError("Un nombre n'est pas valide.")
+            if value < 0 or value > maximum:
+                raise ValueError("Un nombre est hors limites.")
+            return value
+
+        def signed_pct(key):
+            try:
+                value = round(float(str(pick(key, 0) or 0).replace(",", ".")), 2)
+            except ValueError:
+                raise ValueError("Un pourcentage n'est pas valide.")
+            if value < -100 or value > 100:
+                raise ValueError("Un pourcentage malus/bonus doit rester entre -100 et 100.")
+            return value
+
         def pct(key, default):
             try:
                 value = round(float(str(pick(key, default)).replace(",", ".")), 2)
@@ -494,6 +685,12 @@ def create_blueprint(context):
         first = _parse_date(pick("first_date"), "La première date possible")
         legal = _parse_date(pick("legal_date"), "La date à l'âge légal")
         chosen = _parse_date(pick("chosen_date"), "La date choisie")
+        malus_states = {}
+        for suffix in ("first", "chosen", "legal"):
+            state = context.clean_text(pick(f"malus_bonus_{suffix}"), 30)
+            if state not in MALUS_BONUS_STATES:
+                raise ValueError("Choisissez une mention malus/bonus valide.")
+            malus_states[suffix] = state
         if first and legal and legal < first:
             raise ValueError("L'âge légal ne peut pas précéder la première date possible.")
         try:
@@ -525,6 +722,28 @@ def create_blueprint(context):
             "savings_return_pct": pct("savings_return_pct", 2),
             "lifestyle_target_monthly": amount("lifestyle_target_monthly", 1_000_000),
             "drawdown_years": drawdown,
+            "official_equivalent_monthly": amount("official_equivalent_monthly", 1_000_000),
+            "malus_bonus_first": malus_states["first"],
+            "malus_bonus_first_pct": signed_pct("malus_bonus_first_pct"),
+            "malus_bonus_first_monthly": signed_amount("malus_bonus_first_monthly"),
+            "malus_bonus_chosen": malus_states["chosen"],
+            "malus_bonus_chosen_pct": signed_pct("malus_bonus_chosen_pct"),
+            "malus_bonus_chosen_monthly": signed_amount("malus_bonus_chosen_monthly"),
+            "malus_bonus_legal": malus_states["legal"],
+            "malus_bonus_legal_pct": signed_pct("malus_bonus_legal_pct"),
+            "malus_bonus_legal_monthly": signed_amount("malus_bonus_legal_monthly"),
+            "malus_bonus_apply": 1 if pick("malus_bonus_apply") in (1, True, "1", "true", "on") else 0,
+            "early_min_age": number("early_min_age", 80),
+            "early_required_years": number("early_required_years", 60),
+            "career_counted_years": number("career_counted_years", 70),
+            "career_compatible_years": number("career_compatible_years", 70),
+            "career_days_counted": number("career_days_counted", 100_000),
+            "career_days_expected_per_year": number("career_days_expected_per_year", 400),
+            "assimilated_years": number("assimilated_years", 70),
+            "part_time_years": number("part_time_years", 70),
+            "sickness_years": number("sickness_years", 70),
+            "unemployment_years": number("unemployment_years", 70),
+            "conditions_note": context.clean_text(pick("conditions_note"), 1500),
             "notes": context.clean_text(pick("notes"), 2000),
         }
 
@@ -561,7 +780,8 @@ def create_blueprint(context):
                 "accounts": ctx.get("accounts", []),
                 "statuses": STATUSES, "situations": SITUATIONS,
                 "regimes": REGIMES, "sources": SOURCES,
-                "pilier_kinds": PILIER_KINDS,
+                "pilier_kinds": PILIER_KINDS, "counting_modes": COUNTING_MODES,
+                "counting_labels": COUNTING_LABELS, "malus_bonus_states": MALUS_BONUS_STATES,
                 "guidance": GUIDANCE_STEPS,
                 "disclaimer": DISCLAIMER,
             })
@@ -602,7 +822,8 @@ def create_blueprint(context):
                 "loans": ctx.get("loans", []), "accounts": ctx.get("accounts", []),
                 "statuses": STATUSES, "situations": SITUATIONS,
                 "regimes": REGIMES, "sources": SOURCES,
-                "pilier_kinds": PILIER_KINDS, "guidance": GUIDANCE_STEPS,
+                "pilier_kinds": PILIER_KINDS, "counting_modes": COUNTING_MODES,
+                "counting_labels": COUNTING_LABELS, "malus_bonus_states": MALUS_BONUS_STATES, "guidance": GUIDANCE_STEPS,
                 "disclaimer": DISCLAIMER,
             })
 
@@ -696,12 +917,22 @@ def create_blueprint(context):
                 raise ValueError("Un montant ne peut pas être négatif.")
             return value
 
-        return {
-            "kind": kind,
-            "label": context.clean_text(pick("label"), 160) or kind,
+        mode = context.clean_text(pick("counting_mode"), 30)
+        if mode and mode not in COUNTING_MODES:
+            raise ValueError("Choisissez un mode de comptage valide.")
+        values = {
             "capital": amount("capital"),
             "monthly_contribution": amount("monthly_contribution"),
             "monthly_income": amount("monthly_income"),
+        }
+        if not mode:
+            mode = counting_mode(values)
+        return {
+            "kind": kind,
+            "label": context.clean_text(pick("label"), 160) or kind,
+            **values,
+            "counting_mode": mode,
+            "official_equivalent_monthly": amount("official_equivalent_monthly"),
             "start_date": _parse_date(pick("start_date"), "La date de début"),
             "end_date": _parse_date(pick("end_date"), "La date de fin"),
             "notes": context.clean_text(pick("notes"), 1000),
