@@ -1,9 +1,29 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.14.1",
+  "version_actuelle": "1.15.0",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.15.0",
+      "date": "2026-12-29",
+      "type": "evolution",
+      "titre": "Projets : budget sur base des devis, jalons à double statut, opérations extra et paiements",
+      "resume": "Le plugin Projets distingue budget estimé d'origine, budget sur base des devis validés et dépenses réelles sans double comptage, avec jalons triables, validables et payables jusqu'à clôture définitive.",
+      "nouveautes": [
+        "Tuile « Budget sur base des devis » à côté du budget estimé, inchangé : somme des devis validés ou payés, écart, déviance en euros et en pourcentage, budget couvert ou dépassé, reste à payer.",
+        "Jalons à double statut : tâche à faire, en cours ou fait, et montant devis proposé, devis validé, payé en acompte ou en totalité ; « fait » découle de la tâche réalisée ou du paiement total.",
+        "Jalons déplaçables et triables par date cible, ordre conservé ; valider un jalon fait fait entrer son devis dans la tuile devis, avec effet visuel.",
+        "Bouton Payer par jalon, acompte ou totalité, source au choix : les dépenses réelles évoluent et la totalité clôture le jalon définitivement.",
+        "Opérations extra hors opération courante, achat carte Visa ou Mastercard, espèces, virement : source, libellé, date, montant et note, gestion complète.",
+        "Rattachement d'une opération existante avec recherche, détachement sans modifier l'opération."
+      ],
+      "ameliorations": [
+        "Dépenses réelles = opérations rattachées + opérations extra + paiements de jalons, chaque entrée comptée une seule fois ; une opération ne va qu'à un seul projet, voyage ou activité, et une opération utilisée pour payer un jalon ne peut plus être rattachée.",
+        "Démo : dossier cuisine ouvrable avec devis validés, acompte, jalon clôturé et opération extra Visa."
+      ],
+      "correctifs": []
+    },
     {
       "version": "1.14.1",
       "date": "2026-12-29",

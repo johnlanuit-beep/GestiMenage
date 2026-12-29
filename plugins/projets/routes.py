@@ -4,12 +4,23 @@ Même approche que Voyages et Loisirs : fragment + API JSON, données
 de l'ancien développement reprises de façon idempotente via le
 service lecture seule du cœur (``context.list_project_history``),
 aucune écriture directe dans les tables du cœur, aucun double
-comptage. Le dépensé vient des opérations rattachées ; à défaut, le
-montant historique du projet reste affiché comme indicatif, jamais
-additionné. Les projets liés à un voyage sont repris comme les
-autres, avec leur lien visible, sans casser la synchronisation du
-cœur : une fiche déjà reprise et éditée dans le module n'est plus
-écrasée par la resynchronisation.
+comptage. Le dépensé vient de trois entrées d'argent distinctes,
+chacune comptée une seule fois : opérations existantes rattachées,
+opérations « extra » hors opération courante (carte Visa ou
+Mastercard, espèces…) et paiements de jalons. À défaut de toute
+entrée, le montant historique du projet reste affiché comme
+indicatif, jamais additionné. Les projets liés à un voyage sont
+repris comme les autres, avec leur lien visible, sans casser la
+synchronisation du cœur : une fiche déjà reprise et éditée dans le
+module n'est plus écrasée par la resynchronisation.
+
+Chaque jalon porte deux statuts : la tâche (à faire, en cours,
+fait) et le montant (devis proposé, devis validé, payé en acompte
+ou en totalité, ces deux derniers déduits des paiements encodés).
+Le statut « fait » découle de la tâche complètement réalisée ou du
+paiement de la totalité ; ce paiement clôture le jalon
+définitivement. Les devis validés alimentent la tuile « Budget sur
+base des devis », distincte du budget estimé d'origine.
 """
 
 from __future__ import annotations
@@ -50,6 +61,23 @@ MILESTONE_STATES = {
     "a_faire": "À faire",
     "en_cours": "En cours",
     "fait": "Fait",
+}
+# Statut du montant d'un jalon. Seuls « proposé » et « validé » sont
+# encodés ; « payé » est déduit des paiements, jamais saisi à la main.
+QUOTE_STATES = {
+    "propose": "Devis proposé",
+    "valide": "Devis validé",
+    "paye_acompte": "Payé en acompte",
+    "paye_totalite": "Payé en totalité",
+}
+PAYMENT_SOURCES = {
+    "visa": "Carte Visa",
+    "mastercard": "Carte Mastercard",
+    "carte": "Autre carte",
+    "especes": "Espèces",
+    "virement": "Virement",
+    "compte": "Compte bancaire",
+    "autre": "Autre source",
 }
 FUNDING_TYPES = {
     "epargne": "Épargne ou fonds propres",
@@ -256,18 +284,64 @@ def create_blueprint(context):
         except Exception:
             return []
 
+    def _milestone_view(item, paid):
+        """Vue complète d'un jalon : tâche, montant, reste, clôture.
+
+        Le statut du montant « payé » et le « fait » par paiement sont
+        déduits des paiements encodés ; seuls le devis proposé ou
+        validé et l'état de la tâche sont saisis.
+        """
+        item["amount"] = _money(item.get("amount"))
+        item["paid_amount"] = _money(paid)
+        item["remaining_amount"] = _money(
+            max(item["amount"] - item["paid_amount"], 0))
+        item["validated"] = bool(item.get("validated"))
+        item["closed"] = bool(item.get("closed"))
+        item["task_state"] = item.get("state") or "a_faire"
+        paid_in_full = item["amount"] > 0 and item["paid_amount"] >= item["amount"]
+        item["paid_in_full"] = bool(paid_in_full)
+        # « Fait » découle de la tâche réalisée ou du paiement total.
+        item["state"] = "fait" if paid_in_full else item["task_state"]
+        item["state_label"] = MILESTONE_STATES.get(item["state"], "À faire")
+        base_quote = item.get("quote_state") or "propose"
+        if paid_in_full:
+            quote_state = "paye_totalite"
+        elif item["paid_amount"] > 0:
+            quote_state = "paye_acompte"
+        elif base_quote == "valide" or item["validated"]:
+            quote_state = "valide"
+        else:
+            quote_state = "propose"
+        item["quote_state"] = quote_state
+        item["quote_state_label"] = QUOTE_STATES[quote_state]
+        # Un devis validé ou payé entre dans le budget sur base des devis.
+        item["quote_counted"] = quote_state != "propose"
+        item["can_validate"] = bool(
+            item["state"] == "fait" and not item["validated"]
+            and not item["closed"] and item["amount"] > 0
+            and quote_state == "propose")
+        item["can_pay"] = bool(not item["closed"] and not paid_in_full)
+        return item
+
     def _milestones(db, projet_id, household):
         rows = db.execute(
             "SELECT * FROM projets_jalons WHERE projet_id = ? AND household_id = ? "
             "ORDER BY position, due_date = '', due_date, id",
             (projet_id, household),
         ).fetchall()
+        paid_by_jalon = {
+            int(row["jalon_id"]): _money(row["total"])
+            for row in db.execute(
+                "SELECT jalon_id, COALESCE(SUM(amount), 0) AS total "
+                "FROM projets_paiements WHERE projet_id = ? AND household_id = ? "
+                "GROUP BY jalon_id",
+                (projet_id, household),
+            ).fetchall()
+        }
         today = date.today().isoformat()
         result = []
         for row in rows:
-            item = dict(row)
-            item["amount"] = _money(item.get("amount"))
-            item["state_label"] = MILESTONE_STATES.get(item.get("state"), "À faire")
+            item = _milestone_view(dict(row), paid_by_jalon.get(int(row["id"]), 0))
             item["member_label"] = item.get("member_name") or "Non attribué"
             item["overdue"] = bool(
                 item.get("state") != "fait" and item.get("due_date")
@@ -287,6 +361,16 @@ def create_blueprint(context):
             """,
             (item["id"], household),
         ).fetchone()
+        extra_row = db.execute(
+            "SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS total_count "
+            "FROM projets_operations_extra WHERE projet_id = ? AND household_id = ?",
+            (item["id"], household),
+        ).fetchone()
+        payments_row = db.execute(
+            "SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS total_count "
+            "FROM projets_paiements WHERE projet_id = ? AND household_id = ?",
+            (item["id"], household),
+        ).fetchone()
         funding_row = db.execute(
             "SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS total_count "
             "FROM projets_financements WHERE projet_id = ? AND household_id = ?",
@@ -303,12 +387,35 @@ def create_blueprint(context):
         item["archived_at"] = str(item.get("archived_at") or "")
         item["archived"] = bool(item["archived_at"])
         item["expenses_count"] = int(spent_row["total"] or 0)
-        item["spent"] = _money(spent_row["spent"])
+        item["linked_total"] = _money(spent_row["spent"])
+        item["extra_total"] = _money(extra_row["total"])
+        item["extra_count"] = int(extra_row["total_count"] or 0)
+        item["payments_total"] = _money(payments_row["total"])
+        item["payments_count"] = int(payments_row["total_count"] or 0)
+        # Dépenses réelles : trois entrées distinctes, chacune comptée
+        # une seule fois. Une opération rattachée ou payée via une
+        # opération existante est bloquée partout ailleurs.
+        item["spent"] = _money(
+            item["linked_total"] + item["extra_total"] + item["payments_total"])
         item["spent_source"] = "operations"
-        if item["expenses_count"] == 0 and item["legacy_spent"] > 0:
+        if (item["expenses_count"] == 0 and item["extra_count"] == 0
+                and item["payments_count"] == 0 and item["legacy_spent"] > 0):
             item["spent"] = item["legacy_spent"]
             item["spent_source"] = "historique"
         item["spent_real"] = item["spent"]
+        # Budget sur base des devis : devis validés ou payés des
+        # jalons, sans jamais réécrire le budget estimé d'origine.
+        item["quote_budget"] = _money(sum(
+            m["amount"] for m in milestones if m.get("quote_counted")))
+        item["quote_count"] = sum(1 for m in milestones if m.get("quote_counted"))
+        item["quote_gap"] = _money(item["quote_budget"] - item["budget"])
+        item["quote_deviation_pct"] = (
+            round(item["quote_gap"] / item["budget"] * 100, 1)
+            if item["budget"] > 0 else None)
+        item["quote_covered"] = bool(
+            item["budget"] > 0 and item["quote_budget"] <= item["budget"])
+        item["remaining_to_pay"] = _money(sum(
+            m["remaining_amount"] for m in milestones if m.get("quote_counted")))
         if item["force_balance"]:
             item["spent"] = item["budget"]
             item["spent_source"] = "equilibre"
@@ -368,15 +475,21 @@ def create_blueprint(context):
                 "label": PERIOD_LABELS[period],
                 "count": len(subset),
                 "budget": _money(sum(i["budget"] for i in subset)),
+                "quote_budget": _money(sum(i.get("quote_budget", 0) for i in subset)),
                 "spent": _money(sum(i["spent"] for i in subset)),
                 "remaining": _money(sum(i["remaining"] for i in subset)),
+                "remaining_to_pay": _money(
+                    sum(i.get("remaining_to_pay", 0) for i in subset)),
             }
         summary["all"] = {
             "label": "Tous",
             "count": len(items),
             "budget": _money(sum(i["budget"] for i in items)),
+            "quote_budget": _money(sum(i.get("quote_budget", 0) for i in items)),
             "spent": _money(sum(i["spent"] for i in items)),
             "remaining": _money(sum(i["remaining"] for i in items)),
+            "remaining_to_pay": _money(
+                sum(i.get("remaining_to_pay", 0) for i in items)),
             "overdue_milestones": sum(i["milestones_overdue"] for i in items),
             "at_risk": sum(1 for i in items if i["health"]["level"] == "red"),
         }
@@ -477,6 +590,12 @@ def create_blueprint(context):
         amount = _money(pick("amount", 0))
         if not 0 <= amount < 100_000_000:
             raise ValueError("Le montant du jalon doit être positif.")
+        quote_state = str(pick("quote_state", "propose") or "propose")
+        if quote_state in ("paye_acompte", "paye_totalite"):
+            raise ValueError(
+                "Le statut « payé » vient du bouton Payer, pas d'une saisie directe.")
+        if quote_state not in ("propose", "valide"):
+            raise ValueError("Choisissez un statut de devis valide.")
         member_id, member_name = _member_fields(db, data, current)
         try:
             position = int(pick("position", 0) or 0)
@@ -489,6 +608,7 @@ def create_blueprint(context):
             "member_name": member_name,
             "state": state,
             "amount": amount,
+            "quote_state": quote_state,
             "note": context.clean_text(pick("note"), 600),
             "position": position,
         }
@@ -527,6 +647,31 @@ def create_blueprint(context):
             "transaction_id": transaction_id,
             "account_id": account_id,
             "account_label": account_label,
+        }
+
+    def _money_entry_fields(data, current=None, label_required=True):
+        """Opération extra ou paiement de jalon : source, date, montant."""
+        current = dict(current) if current is not None else {}
+
+        def pick(key, default=""):
+            return data[key] if key in data else current.get(key, default)
+
+        source = str(pick("source", "autre") or "autre")
+        if source not in PAYMENT_SOURCES:
+            raise ValueError("Choisissez une source valide.")
+        label = context.clean_text(pick("label"), 200)
+        if label_required and not label:
+            raise ValueError("Indiquez le libellé de l'opération extra.")
+        amount = _money(pick("amount", 0))
+        if not 0 < amount < 100_000_000:
+            raise ValueError("Le montant doit être positif.")
+        entry_date = _parse_date(pick("date"), "La date") or date.today().isoformat()
+        return {
+            "source": source,
+            "label": label,
+            "date": entry_date,
+            "amount": amount,
+            "note": context.clean_text(pick("note"), 600),
         }
 
     def _sync_milestones(db, projet_id, household, legacy_steps):
@@ -665,7 +810,13 @@ def create_blueprint(context):
                 "due_date": step.get("due_date") or "", "member_id": None,
                 "member_name": "", "member_label": "Non attribué",
                 "state": state, "state_label": MILESTONE_STATES[state],
+                "task_state": state,
                 "amount": _money(step.get("amount")), "note": step.get("note") or "",
+                "quote_state": "propose",
+                "quote_state_label": QUOTE_STATES["propose"],
+                "quote_counted": False, "validated": False, "closed": False,
+                "paid_amount": 0, "remaining_amount": _money(step.get("amount")),
+                "paid_in_full": False, "can_validate": False, "can_pay": False,
                 "position": int(step.get("position") or 0),
                 "overdue": bool(state != "fait" and step.get("due_date")
                                 and step["due_date"] < today),
@@ -689,6 +840,13 @@ def create_blueprint(context):
             "core_project_id": int(item["id"]), "history_project": item,
             "linked_trip": item.get("linked_trip"), "links": item.get("links", []),
             "virtual": True, "expenses_count": 0,
+            "linked_total": 0, "extra_total": 0, "extra_count": 0,
+            "payments_total": 0, "payments_count": 0,
+            "quote_budget": 0, "quote_count": 0,
+            "quote_gap": _money(0 - budget),
+            "quote_deviation_pct": -100.0 if budget > 0 else None,
+            "quote_covered": bool(budget > 0),
+            "remaining_to_pay": 0,
             "spent": spent, "spent_real": spent, "spent_source": "historique",
             "remaining": _money(budget - spent),
             "progress": round(min(100, spent / budget * 100), 1) if budget > 0 else 0,
@@ -717,6 +875,17 @@ def create_blueprint(context):
             item["transaction_id"]
             for item in db.execute("SELECT transaction_id FROM projets_depenses").fetchall()
         }
+        # Une opération déjà utilisée pour payer un jalon ne peut pas
+        # être rattachée en plus : le paiement la compte déjà.
+        try:
+            ids.update(
+                item["transaction_id"]
+                for item in db.execute(
+                    "SELECT transaction_id FROM projets_paiements "
+                    "WHERE transaction_id IS NOT NULL").fetchall()
+            )
+        except Exception:
+            pass
         # Une opération déjà rattachée à un voyage ou une activité n'est
         # pas re-proposée : pas de double comptage entre modules.
         for table in ("vacances_depenses", "loisirs_depenses", "protection_depenses", "sante_depenses", "fiscal_depenses"):
@@ -848,11 +1017,43 @@ def create_blueprint(context):
                 "WHERE projet_id = ? AND household_id = ? ORDER BY id",
                 (projet_id, context.household_id()),
             ).fetchall()]
+            extra_operations = []
+            for item in db.execute(
+                "SELECT * FROM projets_operations_extra "
+                "WHERE projet_id = ? AND household_id = ? ORDER BY date, id",
+                (projet_id, context.household_id()),
+            ).fetchall():
+                entry = dict(item)
+                entry["source_label"] = PAYMENT_SOURCES.get(
+                    entry["source"], entry["source"])
+                entry["amount"] = _money(entry["amount"])
+                extra_operations.append(entry)
+            payments = []
+            for item in db.execute(
+                """
+                SELECT p.*, j.label AS jalon_label, j.closed AS jalon_closed
+                FROM projets_paiements p
+                JOIN projets_jalons j ON j.id = p.jalon_id
+                WHERE p.projet_id = ? AND p.household_id = ?
+                ORDER BY p.date, p.id
+                """,
+                (projet_id, context.household_id()),
+            ).fetchall():
+                entry = dict(item)
+                entry["source_label"] = PAYMENT_SOURCES.get(
+                    entry["source"], entry["source"])
+                entry["amount"] = _money(entry["amount"])
+                entry["jalon_closed"] = bool(entry["jalon_closed"])
+                payments.append(entry)
             return jsonify({
                 "project": project,
                 "milestones": project["milestones"],
                 "milestone_states": MILESTONE_STATES,
+                "quote_states": QUOTE_STATES,
+                "payment_sources": PAYMENT_SOURCES,
                 "expenses": [dict(item) for item in expenses],
+                "extra_operations": extra_operations,
+                "payments": payments,
                 "candidates": candidates,
                 "financements": financements,
                 "funding_types": FUNDING_TYPES,
@@ -932,7 +1133,8 @@ def create_blueprint(context):
             if _get(db, projet_id) is None:
                 return jsonify(error="Projet introuvable."), 404
             household = context.household_id()
-            for table in ("projets_depenses", "projets_financements",
+            for table in ("projets_depenses", "projets_operations_extra",
+                          "projets_paiements", "projets_financements",
                           "projets_souvenirs", "projets_jalons"):
                 db.execute(
                     f"DELETE FROM {table} WHERE projet_id = ? AND household_id = ?",
@@ -962,7 +1164,8 @@ def create_blueprint(context):
             if transaction_id in _linked_transaction_ids(db):
                 return jsonify(
                     error="Cette opération est déjà rattachée à un projet, "
-                          "un voyage ou une activité."
+                          "un voyage ou une activité, ou déjà utilisée "
+                          "pour payer un jalon."
                 ), 409
             db.execute(
                 "INSERT INTO projets_depenses(household_id, projet_id, transaction_id) "
@@ -986,6 +1189,237 @@ def create_blueprint(context):
             )
             if cursor.rowcount == 0:
                 return jsonify(error="Rattachement introuvable."), 404
+            return jsonify({"project": _payload(db, _get(db, projet_id))})
+
+    @blueprint.post("/api/modules/projets/projects/<int:projet_id>/operations-extra")
+    def create_extra_operation(projet_id):
+        data = request.get_json(silent=True) or {}
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            if _get(db, projet_id) is None:
+                return jsonify(error="Projet introuvable."), 404
+            try:
+                fields = _money_entry_fields(data)
+            except (TypeError, ValueError) as exc:
+                return jsonify(error=str(exc)), 400
+            columns = list(fields)
+            cursor = db.execute(
+                f"INSERT INTO projets_operations_extra(household_id, projet_id, {', '.join(columns)}) "
+                f"VALUES(?, ?, {', '.join('?' for _ in columns)})",
+                (context.household_id(), projet_id, *fields.values()),
+            )
+            return jsonify({"id": cursor.lastrowid,
+                            "project": _payload(db, _get(db, projet_id))}), 201
+
+    @blueprint.put("/api/modules/projets/projects/<int:projet_id>/operations-extra/<int:child_id>")
+    def update_extra_operation(projet_id, child_id):
+        data = request.get_json(silent=True) or {}
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            current = _child(db, "projets_operations_extra", projet_id, child_id)
+            if current is None:
+                return jsonify(error="Opération extra introuvable."), 404
+            try:
+                fields = _money_entry_fields(data, current)
+            except (TypeError, ValueError) as exc:
+                return jsonify(error=str(exc)), 400
+            assignments = ", ".join(f"{column} = ?" for column in fields)
+            db.execute(
+                f"UPDATE projets_operations_extra SET {assignments}, "
+                "updated_at = CURRENT_TIMESTAMP "
+                "WHERE id = ? AND projet_id = ? AND household_id = ?",
+                (*fields.values(), child_id, projet_id, context.household_id()),
+            )
+            return jsonify({"project": _payload(db, _get(db, projet_id))})
+
+    @blueprint.delete("/api/modules/projets/projects/<int:projet_id>/operations-extra/<int:child_id>")
+    def delete_extra_operation(projet_id, child_id):
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            cursor = db.execute(
+                "DELETE FROM projets_operations_extra "
+                "WHERE id = ? AND projet_id = ? AND household_id = ?",
+                (child_id, projet_id, context.household_id()),
+            )
+            if cursor.rowcount == 0:
+                return jsonify(error="Opération extra introuvable."), 404
+            return jsonify({"project": _payload(db, _get(db, projet_id))})
+
+    @blueprint.post("/api/modules/projets/projects/<int:projet_id>/jalons/reorder")
+    def reorder_milestones(projet_id):
+        data = request.get_json(silent=True) or {}
+        order = data.get("order")
+        if not isinstance(order, list) or not order:
+            return jsonify(error="Indiquez le nouvel ordre des jalons."), 400
+        try:
+            order = [int(value) for value in order]
+        except (TypeError, ValueError):
+            return jsonify(error="Ordre de jalons invalide."), 400
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            if _get(db, projet_id) is None:
+                return jsonify(error="Projet introuvable."), 404
+            existing = {
+                int(row["id"]) for row in db.execute(
+                    "SELECT id FROM projets_jalons "
+                    "WHERE projet_id = ? AND household_id = ?",
+                    (projet_id, context.household_id()),
+                ).fetchall()
+            }
+            if set(order) != existing or len(order) != len(existing):
+                return jsonify(
+                    error="L'ordre doit reprendre tous les jalons du projet, "
+                          "une seule fois chacun."), 400
+            for position, jalon_id in enumerate(order, 1):
+                db.execute(
+                    "UPDATE projets_jalons SET position = ?, edited = 1, "
+                    "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (position, jalon_id),
+                )
+            return jsonify({"project": _payload(db, _get(db, projet_id))})
+
+    @blueprint.post("/api/modules/projets/projects/<int:projet_id>/jalons/trier-date")
+    def sort_milestones_by_date(projet_id):
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            if _get(db, projet_id) is None:
+                return jsonify(error="Projet introuvable."), 404
+            rows = db.execute(
+                "SELECT id FROM projets_jalons "
+                "WHERE projet_id = ? AND household_id = ? "
+                "ORDER BY due_date = '', due_date, position, id",
+                (projet_id, context.household_id()),
+            ).fetchall()
+            for position, row in enumerate(rows, 1):
+                db.execute(
+                    "UPDATE projets_jalons SET position = ?, edited = 1, "
+                    "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (position, row["id"]),
+                )
+            return jsonify({"project": _payload(db, _get(db, projet_id))})
+
+    @blueprint.post("/api/modules/projets/projects/<int:projet_id>/jalons/<int:child_id>/valider")
+    def validate_milestone(projet_id, child_id):
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            current = _child(db, "projets_jalons", projet_id, child_id)
+            if current is None:
+                return jsonify(error="Jalon introuvable."), 404
+            view = next(
+                (m for m in _milestones(db, projet_id, context.household_id())
+                 if int(m["id"]) == child_id), None)
+            if view["closed"]:
+                return jsonify(error="Jalon clôturé définitivement."), 409
+            if view["validated"] or view["quote_counted"]:
+                return jsonify({"project": _payload(db, _get(db, projet_id))})
+            if view["state"] != "fait":
+                return jsonify(
+                    error="Le jalon se valide quand son statut est « Fait » "
+                          "(tâche réalisée ou paiement total)."), 400
+            if view["amount"] <= 0:
+                return jsonify(
+                    error="Indiquez d'abord le montant du devis du jalon."), 400
+            db.execute(
+                "UPDATE projets_jalons SET validated = 1, quote_state = 'valide', "
+                "edited = 1, updated_at = CURRENT_TIMESTAMP "
+                "WHERE id = ? AND projet_id = ? AND household_id = ?",
+                (child_id, projet_id, context.household_id()),
+            )
+            return jsonify({"project": _payload(db, _get(db, projet_id))})
+
+    @blueprint.post("/api/modules/projets/projects/<int:projet_id>/jalons/<int:child_id>/payer")
+    def pay_milestone(projet_id, child_id):
+        data = request.get_json(silent=True) or {}
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            current = _child(db, "projets_jalons", projet_id, child_id)
+            if current is None:
+                return jsonify(error="Jalon introuvable."), 404
+            view = next(
+                (m for m in _milestones(db, projet_id, context.household_id())
+                 if int(m["id"]) == child_id), None)
+            if view["closed"] or view["paid_in_full"]:
+                return jsonify(
+                    error="Jalon déjà payé en totalité et clôturé définitivement."), 409
+            try:
+                fields = _money_entry_fields(data, label_required=False)
+            except (TypeError, ValueError) as exc:
+                return jsonify(error=str(exc)), 400
+            if not fields["label"]:
+                fields["label"] = f"Paiement — {view['label']}"
+            if view["amount"] > 0 and fields["amount"] > view["remaining_amount"]:
+                return jsonify(
+                    error=f"Le paiement dépasse le reste à payer du jalon "
+                          f"({view['remaining_amount']:.2f} €)."), 400
+            transaction_id = _optional_id(
+                data.get("transaction_id"), "Choisissez une opération valide.")
+            if transaction_id is not None:
+                if context.get_expense_transaction(db, transaction_id) is None:
+                    return jsonify(
+                        error="Opération introuvable ou non rattachable."), 404
+                if transaction_id in _linked_transaction_ids(db):
+                    return jsonify(
+                        error="Cette opération est déjà rattachée ou déjà "
+                              "utilisée pour un paiement : elle serait "
+                              "comptée deux fois."), 409
+            cursor = db.execute(
+                "INSERT INTO projets_paiements("
+                "household_id, projet_id, jalon_id, source, label, date, "
+                "amount, note, transaction_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (context.household_id(), projet_id, child_id, fields["source"],
+                 fields["label"], fields["date"], fields["amount"],
+                 fields["note"], transaction_id),
+            )
+            paid_total = _money(view["paid_amount"] + fields["amount"])
+            quote_amount = view["amount"]
+            if quote_amount <= 0:
+                # Sans devis encodé, le paiement définit le montant.
+                quote_amount = paid_total
+            closed = paid_total >= quote_amount
+            db.execute(
+                "UPDATE projets_jalons SET amount = ?, quote_state = 'valide', "
+                "validated = 1, state = CASE WHEN ? THEN 'fait' ELSE state END, "
+                "closed = ?, edited = 1, updated_at = CURRENT_TIMESTAMP "
+                "WHERE id = ? AND projet_id = ? AND household_id = ?",
+                (quote_amount, 1 if closed else 0, 1 if closed else 0,
+                 child_id, projet_id, context.household_id()),
+            )
+            return jsonify({"id": cursor.lastrowid, "closed": closed,
+                            "project": _payload(db, _get(db, projet_id))}), 201
+
+    @blueprint.delete("/api/modules/projets/projects/<int:projet_id>/paiements/<int:child_id>")
+    def delete_payment(projet_id, child_id):
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            current = _child(db, "projets_paiements", projet_id, child_id)
+            if current is None:
+                return jsonify(error="Paiement introuvable."), 404
+            jalon = _child(db, "projets_jalons", projet_id, current["jalon_id"])
+            if jalon is not None and jalon["closed"]:
+                return jsonify(
+                    error="Jalon clôturé définitivement : son paiement "
+                          "ne peut plus être retiré."), 409
+            db.execute(
+                "DELETE FROM projets_paiements "
+                "WHERE id = ? AND projet_id = ? AND household_id = ?",
+                (child_id, projet_id, context.household_id()),
+            )
             return jsonify({"project": _payload(db, _get(db, projet_id))})
 
     def _child(db, table, projet_id, child_id):
@@ -1033,10 +1467,22 @@ def create_blueprint(context):
             current = _child(db, "projets_jalons", projet_id, child_id)
             if current is None:
                 return jsonify(error="Jalon introuvable."), 404
+            if current["closed"]:
+                return jsonify(
+                    error="Jalon clôturé définitivement après paiement total."), 409
             try:
                 fields = _milestone_fields(db, data, current)
             except (TypeError, ValueError) as exc:
                 return jsonify(error=str(exc)), 400
+            paid = db.execute(
+                "SELECT COALESCE(SUM(amount), 0) AS total FROM projets_paiements "
+                "WHERE jalon_id = ? AND household_id = ?",
+                (child_id, context.household_id()),
+            ).fetchone()["total"]
+            if fields["amount"] < _money(paid):
+                return jsonify(
+                    error="Le montant du devis ne peut pas passer sous "
+                          "le montant déjà payé."), 400
             assignments = ", ".join(f"{column} = ?" for column in fields)
             db.execute(
                 f"UPDATE projets_jalons SET {assignments}, edited = 1, "
@@ -1058,6 +1504,9 @@ def create_blueprint(context):
             current = _child(db, "projets_jalons", projet_id, child_id)
             if current is None:
                 return jsonify(error="Jalon introuvable."), 404
+            if current["closed"]:
+                return jsonify(
+                    error="Jalon clôturé définitivement après paiement total."), 409
             try:
                 fields = _milestone_fields(db, {"state": data["state"]}, current)
             except (TypeError, ValueError) as exc:
@@ -1076,6 +1525,21 @@ def create_blueprint(context):
             blocked = _guard(db)
             if blocked:
                 return blocked
+            current = _child(db, "projets_jalons", projet_id, child_id)
+            if current is None:
+                return jsonify(error="Jalon introuvable."), 404
+            if current["closed"]:
+                return jsonify(
+                    error="Jalon clôturé définitivement après paiement total."), 409
+            payments = db.execute(
+                "SELECT COUNT(*) AS total FROM projets_paiements "
+                "WHERE jalon_id = ? AND household_id = ?",
+                (child_id, context.household_id()),
+            ).fetchone()["total"]
+            if payments:
+                return jsonify(
+                    error="Retirez d'abord les paiements de ce jalon : "
+                          "ils alimentent les dépenses réelles."), 409
             cursor = db.execute(
                 "DELETE FROM projets_jalons "
                 "WHERE id = ? AND projet_id = ? AND household_id = ?",

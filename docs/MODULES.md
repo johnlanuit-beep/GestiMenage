@@ -277,15 +277,35 @@ shell.
   projet se crée sans tous les détails budgétaires : tout reste
   modulable.
 - Jalons attribués (`projets_jalons`) : libellé, date cible, membre
-  attribué, état À faire / En cours / Fait éditable, montant prévu
-  facultatif, note, retard calculé, création, modification,
-  suppression ; avancement en pourcentage de jalons faits, prochain
-  jalon sur la carte, tuile « Prochains jalons » sur la Vue
-  d'ensemble avec retards et projets à risque.
-- Budget, financement, ROI : budget estimé facultatif, dépenses
-  réelles rattachées facultatives (`projets_depenses`), jamais
-  obligatoires, rattachement et détachement, pas de double comptage
-  avec Voyages et Loisirs (contrôle croisé dans les trois modules).
+  attribué, montant du devis facultatif, note, retard calculé,
+  création, modification, suppression, déplacement ↑ ↓ et tri par
+  date cible, ordre conservé. Deux statuts distincts : la tâche
+  (À faire / En cours / Fait) et le montant (Devis proposé, Devis
+  validé, Payé en acompte, Payé en totalité — ces deux derniers
+  déduits des paiements, jamais saisis). « Fait » découle de la
+  tâche complètement réalisée ou du paiement de la totalité. Un
+  jalon fait peut être validé (effet visuel ✓) : son devis entre
+  alors dans la tuile « Budget sur base des devis ». Bouton Payer
+  par jalon (acompte ou totalité, source au choix) : le paiement
+  alimente les dépenses réelles, la totalité clôture le jalon
+  définitivement (plus modifiable ni supprimable). Avancement en
+  pourcentage de jalons faits, prochain jalon sur la carte, tuile
+  « Prochains jalons » sur la Vue d'ensemble avec retards et
+  projets à risque.
+- Budget, financement, ROI : budget estimé facultatif, jamais
+  réécrit par les devis ; tuile « Budget sur base des devis » à
+  côté, somme des devis validés ou payés, écart et déviance en
+  euros et en pourcentage, budget couvert ou dépassé, reste à
+  payer des devis validés. Dépenses réelles sans double comptage,
+  trois entrées distinctes comptées chacune une seule fois :
+  opérations existantes rattachées avec recherche et filtre
+  (`projets_depenses`, une opération ne va qu'à un seul projet,
+  voyage ou activité), opérations « extra » hors opération
+  courante (`projets_operations_extra`, achat carte Visa ou
+  Mastercard, espèces, virement…, source, libellé, date, montant,
+  note, CRUD complet), et paiements de jalons
+  (`projets_paiements`) ; une opération utilisée pour payer un
+  jalon est bloquée pour tout rattachement.
   Financement ouvert (`projets_financements`) : épargne ou fonds
   propres, compte commun, emprunt ou crédit, prime ou aide, revente,
   participation, autre ; libellé, montant, rattachement optionnel à
@@ -302,8 +322,10 @@ shell.
   couleur, libellés et détails en toutes lettres.
 - Suivi : filtres par période, statut, responsable et archives,
   totaux par période ; souvenirs (`projets_souvenirs`) en liens ou
-  références, sans images en base. Démo lecture seule, fiches
-  historiques affichées en virtuel sans écriture.
+  références, sans images en base. Démo lecture seule seedée : un
+  dossier cuisine ouvrable avec devis validés, acompte, jalon
+  clôturé et opération extra Visa, autres fiches historiques en
+  virtuel sans écriture.
 - Hors périmètre de ce lot : diagramme de Gantt, dépendances entre
   jalons, rappels, pièces jointes hébergées, répartition des coûts
   entre membres.

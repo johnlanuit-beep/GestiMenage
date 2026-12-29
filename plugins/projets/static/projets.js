@@ -31,6 +31,15 @@
   const MILESTONE_STATES = [
     ['a_faire', 'À faire'], ['en_cours', 'En cours'], ['fait', 'Fait'],
   ];
+  const QUOTE_STATES = [
+    ['propose', 'Devis proposé'], ['valide', 'Devis validé'],
+  ];
+  const PAYMENT_SOURCES = [
+    ['visa', 'Carte Visa'], ['mastercard', 'Carte Mastercard'],
+    ['carte', 'Autre carte'], ['especes', 'Espèces'],
+    ['virement', 'Virement'], ['compte', 'Compte bancaire'],
+    ['autre', 'Autre source'],
+  ];
   const ICONS = { maison: '🏠', jardin: '🌿', equipement: '🔧', administratif: '🗂️', famille: '👨‍👩‍👧', autre: '🎯' };
 
   function register() {
@@ -65,6 +74,24 @@
       `<option value="${key}" ${key === selected ? 'selected' : ''}>${label}</option>`).join('');
     const milestoneStateOptions = selected => MILESTONE_STATES.map(([key, label]) =>
       `<option value="${key}" ${key === selected ? 'selected' : ''}>${label}</option>`).join('');
+    const quoteStateOptions = selected => QUOTE_STATES.map(([key, label]) =>
+      `<option value="${key}" ${key === selected ? 'selected' : ''}>${label}</option>`).join('');
+    const sourceOptions = selected => PAYMENT_SOURCES.map(([key, label]) =>
+      `<option value="${key}" ${key === selected ? 'selected' : ''}>${label}</option>`).join('');
+    const quoteBadge = entry => {
+      if (entry.closed) return '<span class="module-quote-badge is-closed">✓ Clôturé · payé</span>';
+      const cls = entry.quote_state === 'valide' ? 'is-valide'
+        : String(entry.quote_state || '').startsWith('paye') ? 'is-paye' : '';
+      const check = entry.validated ? '✓ ' : '';
+      return `<span class="module-quote-badge ${cls}">${check}${escapeHtml(entry.quote_state_label || 'Devis proposé')}</span>`;
+    };
+    const quoteGapLabel = item => {
+      if (!item.budget) return 'budget estimé non renseigné';
+      if (!item.quote_budget) return 'aucun devis validé pour l’instant';
+      if (item.quote_gap > 0) return `déviance +${money(item.quote_gap)} (${item.quote_deviation_pct} %) vs estimé`;
+      if (item.quote_gap < 0) return `couvert, ${money(-item.quote_gap)} sous l’estimé`;
+      return 'exactement le budget estimé';
+    };
     const memberOptions = selected => '<option value="">Non attribué</option>' +
       members.map(m => `<option value="${m.id}" ${String(m.id) === String(selected || '') ? 'selected' : ''}>${escapeHtml(m.name)}</option>`).join('');
     const badgeClass = item => (
@@ -80,10 +107,11 @@
            style="width:${Math.max(0, Math.min(100, Number(item.progress) || 0))}%"></i>
       </div>`;
     const amounts = item => `
-      <div class="module-amounts">
+      <div class="module-amounts module-amounts-4">
         <div><span>BUDGET ESTIMÉ</span><strong>${item.budget ? money(item.budget) : '—'}</strong></div>
-        <div><span>${item.force_balance ? 'DÉPENSÉ INDICATIF' : 'DÉPENSÉ'}</span><strong>${money(item.spent)}</strong></div>
-        <div><span>RESTE</span><strong>${item.budget ? money(item.remaining) : '—'}</strong></div>
+        <div><span>BUDGET SUR BASE DES DEVIS</span><strong>${money(item.quote_budget || 0)}</strong><small>${escapeHtml(quoteGapLabel(item))}</small></div>
+        <div><span>${item.force_balance ? 'DÉPENSÉ INDICATIF' : 'DÉPENSES RÉELLES'}</span><strong>${money(item.spent)}</strong></div>
+        <div><span>RESTE À PAYER</span><strong>${money(item.remaining_to_pay || 0)}</strong><small>reste budget ${item.budget ? money(item.remaining) : '—'}</small></div>
       </div>`;
 
     // Baromètre de santé : jauge à trois zones, aiguille positionnée
@@ -115,7 +143,7 @@
       return `<div class="page-heading"><div>
         <p class="eyebrow">PROJETS &amp; LOISIRS · OPTION PROJETS</p>
         <h1>Projets</h1>
-        <p class="page-subtitle">Objectifs concrets du ménage et des membres : jalons attribués, budget et financement ouverts, retour sur investissement indicatif et baromètre de santé. Les projets déjà en base sont repris ici.</p>
+        <p class="page-subtitle">Objectifs concrets du ménage et des membres : jalons attribués à double statut tâche et devis, budget estimé et budget sur base des devis, dépenses réelles sans double comptage et baromètre de santé.</p>
       </div>${extraButton || ''}</div>`;
     }
 
@@ -128,7 +156,7 @@
           ? `${summary.all.overdue_milestones ? ` · ${summary.all.overdue_milestones} jalon(s) en retard` : ''}${summary.all.at_risk ? ` · ${summary.all.at_risk} projet(s) à risque` : ''}` : '';
         return `<article class="loan-stat"><span>${labels[key]} · ${item.count}</span>
           <strong>${money(item.spent)}</strong>
-          <small>dépensés sur ${money(item.budget)} · reste ${money(item.remaining)}${extra}</small></article>`;
+          <small>dépensés sur ${money(item.budget)} estimé · devis validés ${money(item.quote_budget || 0)} · reste à payer ${money(item.remaining_to_pay || 0)}${extra}</small></article>`;
       }).join('')}</div>`;
     }
 
@@ -263,22 +291,56 @@
 
     function milestonesSection(data) {
       const item = data.project;
-      const rows = data.milestones.map(entry => `<tr class="${entry.overdue ? 'module-row-overdue' : ''}">
-        <td><strong>${escapeHtml(entry.label)}</strong>${entry.note ? `<br><small>${escapeHtml(entry.note)}</small>` : ''}${entry.overdue ? '<br><small class="module-overdue-label">En retard</small>' : ''}</td>
+      const rows = data.milestones.map((entry, index) => {
+        const rowClass = entry.closed ? 'module-row-closed'
+          : entry.validated ? 'module-row-validated'
+            : entry.overdue ? 'module-row-overdue' : '';
+        const payForm = entry.can_pay ? `
+          <form data-projets-pay-form="${entry.id}" class="module-inline-form">
+            <div class="form-grid">
+              <label class="field"><span>Payer (€)${entry.remaining_amount ? ` · reste ${money(entry.remaining_amount)}` : ''}</span>
+                <input name="amount" type="number" step="0.01" min="0.01" ${entry.remaining_amount ? `max="${entry.remaining_amount}"` : ''} value="${entry.remaining_amount || ''}" required></label>
+              <label class="field"><span>Source</span><select name="source">${sourceOptions('virement')}</select></label>
+              <label class="field"><span>Date du paiement</span><input name="date" type="date"></label>
+              <label class="field"><span>Note</span><input name="note" maxlength="600" placeholder="Acompte, solde…"></label>
+            </div>
+            <p class="form-error" data-projets-child-error role="alert"></p>
+            <div class="panel-actions">
+              <button type="submit" class="button button-primary module-small-button" ${disabled}>Payer</button>
+              <span class="rental-toolbar-note">Acompte ou totalité : le paiement alimente les dépenses réelles ; la totalité clôture le jalon définitivement.</span>
+            </div>
+          </form>` : '';
+        return `<tr class="${rowClass}">
+        <td><span class="module-move-buttons">
+            <button type="button" class="button button-quiet module-small-button" data-projets-move="${entry.id}" data-projets-move-dir="-1" ${disabled} ${index === 0 ? 'disabled' : ''} aria-label="Monter le jalon ${escapeHtml(entry.label)}">↑</button>
+            <button type="button" class="button button-quiet module-small-button" data-projets-move="${entry.id}" data-projets-move-dir="1" ${disabled} ${index === data.milestones.length - 1 ? 'disabled' : ''} aria-label="Descendre le jalon ${escapeHtml(entry.label)}">↓</button>
+          </span><strong>${entry.closed ? '✓ ' : ''}${escapeHtml(entry.label)}</strong>
+          ${entry.note ? `<br><small>${escapeHtml(entry.note)}</small>` : ''}
+          ${entry.overdue ? '<br><small class="module-overdue-label">En retard</small>' : ''}
+</td>
         <td>${entry.due_date ? escapeHtml(fmtDate(entry.due_date)) : '—'}</td>
         <td>${escapeHtml(entry.member_label)}</td>
-        <td class="align-right">${entry.amount ? money(entry.amount) : '—'}</td>
-        <td><label class="module-status-field"><span class="visually-hidden">État</span>
-          <select data-projets-milestone-state="${entry.id}" ${disabled} aria-label="État du jalon ${escapeHtml(entry.label)}">${milestoneStateOptions(entry.state)}</select></label></td>
+        <td class="align-right">${entry.amount ? money(entry.amount) : '—'}
+          ${entry.paid_amount ? `<br><small>payé ${money(entry.paid_amount)} · reste ${money(entry.remaining_amount)}</small>` : ''}</td>
+        <td><label class="module-status-field"><span class="visually-hidden">État de la tâche</span>
+          <select data-projets-milestone-state="${entry.id}" ${disabled} ${entry.closed ? 'disabled title="Jalon clôturé définitivement"' : ''} aria-label="État de la tâche du jalon ${escapeHtml(entry.label)}">${milestoneStateOptions(entry.state)}</select></label>
+          <br>${quoteBadge(entry)}</td>
         <td class="align-right module-row-actions">
+          ${entry.can_validate ? `<button type="button" class="button button-primary module-small-button" data-projets-validate-milestone="${entry.id}" ${disabled}>✓ Valider le devis</button>` : ''}
+          ${entry.closed ? '<span class="rental-tag">Clôturé</span>' : `
           <button type="button" class="button button-quiet module-small-button" data-projets-edit-milestone="${entry.id}" ${disabled}>Modifier</button>
-          <button type="button" class="button button-quiet module-small-button" data-projets-delete-milestone="${entry.id}" ${disabled}>Supprimer</button>
-        </td></tr>`).join('');
+          <button type="button" class="button button-quiet module-small-button" data-projets-delete-milestone="${entry.id}" ${disabled}>Supprimer</button>`}
+          ${entry.can_pay ? `<button type="button" class="button button-primary module-small-button" data-projets-pay-toggle="${entry.id}" ${disabled} aria-expanded="false">Payer</button>` : ''}
+        </td></tr>${payForm ? `<tr class="module-pay-row" data-projets-pay-row="${entry.id}" hidden><td colspan="6">${payForm}</td></tr>` : ''}`;
+      }).join('');
       return `<section class="panel">
         <div class="panel-heading"><div><div class="section-kicker">JALONS</div><h2>Jalons attribués</h2></div>
         <span class="panel-badge">${item.milestones_done}/${item.milestones_total} FAIT(S)${item.milestones_overdue ? ` · ${item.milestones_overdue} EN RETARD` : ''}</span></div>
-        <p class="page-subtitle module-panel-subtitle">Les étapes concrètes vers l’objectif, chacune avec une date cible et un membre attribué. L’avancement alimente le baromètre.</p>
-        ${rows ? `<div class="table-wrap"><table><thead><tr><th>JALON</th><th>DATE CIBLE</th><th>ATTRIBUÉ À</th><th class="align-right">MONTANT</th><th>ÉTAT</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
+        <p class="page-subtitle module-panel-subtitle">Chaque jalon a deux statuts : la tâche (à faire, en cours, fait) et le montant (devis proposé, devis validé, payé en acompte ou en totalité). « Fait » découle de la tâche réalisée ou du paiement total. Un jalon fait peut être validé : son devis entre alors dans la tuile « Budget sur base des devis ». Déplacez les jalons avec ↑ ↓ ou triez-les par date cible.</p>
+        <div class="panel-actions">
+          <button type="button" class="button button-quiet module-small-button" data-projets-sort-milestones ${disabled}>Trier par date cible</button>
+        </div>
+        ${rows ? `<div class="table-wrap"><table><thead><tr><th>JALON</th><th>DATE CIBLE</th><th>ATTRIBUÉ À</th><th class="align-right">DEVIS · PAYÉ · RESTE</th><th>TÂCHE · MONTANT</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
           : '<div class="empty-state module-empty-inline"><strong>Aucun jalon défini</strong><span>Découpez l’objectif en étapes datées et attribuées ci-dessous.</span></div>'}
         <form data-projets-milestone-form class="module-inline-form">
           <input type="hidden" name="id">
@@ -286,8 +348,9 @@
             <label class="field"><span>Libellé du jalon</span><input name="label" required maxlength="200" placeholder="Ex. Devis signé, commande passée…"></label>
             <label class="field"><span>Date cible</span><input name="due_date" type="date"></label>
             <label class="field"><span>Attribué à</span><select name="member_id">${memberOptions('')}</select></label>
-            <label class="field"><span>État</span><select name="state">${milestoneStateOptions('a_faire')}</select></label>
-            <label class="field"><span>Montant prévu (€, facultatif)</span><input name="amount" type="number" step="0.01" min="0" value="0"></label>
+            <label class="field"><span>Statut de la tâche</span><select name="state">${milestoneStateOptions('a_faire')}</select></label>
+            <label class="field"><span>Montant du devis (€, facultatif)</span><input name="amount" type="number" step="0.01" min="0" value="0"></label>
+            <label class="field"><span>Statut du montant</span><select name="quote_state">${quoteStateOptions('propose')}</select></label>
             <label class="field"><span>Note</span><input name="note" maxlength="600" placeholder="Précision utile"></label>
           </div>
           <p class="form-error" data-projets-child-error role="alert"></p>
@@ -376,6 +439,71 @@
       </section>`;
     }
 
+    function expensesSection(data) {
+      const item = data.project;
+      const linkedRows = data.expenses.map(entry => `<tr>
+              <td>${escapeHtml(fmtDate(entry.date))}</td>
+              <td>${escapeHtml(entry.label)}${entry.origin ? `<br><small>${escapeHtml(entry.origin)}</small>` : ''}<br><small>Opération existante rattachée</small></td>
+              <td class="align-right amount expense">${money(entry.amount)}</td>
+              <td class="align-right"><button type="button" class="button button-quiet module-small-button" data-projets-unlink="${entry.link_id}" ${disabled}>Détacher</button></td>
+            </tr>`).join('');
+      const extraRows = (data.extra_operations || []).map(entry => `<tr>
+              <td>${escapeHtml(fmtDate(entry.date))}</td>
+              <td><strong>${escapeHtml(entry.label)}</strong><br><small>Opération extra · ${escapeHtml(entry.source_label)}${entry.note ? ` · ${escapeHtml(entry.note)}` : ''}</small></td>
+              <td class="align-right amount expense">${money(entry.amount)}</td>
+              <td class="align-right module-row-actions">
+                <button type="button" class="button button-quiet module-small-button" data-projets-edit-extra="${entry.id}" ${disabled}>Modifier</button>
+                <button type="button" class="button button-quiet module-small-button" data-projets-delete-extra="${entry.id}" ${disabled}>Supprimer</button>
+              </td></tr>`).join('');
+      const paymentRows = (data.payments || []).map(entry => `<tr>
+              <td>${escapeHtml(fmtDate(entry.date))}</td>
+              <td><strong>${escapeHtml(entry.label)}</strong><br><small>Paiement du jalon « ${escapeHtml(entry.jalon_label)} » · ${escapeHtml(entry.source_label)}${entry.note ? ` · ${escapeHtml(entry.note)}` : ''}${entry.jalon_closed ? ' · jalon clôturé' : ''}</small></td>
+              <td class="align-right amount expense">${money(entry.amount)}</td>
+              <td class="align-right">${entry.jalon_closed
+                ? '<span class="rental-tag">Clôturé</span>'
+                : `<button type="button" class="button button-quiet module-small-button" data-projets-delete-payment="${entry.id}" ${disabled}>Retirer</button>`}</td>
+            </tr>`).join('');
+      const totalRows = data.expenses.length + (data.extra_operations || []).length
+        + (data.payments || []).length;
+      return `<section class="panel">
+          <div class="panel-heading"><div><div class="section-kicker">DÉPENSES RÉELLES</div><h2>Dépenses du projet</h2></div>
+          <span class="panel-badge">${money(item.spent_real)} · ${totalRows} ENTRÉE${totalRows > 1 ? 'S' : ''}</span></div>
+          <p class="page-subtitle module-panel-subtitle">Trois entrées, chacune comptée une seule fois : opérations existantes rattachées (${money(item.linked_total || 0)}), opérations extra hors opération courante, par exemple un achat carte Visa ou Mastercard (${money(item.extra_total || 0)}), et paiements de jalons (${money(item.payments_total || 0)}). Une opération déjà rattachée à un projet, un voyage, une activité ou un paiement de jalon n’est plus proposée.</p>
+          ${totalRows ? `<div class="table-wrap"><table>
+            <thead><tr><th>DATE</th><th>DÉPENSE</th><th class="align-right">MONTANT</th><th></th></tr></thead>
+            <tbody>${linkedRows}${extraRows}${paymentRows}</tbody></table></div>`
+          : `<div class="empty-state module-empty-inline"><strong>Aucune dépense réelle</strong>
+               <span>Rattachez une opération existante, ajoutez une opération extra carte, ou payez un jalon.</span></div>`}
+          <form data-projets-link-form class="module-inline-form">
+            <div class="form-grid">
+              <label class="field"><span>Rechercher une opération</span>
+                <input type="search" data-projets-candidate-search placeholder="Libellé, date, montant…" aria-label="Rechercher parmi les opérations à rattacher"></label>
+              <label class="field field-wide"><span>Opération existante à rattacher</span><select name="transaction_id" required data-projets-candidate-select>
+                ${data.candidates.length
+                  ? data.candidates.map(entry => `<option value="${entry.id}">${escapeHtml(fmtDate(entry.date))} · ${escapeHtml(entry.label)} · ${money(entry.amount)}</option>`).join('')
+                  : '<option value="">Aucune opération disponible</option>'}
+              </select></label>
+            </div>
+            <p class="form-error" data-projets-child-error role="alert"></p>
+            <div class="panel-actions"><button type="submit" class="button button-primary" ${data.candidates.length && !readOnly ? '' : 'disabled'}>Rattacher l’opération</button>
+            <span class="rental-toolbar-note" data-projets-candidate-count>${data.candidates.length} opération(s) disponible(s), non encore rattachée(s).</span></div>
+          </form>
+          <form data-projets-extra-form class="module-inline-form">
+            <input type="hidden" name="id">
+            <div class="form-grid">
+              <label class="field"><span>Libellé de l’opération extra</span><input name="label" required maxlength="200" placeholder="Ex. Robinetterie, achat en magasin…"></label>
+              <label class="field"><span>Source</span><select name="source">${sourceOptions('visa')}</select></label>
+              <label class="field"><span>Date</span><input name="date" type="date"></label>
+              <label class="field"><span>Montant (€)</span><input name="amount" type="number" step="0.01" min="0.01" required></label>
+              <label class="field"><span>Note</span><input name="note" maxlength="600" placeholder="Précision utile"></label>
+            </div>
+            <p class="page-subtitle module-panel-subtitle">Pour un versement qui n’est pas passé par une opération courante. Ne l’encodez pas aussi comme opération du foyer, sinon il serait compté deux fois.</p>
+            <p class="form-error" data-projets-child-error role="alert"></p>
+            <div class="panel-actions"><button type="submit" class="button button-primary" ${disabled} data-projets-extra-submit>Ajouter l’opération extra</button></div>
+          </form>
+        </section>`;
+    }
+
     function renderDetail(data) {
       detail = data;
       members = data.members || members;
@@ -397,12 +525,14 @@
 
         ${item.archived ? `<section class="panel module-archived-banner"><strong>Projet archivé</strong><span>Hors de la liste principale et des totaux courants, dossier complet consultable. Le statut « ${escapeHtml(item.status_label)} » est conservé ; désarchivez pour le retrouver dans la liste.</span></section>` : ''}
         <section class="panel module-health-panel">${healthHtml(item, true)}</section>
-        <div class="loan-summary module-summary module-summary-detail" aria-label="Budget du projet">
-          <article class="loan-stat"><span>BUDGET ESTIMÉ</span><strong>${item.budget ? money(item.budget) : '—'}</strong><small>${escapeHtml(item.status_label)}${item.target_date ? ` · cible ${escapeHtml(fmtDate(item.target_date))}` : ''}</small></article>
+        <div class="loan-summary module-summary module-summary-detail projets-summary-detail" aria-label="Budget du projet">
+          <article class="loan-stat"><span>BUDGET ESTIMÉ</span><strong>${item.budget ? money(item.budget) : '—'}</strong><small>${escapeHtml(item.status_label)}${item.target_date ? ` · cible ${escapeHtml(fmtDate(item.target_date))}` : ''} · inchangé par les devis</small></article>
+          <article class="loan-stat"><span>BUDGET SUR BASE DES DEVIS</span><strong>${money(item.quote_budget || 0)}</strong><small>${item.quote_count || 0} devis validé(s) ou payé(s) · ${escapeHtml(quoteGapLabel(item))}</small></article>
           <article class="loan-stat"><span>${item.force_balance ? 'DÉPENSÉ INDICATIF' : 'DÉPENSES RÉELLES'}</span><strong>${money(item.spent)}</strong>
-            <small>${item.force_balance ? 'Équilibré, indicatif' : item.spent_source === 'historique' ? 'montant historique repris, indicatif' : `${item.expenses_count} opération(s) rattachée(s)`}</small></article>
+            <small>${item.force_balance ? 'Équilibré, indicatif' : item.spent_source === 'historique' ? 'montant historique repris, indicatif' : `rattachées ${money(item.linked_total || 0)} · extra ${money(item.extra_total || 0)} · paiements jalons ${money(item.payments_total || 0)}`}</small></article>
+          <article class="loan-stat"><span>RESTE À PAYER</span><strong>${money(item.remaining_to_pay || 0)}</strong><small>devis validés non encore payés · reste budget ${item.budget ? money(item.remaining) : '—'}</small></article>
           <article class="loan-stat"><span>FINANCEMENT APPORTÉ</span><strong>${money(item.funding_total)}</strong><small>${item.funding_count} source(s)</small></article>
-          <article class="loan-stat"><span>ÉCART FINANCEMENT − DÉPENSES</span><strong>${money(item.funding_gap)}</strong><small>reste budget ${item.budget ? money(item.remaining) : '—'}</small></article>
+          <article class="loan-stat"><span>ÉCART FINANCEMENT − DÉPENSES</span><strong>${money(item.funding_gap)}</strong><small>${item.quote_covered ? 'budget estimé couvre les devis validés' : 'devis validés au-delà du budget estimé ou budget absent'}</small></article>
         </div>
         <section class="panel module-progress-panel">${progressBar(item)}
           <label class="module-force-field">
@@ -422,31 +552,7 @@
         ${roiSection(item)}
         ${financementSection(data)}
 
-        <section class="panel">
-          <div class="panel-heading"><div><div class="section-kicker">DÉPENSES RÉELLES</div><h2>Dépenses rattachées</h2></div>
-          <span class="panel-badge">${data.expenses.length} OPÉRATION${data.expenses.length > 1 ? 'S' : ''}</span></div>
-          ${data.expenses.length ? `<div class="table-wrap"><table>
-            <thead><tr><th>DATE</th><th>OPÉRATION</th><th class="align-right">MONTANT</th><th></th></tr></thead>
-            <tbody>${data.expenses.map(entry => `<tr>
-              <td>${escapeHtml(fmtDate(entry.date))}</td>
-              <td>${escapeHtml(entry.label)}${entry.origin ? `<br><small>${escapeHtml(entry.origin)}</small>` : ''}</td>
-              <td class="align-right amount expense">${money(entry.amount)}</td>
-              <td class="align-right"><button type="button" class="button button-quiet module-small-button" data-projets-unlink="${entry.link_id}" ${disabled}>Détacher</button></td>
-            </tr>`).join('')}</tbody></table></div>`
-          : `<div class="empty-state module-empty-inline"><strong>Aucune dépense rattachée</strong>
-               <span>Rattachez une opération existante, ou forcez l’équilibre si le projet est ancien.</span></div>`}
-          <form data-projets-link-form class="module-inline-form">
-            <div class="form-grid">
-              <label class="field field-wide"><span>Opération existante</span><select name="transaction_id" required>
-                ${data.candidates.length
-                  ? data.candidates.map(entry => `<option value="${entry.id}">${escapeHtml(fmtDate(entry.date))} · ${escapeHtml(entry.label)} · ${money(entry.amount)}</option>`).join('')
-                  : '<option value="">Aucune opération disponible</option>'}
-              </select></label>
-            </div>
-            <p class="form-error" data-projets-child-error role="alert"></p>
-            <div class="panel-actions"><button type="submit" class="button button-primary" ${data.candidates.length && !readOnly ? '' : 'disabled'}>Rattacher</button></div>
-          </form>
-        </section>
+        ${expensesSection(data)}
 
         ${historySection(data)}
         ${souvenirsSection(data)}
@@ -564,7 +670,34 @@
     }
 
     async function onSubmit(event) {
+      const payForm = event.target.closest('[data-projets-pay-form]');
+      if (payForm && detail) {
+        event.preventDefault();
+        const jalonId = payForm.dataset.projetsPayForm;
+        const entry = detail.milestones.find(i => String(i.id) === jalonId);
+        const payload = Object.fromEntries(new FormData(payForm));
+        const amount = Number(payload.amount || 0);
+        if (entry && entry.remaining_amount && amount >= entry.remaining_amount
+            && !window.confirm(`Payer la totalité du jalon « ${entry.label} » ? Il passera à « Fait » et sera clôturé définitivement.`)) return;
+        const errorBox = payForm.querySelector('[data-projets-child-error]');
+        if (errorBox) errorBox.textContent = '';
+        try {
+          const result = await api(
+            `/api/modules/projets/projects/${detail.project.id}/jalons/${jalonId}/payer`,
+            { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload) });
+          showToast(result.closed
+            ? 'Jalon payé en totalité et clôturé définitivement.'
+            : 'Paiement enregistré, dépenses réelles mises à jour.');
+          await loadDetail(detail.project.id);
+        } catch (error) {
+          if (errorBox) errorBox.textContent = error.message;
+          else showToast(error.message, true);
+        }
+        return;
+      }
       if (await childSubmit(event, '[data-projets-milestone-form]', 'jalons', 'Jalon enregistré.')) return;
+      if (await childSubmit(event, '[data-projets-extra-form]', 'operations-extra', 'Opération extra enregistrée.')) return;
       if (await childSubmit(event, '[data-projets-financement-form]', 'financements', 'Financement enregistré.')) return;
       if (await childSubmit(event, '[data-projets-souvenir-form]', 'souvenirs', 'Souvenir enregistré.')) return;
       if (await childSubmit(event, '[data-projets-link-form]', 'expenses', 'Dépense rattachée au projet.')) return;
@@ -651,6 +784,61 @@
       if (delSouv) { await deleteChild('souvenirs', delSouv.dataset.projetsDeleteSouvenir, 'Souvenir supprimé.'); return; }
       const unlink = event.target.closest('[data-projets-unlink]');
       if (unlink) { await deleteChild('expenses', unlink.dataset.projetsUnlink, 'Dépense détachée du projet.'); return; }
+      const payToggle = event.target.closest('[data-projets-pay-toggle]');
+      if (payToggle) {
+        const row = view.querySelector(`[data-projets-pay-row="${payToggle.dataset.projetsPayToggle}"]`);
+        if (row) {
+          row.hidden = !row.hidden;
+          payToggle.setAttribute('aria-expanded', String(!row.hidden));
+          if (!row.hidden) row.querySelector('input[name="amount"]')?.focus();
+        }
+        return;
+      }
+      const validate = event.target.closest('[data-projets-validate-milestone]');
+      if (validate && detail) {
+        try {
+          await api(`/api/modules/projets/projects/${detail.project.id}/jalons/${validate.dataset.projetsValidateMilestone}/valider`,
+            { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+          showToast('Jalon validé : son devis entre dans le budget sur base des devis.');
+          await loadDetail(detail.project.id);
+        } catch (error) { showToast(error.message, true); }
+        return;
+      }
+      const move = event.target.closest('[data-projets-move]');
+      if (move && detail) {
+        const order = detail.milestones.map(i => i.id);
+        const index = order.findIndex(id => String(id) === move.dataset.projetsMove);
+        const target = index + Number(move.dataset.projetsMoveDir || 0);
+        if (index < 0 || target < 0 || target >= order.length) return;
+        [order[index], order[target]] = [order[target], order[index]];
+        try {
+          await api(`/api/modules/projets/projects/${detail.project.id}/jalons/reorder`,
+            { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ order }) });
+          await loadDetail(detail.project.id);
+        } catch (error) { showToast(error.message, true); }
+        return;
+      }
+      if (event.target.closest('[data-projets-sort-milestones]') && detail) {
+        try {
+          await api(`/api/modules/projets/projects/${detail.project.id}/jalons/trier-date`,
+            { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+          showToast('Jalons triés par date cible.');
+          await loadDetail(detail.project.id);
+        } catch (error) { showToast(error.message, true); }
+        return;
+      }
+      const editExtra = event.target.closest('[data-projets-edit-extra]');
+      if (editExtra && detail) {
+        fillChildForm('[data-projets-extra-form]',
+          (detail.extra_operations || []).find(i => String(i.id) === editExtra.dataset.projetsEditExtra),
+          '[data-projets-extra-submit]', 'Enregistrer l’opération extra');
+        return;
+      }
+      const delExtra = event.target.closest('[data-projets-delete-extra]');
+      if (delExtra) { await deleteChild('operations-extra', delExtra.dataset.projetsDeleteExtra, 'Opération extra supprimée.'); return; }
+      const delPayment = event.target.closest('[data-projets-delete-payment]');
+      if (delPayment) { await deleteChild('paiements', delPayment.dataset.projetsDeletePayment, 'Paiement retiré.'); return; }
       if (event.target.closest('select, button, a, input, label')) return;
       const cardEl = event.target.closest('[data-projets-open]');
       if (cardEl) navigate(`project/${cardEl.dataset.projetsOpen}`);
@@ -708,7 +896,24 @@
       }
     }
 
+    function onInput(event) {
+      const search = event.target.closest('[data-projets-candidate-search]');
+      if (!search || !detail) return;
+      const select = view.querySelector('[data-projets-candidate-select]');
+      const count = view.querySelector('[data-projets-candidate-count]');
+      if (!select) return;
+      const needle = search.value.trim().toLocaleLowerCase('fr');
+      const matches = (detail.candidates || []).filter(entry =>
+        !needle || `${fmtDate(entry.date)} ${entry.label} ${entry.amount}`
+          .toLocaleLowerCase('fr').includes(needle));
+      select.innerHTML = matches.length
+        ? matches.map(entry => `<option value="${entry.id}">${escapeHtml(fmtDate(entry.date))} · ${escapeHtml(entry.label)} · ${money(entry.amount)}</option>`).join('')
+        : '<option value="">Aucune opération ne correspond</option>';
+      if (count) count.textContent = `${matches.length} opération(s) disponible(s), non encore rattachée(s).`;
+    }
+
     root.addEventListener('click', onClick);
+    root.addEventListener('input', onInput);
     root.addEventListener('change', onChange);
     root.addEventListener('keydown', onKeydown);
     root.addEventListener('submit', onSubmit);
@@ -738,6 +943,7 @@
       disposed = true;
       closeDialog();
       root.removeEventListener('click', onClick);
+      root.removeEventListener('input', onInput);
       root.removeEventListener('change', onChange);
       root.removeEventListener('keydown', onKeydown);
       root.removeEventListener('submit', onSubmit);
