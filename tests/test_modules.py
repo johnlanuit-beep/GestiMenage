@@ -21,6 +21,8 @@ class ModuleVacancesTests(unittest.TestCase):
     def setUp(self):
         budget_app.app.config.update(AUTH_REQUIRED=False, DEMO_MODE=False)
         with budget_app.connect_db() as db:
+            db.execute("DELETE FROM projets_paiements")
+            db.execute("DELETE FROM projets_operations_extra")
             db.execute("DELETE FROM projets_depenses")
             db.execute("DELETE FROM projets_financements")
             db.execute("DELETE FROM projets_souvenirs")
@@ -555,7 +557,8 @@ class ModuleLoisirsTests(unittest.TestCase):
     def setUp(self):
         budget_app.app.config.update(AUTH_REQUIRED=False, DEMO_MODE=False)
         with budget_app.connect_db() as db:
-            for table in ("projets_depenses", "projets_financements",
+            for table in ("projets_paiements", "projets_operations_extra",
+                          "projets_depenses", "projets_financements",
                           "projets_souvenirs", "projets_jalons",
                           "projets_projets",
                           "loisirs_depenses", "loisirs_financements",
@@ -816,7 +819,8 @@ class ModuleProjetsTests(unittest.TestCase):
     def setUp(self):
         budget_app.app.config.update(AUTH_REQUIRED=False, DEMO_MODE=False)
         with budget_app.connect_db() as db:
-            for table in ("projets_depenses", "projets_financements",
+            for table in ("projets_paiements", "projets_operations_extra",
+                          "projets_depenses", "projets_financements",
                           "projets_souvenirs", "projets_jalons",
                           "projets_projets",
                           "vacances_depenses", "vacances_voyages",
@@ -910,6 +914,10 @@ class ModuleProjetsTests(unittest.TestCase):
         body = script.get_data(as_text=True)
         self.assertIn("GestiModules.register", body)
         self.assertIn("Baromètre de santé", body)
+        self.assertIn("BUDGET SUR BASE DES DEVIS", body)
+        self.assertIn("Valider le devis", body)
+        self.assertIn("opération extra", body)
+        self.assertIn("Trier par date cible", body)
         script.close()
 
     def test_reprise_legacy_jalons_voyage_lie_idempotente_et_edition_preservee(self):
@@ -1180,6 +1188,226 @@ class ModuleProjetsTests(unittest.TestCase):
             json={"archived": 0})
         self.assertFalse(restored.get_json()["project"]["archived"])
         self.assertEqual(restored.get_json()["project"]["status"], "en_cours")
+
+    def _jalon(self, project_id, label, amount=0, state="a_faire",
+               quote_state="propose", due_date="2027-06-01"):
+        response = self.client.post(
+            f"/api/modules/projets/projects/{project_id}/jalons", json={
+                "label": label, "due_date": due_date, "state": state,
+                "amount": amount, "quote_state": quote_state})
+        self.assertEqual(response.status_code, 201, response.get_json())
+        return response.get_json()["id"]
+
+    def test_operation_extra_carte_crud_et_depenses_reelles(self):
+        self._enable(True)
+        item = self._create(budget=10000)
+        created = self.client.post(
+            f"/api/modules/projets/projects/{item['id']}/operations-extra",
+            json={"label": "Robinetterie", "source": "visa",
+                  "date": "2026-12-05", "amount": 349.90,
+                  "note": "Achat carte hors opération courante"})
+        self.assertEqual(created.status_code, 201, created.get_json())
+        extra_id = created.get_json()["id"]
+        project = created.get_json()["project"]
+        self.assertEqual(project["extra_total"], 349.90)
+        self.assertEqual(project["spent"], 349.90)
+        self.assertEqual(project["spent_real"], 349.90)
+        # Source invalide et montant nul refusés.
+        self.assertEqual(self.client.post(
+            f"/api/modules/projets/projects/{item['id']}/operations-extra",
+            json={"label": "X", "source": "bitcoin", "amount": 10}).status_code, 400)
+        self.assertEqual(self.client.post(
+            f"/api/modules/projets/projects/{item['id']}/operations-extra",
+            json={"label": "X", "source": "especes", "amount": 0}).status_code, 400)
+        # Modification puis suppression : le total suit.
+        updated = self.client.put(
+            f"/api/modules/projets/projects/{item['id']}/operations-extra/{extra_id}",
+            json={"label": "Robinetterie + mitigeur", "source": "mastercard",
+                  "date": "2026-12-06", "amount": 400})
+        self.assertEqual(updated.get_json()["project"]["spent"], 400)
+        detail = self.client.get(
+            f"/api/modules/projets/projects/{item['id']}").get_json()
+        self.assertEqual(detail["extra_operations"][0]["source_label"],
+                         "Carte Mastercard")
+        removed = self.client.delete(
+            f"/api/modules/projets/projects/{item['id']}/operations-extra/{extra_id}")
+        self.assertEqual(removed.get_json()["project"]["spent"], 0)
+
+    def test_budget_devis_validation_jalon_fait_et_deviance(self):
+        self._enable(True)
+        item = self._create(budget=10000)
+        propose = self._jalon(item["id"], "Plomberie", 3500, state="en_cours")
+        fait = self._jalon(item["id"], "Devis cuisiniste", 8000, state="fait")
+        valide = self._jalon(item["id"], "Électroménager", 4000,
+                             quote_state="valide")
+        detail = self.client.get(
+            f"/api/modules/projets/projects/{item['id']}").get_json()
+        project = detail["project"]
+        # Seul le devis encodé « validé » compte au départ ; le proposé
+        # et le fait non validé n'entrent pas encore dans la tuile.
+        self.assertEqual(project["quote_budget"], 4000)
+        self.assertEqual(project["budget"], 10000)
+        self.assertTrue(project["quote_covered"])
+        # Valider un jalon non fait est refusé.
+        self.assertEqual(self.client.post(
+            f"/api/modules/projets/projects/{item['id']}/jalons/{propose}/valider",
+            json={}).status_code, 400)
+        # Valider le jalon fait : effet visuel + tuile devis, déviance.
+        validated = self.client.post(
+            f"/api/modules/projets/projects/{item['id']}/jalons/{fait}/valider",
+            json={})
+        self.assertEqual(validated.status_code, 200, validated.get_json())
+        project = validated.get_json()["project"]
+        self.assertEqual(project["quote_budget"], 12000)
+        self.assertEqual(project["quote_gap"], 2000)
+        self.assertEqual(project["quote_deviation_pct"], 20.0)
+        self.assertFalse(project["quote_covered"])
+        self.assertEqual(project["budget"], 10000)
+        milestone = next(m for m in project["milestones"] if m["id"] == fait)
+        self.assertTrue(milestone["validated"])
+        self.assertEqual(milestone["quote_state"], "valide")
+        self.assertFalse(milestone["can_validate"])
+        # Le statut payé ne se saisit pas à la main.
+        self.assertEqual(self.client.post(
+            f"/api/modules/projets/projects/{item['id']}/jalons",
+            json={"label": "X", "amount": 10,
+                  "quote_state": "paye_totalite"}).status_code, 400)
+
+    def test_payer_acompte_totalite_cloture_et_fait_par_paiement(self):
+        self._enable(True)
+        item = self._create(budget=10000)
+        jalon = self._jalon(item["id"], "Commande cuisine", 12000,
+                            state="en_cours")
+        # Acompte : dépenses réelles, statut montant, reste à payer.
+        acompte = self.client.post(
+            f"/api/modules/projets/projects/{item['id']}/jalons/{jalon}/payer",
+            json={"amount": 3600, "source": "virement",
+                  "date": "2026-12-10", "note": "Acompte 30 %"})
+        self.assertEqual(acompte.status_code, 201, acompte.get_json())
+        self.assertFalse(acompte.get_json()["closed"])
+        project = acompte.get_json()["project"]
+        self.assertEqual(project["payments_total"], 3600)
+        self.assertEqual(project["spent"], 3600)
+        self.assertEqual(project["quote_budget"], 12000)
+        self.assertEqual(project["remaining_to_pay"], 8400)
+        milestone = next(m for m in project["milestones"] if m["id"] == jalon)
+        self.assertEqual(milestone["quote_state"], "paye_acompte")
+        self.assertEqual(milestone["state"], "en_cours")
+        self.assertEqual(milestone["paid_amount"], 3600)
+        self.assertEqual(milestone["remaining_amount"], 8400)
+        # Surpaiement refusé.
+        self.assertEqual(self.client.post(
+            f"/api/modules/projets/projects/{item['id']}/jalons/{jalon}/payer",
+            json={"amount": 8400.01, "source": "compte"}).status_code, 400)
+        # Solde : fait par paiement, clôture définitive.
+        solde = self.client.post(
+            f"/api/modules/projets/projects/{item['id']}/jalons/{jalon}/payer",
+            json={"amount": 8400, "source": "compte", "date": "2027-01-15"})
+        self.assertEqual(solde.status_code, 201, solde.get_json())
+        self.assertTrue(solde.get_json()["closed"])
+        project = solde.get_json()["project"]
+        milestone = next(m for m in project["milestones"] if m["id"] == jalon)
+        self.assertEqual(milestone["state"], "fait")
+        self.assertEqual(milestone["quote_state"], "paye_totalite")
+        self.assertTrue(milestone["closed"])
+        self.assertEqual(project["spent"], 12000)
+        self.assertEqual(project["remaining_to_pay"], 0)
+        # Clôturé : ni payer, ni modifier, ni supprimer, ni rouvrir.
+        self.assertEqual(self.client.post(
+            f"/api/modules/projets/projects/{item['id']}/jalons/{jalon}/payer",
+            json={"amount": 1, "source": "especes"}).status_code, 409)
+        self.assertEqual(self.client.patch(
+            f"/api/modules/projets/projects/{item['id']}/jalons/{jalon}",
+            json={"state": "a_faire"}).status_code, 409)
+        self.assertEqual(self.client.put(
+            f"/api/modules/projets/projects/{item['id']}/jalons/{jalon}",
+            json={"label": "Autre", "amount": 12000}).status_code, 409)
+        self.assertEqual(self.client.delete(
+            f"/api/modules/projets/projects/{item['id']}/jalons/{jalon}"
+        ).status_code, 409)
+        detail = self.client.get(
+            f"/api/modules/projets/projects/{item['id']}").get_json()
+        payment_id = detail["payments"][0]["id"]
+        self.assertEqual(self.client.delete(
+            f"/api/modules/projets/projects/{item['id']}/paiements/{payment_id}"
+        ).status_code, 409)
+
+    def test_jalons_deplacer_trier_date_ordre_conserve(self):
+        self._enable(True)
+        item = self._create()
+        tard = self._jalon(item["id"], "Tard", due_date="2027-09-01")
+        tot = self._jalon(item["id"], "Tôt", due_date="2027-01-15")
+        sans = self._jalon(item["id"], "Sans date", due_date="")
+        # Tri par date cible, sans date en dernier, ordre conservé.
+        sorted_response = self.client.post(
+            f"/api/modules/projets/projects/{item['id']}/jalons/trier-date",
+            json={})
+        labels = [m["label"] for m in
+                  sorted_response.get_json()["project"]["milestones"]]
+        self.assertEqual(labels, ["Tôt", "Tard", "Sans date"])
+        # Déplacement manuel explicite.
+        moved = self.client.post(
+            f"/api/modules/projets/projects/{item['id']}/jalons/reorder",
+            json={"order": [sans, tot, tard]})
+        labels = [m["label"] for m in moved.get_json()["project"]["milestones"]]
+        self.assertEqual(labels, ["Sans date", "Tôt", "Tard"])
+        detail = self.client.get(
+            f"/api/modules/projets/projects/{item['id']}").get_json()
+        self.assertEqual([m["label"] for m in detail["milestones"]], labels)
+        # Ordre incomplet ou doublon refusé.
+        self.assertEqual(self.client.post(
+            f"/api/modules/projets/projects/{item['id']}/jalons/reorder",
+            json={"order": [tot, tot, tard]}).status_code, 400)
+
+    def test_totaux_sans_double_comptage_trois_entrees(self):
+        self._enable(True)
+        item = self._create(budget=20000)
+        other = self._create(title="Autre projet", budget=5000)
+        # 1. Opération existante rattachée.
+        expense = self._expense(label="Acompte artisan", amount=1000)
+        self.assertEqual(self.client.post(
+            f"/api/modules/projets/projects/{item['id']}/expenses",
+            json={"transaction_id": expense["id"]}).status_code, 201)
+        # La même opération ne va pas dans un second projet.
+        self.assertEqual(self.client.post(
+            f"/api/modules/projets/projects/{other['id']}/expenses",
+            json={"transaction_id": expense["id"]}).status_code, 409)
+        # 2. Opération extra carte.
+        self.client.post(
+            f"/api/modules/projets/projects/{item['id']}/operations-extra",
+            json={"label": "Achat Visa", "source": "visa", "amount": 250})
+        # 3. Paiement de jalon, dont un via une opération existante :
+        #    celle-ci est alors bloquée pour tout rattachement.
+        jalon = self._jalon(item["id"], "Pose", 3000, quote_state="valide")
+        pay_expense = self._expense(label="Virement pose", amount=1200)
+        paid = self.client.post(
+            f"/api/modules/projets/projects/{item['id']}/jalons/{jalon}/payer",
+            json={"amount": 1200, "source": "virement",
+                  "transaction_id": pay_expense["id"]})
+        self.assertEqual(paid.status_code, 201, paid.get_json())
+        project = paid.get_json()["project"]
+        self.assertEqual(project["linked_total"], 1000)
+        self.assertEqual(project["extra_total"], 250)
+        self.assertEqual(project["payments_total"], 1200)
+        self.assertEqual(project["spent"], 2450)
+        self.assertEqual(project["remaining_to_pay"], 1800)
+        self.assertEqual(self.client.post(
+            f"/api/modules/projets/projects/{item['id']}/expenses",
+            json={"transaction_id": pay_expense["id"]}).status_code, 409)
+        detail = self.client.get(
+            f"/api/modules/projets/projects/{item['id']}").get_json()
+        candidate_ids = [c["id"] for c in detail["candidates"]]
+        self.assertNotIn(expense["id"], candidate_ids)
+        self.assertNotIn(pay_expense["id"], candidate_ids)
+        # Détacher libère l'opération sans la modifier.
+        link_id = detail["expenses"][0]["link_id"]
+        unlinked = self.client.delete(
+            f"/api/modules/projets/projects/{item['id']}/expenses/{link_id}")
+        self.assertEqual(unlinked.get_json()["project"]["spent"], 1450)
+        with budget_app.connect_db() as db:
+            self.assertIsNotNone(db.execute(
+                "SELECT 1 FROM transactions WHERE id=?",
+                (expense["id"],)).fetchone())
 
     def test_mode_demo_lecture_seule_donnees_virtuelles(self):
         self._legacy()

@@ -25,7 +25,7 @@ import json
 import sqlite3
 from datetime import date, timedelta
 
-DEMO_SEED_VERSION = 6
+DEMO_SEED_VERSION = 7
 
 TABLES_TO_CLEAR = (
     "allocations", "transactions", "recurring", "month_balances",
@@ -38,6 +38,9 @@ TABLES_TO_CLEAR = (
     "fiscal_depenses", "fiscal_documents", "fiscal_checklist", "fiscal_reductions",
     "fiscal_revenus", "fiscal_annees",
     "pension_piliers", "pension_dossiers",
+    "projets_paiements", "projets_operations_extra", "projets_depenses",
+    "projets_financements", "projets_souvenirs", "projets_jalons",
+    "projets_projets",
     "savings_accounts", "members", "app_settings",
 )
 
@@ -1511,6 +1514,61 @@ def seed_demo(conn: sqlite3.Connection, today: date | None = None) -> dict:
             unemployment_years=2,
             conditions_note="Fictif : années compatibles et jours à vérifier, condition à risque.",
             notes="Données fictives : aucun pilier, malus et condition à risque, avis préventifs attendus.")
+    except Exception:
+        pass
+
+    # ---- Projets (plugin) : un dossier ouvrable en démo -----------------
+    # La cuisine historique est reprise comme fiche plugin, avec jalons
+    # à double statut, devis validés, paiements et opération extra
+    # carte, pour montrer la tuile devis et les dépenses réelles.
+    # household_id "demo" : identifiant du foyer en mode démo.
+    try:
+        cuisine_plugin = _insert(
+            conn, "projets_projets", household_id="demo",
+            title="Rénovation de la cuisine",
+            objective="Remplacer la cuisine et la salle de bains des enfants",
+            project_type="maison", category="Privé", member_id=None,
+            member_name="", members_text="Camille, Thomas", status="en_cours",
+            priority="Haute", start_date="2026-02-01", target_date="2027-06-30",
+            budget=24000, legacy_spent=8500, annual_gain=0,
+            contact="Atelier Bois & Co", reference="DEV-2026-114",
+            comments="Données fictives : devis, paiements et achat carte de démonstration.",
+            force_balance=0, archived_at="", edited=1, core_project_id=cuisine)
+
+        def jalon(label, due_date, state, amount, quote_state, validated,
+                  closed, position, note=""):
+            return _insert(
+                conn, "projets_jalons", household_id="demo",
+                projet_id=cuisine_plugin, label=label, due_date=due_date,
+                member_id=None, member_name="", state=state, amount=amount,
+                quote_state=quote_state, validated=validated, closed=closed,
+                note=note, position=position, edited=1)
+
+        jalon_devis = jalon("Devis cuisiniste", "2026-03-15", "fait", 2500,
+                            "valide", 1, 1, 1, "Devis signé et payé (fictif).")
+        jalon_commande = jalon("Commande de la cuisine", "2026-05-20", "fait",
+                               12000, "valide", 1, 0, 2, "Acompte de 30 % versé.")
+        jalon("Travaux de plomberie", "2026-11-10", "en_cours", 3500,
+              "propose", 0, 0, 3, "Deux devis reçus, pas encore validé.")
+        jalon("Peinture & finitions", "2027-02-01", "a_faire", 2000,
+              "propose", 0, 0, 4)
+        jalon("Pose de l’électroménager", "2027-04-15", "a_faire", 4000,
+              "valide", 1, 0, 5, "Devis validé, pose à venir.")
+        _insert(conn, "projets_paiements", household_id="demo",
+                projet_id=cuisine_plugin, jalon_id=jalon_devis,
+                source="virement", label="Paiement — Devis cuisiniste",
+                date="2026-03-16", amount=2500,
+                note="Totalité, jalon clôturé (fictif).")
+        _insert(conn, "projets_paiements", household_id="demo",
+                projet_id=cuisine_plugin, jalon_id=jalon_commande,
+                source="compte", label="Acompte commande cuisine",
+                date="2026-05-21", amount=3600,
+                note="Acompte de 30 % (fictif).")
+        _insert(conn, "projets_operations_extra", household_id="demo",
+                projet_id=cuisine_plugin, source="visa",
+                label="Robinetterie — achat carte Visa", date="2026-06-12",
+                amount=349.90,
+                note="Achat carte hors opération courante (fictif).")
     except Exception:
         pass
 

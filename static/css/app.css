@@ -2385,3 +2385,22 @@ html[data-theme="dark"] .month-metric.forecast.watch strong{color:#e8c268}
 .pension-conditions.is-unknown .pension-progress span{background:var(--muted)}
 .pension-conditions.is-at_risk{border-color:rgba(196,144,44,.55)}
 .pension-conditions.is-met,.pension-conditions.is-on_track{border-color:rgba(35,128,95,.4)}
+
+/* Option Projets : devis, paiements de jalons, opérations extra */
+.module-amounts-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.module-amounts small{display:block;margin-top:2px;color:var(--muted);font-size:9px;line-height:1.4}
+.projets-summary-detail{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:900px){.projets-summary-detail{grid-template-columns:repeat(2,minmax(0,1fr))}.module-amounts-4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.module-row-validated td{background:rgba(29,158,125,.06)}
+.module-row-closed td{background:rgba(29,158,125,.10)}
+.module-row-closed td:first-child{box-shadow:inset 3px 0 0 var(--green)}
+.module-quote-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;background:var(--canvas);color:var(--muted);border:1px solid var(--line);font-size:8px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.module-quote-badge.is-valide{background:var(--green-soft);color:var(--green);border-color:transparent}
+.module-quote-badge.is-paye{background:var(--gold-soft,#fdf3dd);color:var(--gold);border-color:transparent}
+.module-quote-badge.is-closed{background:var(--green);color:#fff;border-color:transparent}
+.module-move-buttons{display:inline-flex;gap:4px;margin-right:6px;vertical-align:middle}
+.module-move-buttons .button{min-height:24px;padding:2px 7px}
+
+.module-pay-row > td { background: var(--surface-muted, #f6f8f7); }
+.module-pay-row .module-inline-form { margin: 0; }
+.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
