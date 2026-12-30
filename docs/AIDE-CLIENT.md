@@ -161,7 +161,7 @@ Le menu **Boîte à outils** (barre du haut) ouvre des fenêtres flottantes, cal
 
 ### Milow, l’assistant du ménage
 
-Si le module **Milow — Assistant** est activé dans **Paramètres > Plugins**, une petite pomme verte aux lunettes de soleil flotte en bas de l’écran : cliquez-la pour discuter. Milow répond en **lecture seule** sur la composition du ménage, les soldes, les recettes et dépenses (mois d’imputation, pivot respecté), les dépenses par catégorie avec graphique, les emprunts, les projets et les modules activés. Chaque réponse cite sa source et sa période, propose un lien vers l’écran concerné et peut être **exportée en PDF**. Milow ne modifie rien, n’envoie rien à l’extérieur dans cette première version (moteur local), et dit clairement quand il ne sait pas. Un module désactivé reste invisible pour lui. La voix arrive dans une prochaine phase.
+Si le module **Milow — Assistant** est activé dans **Paramètres > Plugins**, Milow, petit personnage crème pelucheux en maille verte et lunettes de soleil, flotte en bas de l’écran, animé au repos et pendant qu’il prépare sa réponse : cliquez-le pour discuter. Milow répond en **lecture seule** sur la composition du ménage, les soldes, les recettes et dépenses (mois d’imputation, pivot respecté), les dépenses par catégorie avec graphique, les emprunts, les projets et les modules activés. Chaque réponse cite sa source et sa période, propose un lien vers l’écran concerné et peut être **exportée en PDF**. Milow ne modifie rien, n’envoie rien à l’extérieur dans cette première version (moteur local), et dit clairement quand il ne sait pas. Un module désactivé reste invisible pour lui. La voix arrive dans une prochaine phase.
 
 ## Sauvegarde & sécurité
 

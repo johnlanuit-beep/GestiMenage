@@ -82,7 +82,7 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Ligne de paiement proposée avant l’échéance | 3 jours ouvrables |
 | Base par défaut de l’indice santé | 2013 |
 | Durée maximale d’un renting | 60 mois |
-| Lignes de code | `app.py` : 14197 · `static/js/app.js` : 12990 · `templates/index.html` : 2017 · `static/css/app.css` : 2485 · `tests/` : 8493 |
+| Lignes de code | `app.py` : 14197 · `static/js/app.js` : 12990 · `templates/index.html` : 2017 · `static/css/app.css` : 2484 · `tests/` : 8493 |
 <!-- AUTO:CONSTATS:END -->
 
 ## 2. Glossaire
@@ -1176,7 +1176,7 @@ Chaque membre actif (salarié, indépendant, fonctionnaire, chômeur, maladie…
 
 ### 5.32 Milow — assistant du ménage en lecture seule (MVP)
 
-Option **Milow — Assistant** pilotée par le plugin Milow, désactivée par défaut, activable par foyer dans **Paramètres › Plugins**, intégrée au shell sans page séparée. Direction validée par John le 30 décembre 2026 : petit assistant nommé Milow, avatar flottant animé pomme verte et lunettes de soleil présent dans tout le shell quand le module est activé, panneau de chat intégré et vue complète (chat, paramètres, aide). Désactivé, avatar et entrée disparaissent sans perte ; démo lecture seule sur données fictives, sans persistance.
+Option **Milow — Assistant** pilotée par le plugin Milow, désactivée par défaut, activable par foyer dans **Paramètres › Plugins**, intégrée au shell sans page séparée. Direction validée par John le 30 décembre 2026 : petit assistant nommé Milow, avatar flottant reprenant à l'identique l'image de Muse (personnage crème pelucheux, lunettes de soleil noires, pull et short en maille verte), animé idle au repos et working pendant la réponse, image statique si prefers-reduced-motion, présent dans tout le shell quand le module est activé, panneau de chat intégré et vue complète (chat, paramètres, aide). Désactivé, avatar et entrée disparaissent sans perte ; démo lecture seule sur données fictives, sans persistance.
 
 **Lecture seule stricte** : Milow répond aux questions du gestionnaire sur le périmètre du foyer actif — composition, soldes des comptes, opérations (période, catégorie, membre, recherche, totaux recettes/dépenses, plus grosse dépense), emprunts et dettes, projets (budget estimé, budget devis, dépenses réelles sans double comptage), résumé d'ensemble, et résumé des modules activés (pension, fiscal, voyages, loisirs, protection, santé ; un module désactivé reste invisible). Réponses en texte avec tableaux, graphique en barres, liens vers l'écran concerné, sources, période (mois d'imputation, pivot) et formule ; questions suggérées ; historique de conversation par foyer, effaçable ; **export PDF** recalculé côté serveur. Quand l'information est absente ou la question incomprise, Milow le dit plutôt que d'inventer.
 

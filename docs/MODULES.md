@@ -511,8 +511,9 @@ Direction validée par John le 30 décembre 2026 : un petit assistant
 répondre à ses questions sur le périmètre du ménage.
 
 - Activable par foyer dans Paramètres > Plugins, intégré au shell :
-  **avatar flottant animé** pomme verte + lunettes de soleil
-  (SVG/CSS, accessible clavier/lecteur d'écran, responsive) présent
+  **avatar flottant** reprenant à l'identique l'image animée de Muse (personnage crème pelucheux, lunettes de soleil noires, maille verte ; idle/working, fond transparent, repli image statique)
+  (WebM/MP4 320 px fond transparent + poster WebP, accessible
+  clavier/lecteur d'écran, responsive) présent
   dans tout le shell quand le module est activé, panneau de chat
   intégré, plus vue module complète `#module/milow` (chat,
   paramètres, aide). Désactivé, avatar et entrée disparaissent sans

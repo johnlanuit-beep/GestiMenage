@@ -14,9 +14,9 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
-from flask import Blueprint, Response, jsonify, render_template, request
+from flask import Blueprint, Response, abort, jsonify, render_template, request
 
-from . import engine
+from . import assets, engine
 
 MODULE_ID = "milow"
 
@@ -275,6 +275,26 @@ def create_blueprint(context):
         data["modules"] = modules
         data["enabled_modules"] = sorted(enabled)
         return data
+
+    @blueprint.get("/modules/milow/assets/<name>")
+    def milow_asset(name):
+        # Avatar exact de Muse, stocké en base64 texte dans le repo
+        # et décodé ici ; liste blanche stricte, cache long, ETag =
+        # empreinte du fichier décodé. Public comme une image de
+        # l'interface : aucune donnée du ménage.
+        if name not in assets.ASSETS:
+            abort(404)
+        mime, _size, sha256 = assets.ASSETS[name]
+        if request.headers.get("If-None-Match") == f'"{sha256}"':
+            return Response(status=304)
+        return Response(
+            assets.load_asset(name),
+            mimetype=mime,
+            headers={
+                "Cache-Control": "public, max-age=31536000, immutable",
+                "ETag": f'"{sha256}"',
+            },
+        )
 
     @blueprint.get("/api/modules/milow/view")
     def milow_view():

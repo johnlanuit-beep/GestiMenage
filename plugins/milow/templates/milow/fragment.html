@@ -1,6 +1,16 @@
 {# Fragment Milow intégré au shell : aucun <html>, aucun style propre. #}
 <div class="module-view module-milow" data-module-view="milow">
-  <div class="page-heading">
+  <div class="page-heading milow-page-heading">
+    <video class="milow-avatar-media milow-hero-avatar" data-milow-avatar-video
+           poster="/modules/milow/assets/milow.webp"
+           autoplay muted loop playsinline preload="metadata"
+           aria-label="Milow, personnage crème pelucheux en pull et short en maille verte, avec des lunettes de soleil noires"
+           title="Milow, personnage crème pelucheux en pull et short en maille verte, avec des lunettes de soleil noires">
+      <source src="/modules/milow/assets/milow-idle.webm" type="video/webm">
+      <source src="/modules/milow/assets/milow-idle.mp4" type="video/mp4">
+      <img src="/modules/milow/assets/milow.webp"
+           alt="Milow, personnage crème pelucheux en pull et short en maille verte, avec des lunettes de soleil noires">
+    </video>
     <div>
       <p class="eyebrow">ASSISTANT · LECTURE SEULE</p>
       <h1>Milow — Assistant du ménage</h1>
@@ -63,6 +73,7 @@
       <li>Lecture seule : Milow n'encode, ne valide, ne supprime et n'envoie rien.</li>
       <li>Moteur local : compréhension d'intentions simples en français, pas de vraie IA externe pour l'instant.</li>
       <li>Voix et capture d'écran : prévues en phase suivante, le bouton micro est désactivé.</li>
+      <li>Avatar animé au repos et pendant la réponse ; image statique si votre système demande un mouvement réduit.</li>
       <li>Quand l'information est absente, Milow le dit plutôt que d'inventer.</li>
     </ul>
   </section>

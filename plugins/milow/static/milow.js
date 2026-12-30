@@ -1,33 +1,88 @@
 /* Milow — assistant du ménage, lecture seule (MVP).
-   Avatar flottant pomme verte + lunettes de soleil (SVG/CSS),
-   panneau de chat intégré au shell et vue module complète.
+   Avatar : image exacte de Muse, animée (idle au repos, working
+   pendant la réponse), fond transparent, repli image statique.
+   Panneau de chat intégré au shell et vue module complète.
    Aucune écriture dans les données du ménage : Milow pose des
    questions au moteur local et affiche texte, tableaux, graphique,
    liens et sources. Voix : bouton désactivé, phase suivante. */
 (function () {
   'use strict';
 
-  const AVATAR_SVG = `
-    <svg class="milow-avatar-svg" viewBox="0 0 64 64" role="img"
-         aria-label="Milow, pomme verte avec lunettes de soleil">
-      <path d="M32 14c1-5 5-8 10-8 0 6-4 10-10 10z" fill="#3d9c76"/>
-      <path d="M32 16c-2-3-6-5-10-5C13 11 8 19 8 29c0 12 9 25 16 25 3 0 5-1 8-1s5 1 8 1c7 0 16-13 16-25 0-10-5-18-14-18-4 0-8 2-10 5z"
-            fill="#8ed081"/>
-      <path d="M32 16c0-4 1-7 3-10" fill="none" stroke="#6b4f2a"
-            stroke-width="3" stroke-linecap="round"/>
-      <g class="milow-glasses">
-        <rect x="12" y="27" width="17" height="11" rx="5" fill="#20312a"/>
-        <rect x="35" y="27" width="17" height="11" rx="5" fill="#20312a"/>
-        <path d="M29 30h6M12 29l-4-2M52 29l4-2" stroke="#20312a"
-              stroke-width="3" stroke-linecap="round" fill="none"/>
-        <path d="M16 30l5 5M39 30l5 5" stroke="#ffffff" stroke-width="2"
-              stroke-linecap="round" opacity=".55"/>
-      </g>
-      <path d="M25 45c2 3 5 4 7 4s5-1 7-4" fill="none" stroke="#20312a"
-            stroke-width="3" stroke-linecap="round"/>
-      <circle cx="17" cy="42" r="3.5" fill="#f4a9a0" opacity=".8"/>
-      <circle cx="47" cy="42" r="3.5" fill="#f4a9a0" opacity=".8"/>
-    </svg>`;
+  const ASSET_BASE = '/modules/milow/assets/';
+  const AVATAR_IMG = ASSET_BASE + 'milow.webp';
+  const AVATAR_ALT = 'Milow, personnage crème pelucheux en pull et short '
+    + 'en maille verte, avec des lunettes de soleil noires';
+  const reducedMotion = window.matchMedia
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* État global : Milow « travaille » pendant qu'une réponse se prépare. */
+  let busyCount = 0;
+  const avatarVideos = new Set();
+
+  function avatarSources(state) {
+    const name = state === 'working' ? 'milow-working' : 'milow-idle';
+    return `<source src="${ASSET_BASE}${name}.webm" type="video/webm">`
+      + `<source src="${ASSET_BASE}${name}.mp4" type="video/mp4">`;
+  }
+
+  /* Avatar animé identique partout ; image statique si mouvement réduit
+     ou si la vidéo n'est pas supportée (repli dans <video>). */
+  function avatarHtml(extraClass) {
+    const cls = 'milow-avatar-media' + (extraClass ? ' ' + extraClass : '');
+    if (reducedMotion) {
+      return `<img class="${cls}" src="${AVATAR_IMG}" alt="" `
+        + `aria-hidden="true" draggable="false">`;
+    }
+    const state = busyCount > 0 ? 'working' : 'idle';
+    return `<video class="${cls}" data-milow-avatar-video `
+      + `poster="${AVATAR_IMG}" autoplay muted loop playsinline `
+      + `preload="metadata" aria-hidden="true" tabindex="-1" `
+      + `title="${AVATAR_ALT}">${avatarSources(state)}`
+      + `<img src="${AVATAR_IMG}" alt="" aria-hidden="true"></video>`;
+  }
+
+  function avatarImgHtml(extraClass) {
+    const cls = 'milow-avatar-media' + (extraClass ? ' ' + extraClass : '');
+    return `<img class="${cls}" src="${AVATAR_IMG}" alt="" `
+      + `aria-hidden="true" draggable="false">`;
+  }
+
+  function registerAvatarVideo(video) {
+    if (!video || reducedMotion) return;
+    avatarVideos.add(video);
+    video.addEventListener('error', () => {
+      const img = document.createElement('img');
+      img.className = video.className;
+      img.src = AVATAR_IMG;
+      img.alt = '';
+      img.setAttribute('aria-hidden', 'true');
+      video.replaceWith(img);
+    }, true);
+    const play = video.play && video.play();
+    if (play && play.catch) play.catch(() => {});
+  }
+
+  function registerAvatars(root) {
+    (root || document).querySelectorAll('[data-milow-avatar-video]')
+      .forEach(registerAvatarVideo);
+  }
+
+  function setBusy(delta) {
+    busyCount = Math.max(0, busyCount + delta);
+    const state = busyCount > 0 ? 'working' : 'idle';
+    avatarVideos.forEach((video) => {
+      if (!video.isConnected) { avatarVideos.delete(video); return; }
+      if (video.dataset.milowState === state) return;
+      video.dataset.milowState = state;
+      video.innerHTML = avatarSources(state)
+        + `<img src="${AVATAR_IMG}" alt="" aria-hidden="true">`;
+      video.load();
+      const play = video.play && video.play();
+      if (play && play.catch) play.catch(() => {});
+    });
+    document.querySelectorAll('.milow-floating, .milow-chat')
+      .forEach((el) => el.classList.toggle('is-working', busyCount > 0));
+  }
 
   function esc(value) {
     return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
@@ -98,7 +153,7 @@
     container.innerHTML = `
       <div class="milow-chat${compact ? ' is-compact' : ''}">
         <div class="milow-chat-head">
-          <span class="milow-head-avatar" aria-hidden="true">${AVATAR_SVG}</span>
+          <span class="milow-head-avatar" aria-hidden="true">${avatarHtml()}</span>
           <div>
             <strong>Milow</strong>
             <small>Assistant du ménage · lecture seule</small>
@@ -127,6 +182,7 @@
         </form>
       </div>`;
 
+    registerAvatars(container);
     const messages = container.querySelector('[data-milow-messages]');
     const suggestionsBox = container.querySelector('[data-milow-suggestions]');
     const form = container.querySelector('[data-milow-form]');
@@ -136,7 +192,7 @@
       const bubble = document.createElement('div');
       bubble.className = `milow-message is-${role}`;
       if (role === 'milow') {
-        bubble.innerHTML = `<span class="milow-message-avatar" aria-hidden="true">${AVATAR_SVG}</span><div class="milow-bubble">${html}</div>`;
+        bubble.innerHTML = `<span class="milow-message-avatar" aria-hidden="true">${avatarImgHtml()}</span><div class="milow-bubble">${html}</div>`;
       } else {
         bubble.innerHTML = `<div class="milow-bubble">${html}</div>`;
       }
@@ -192,6 +248,7 @@
       input.value = '';
       const waiting = addMessage('milow',
         '<p class="milow-answer-text milow-waiting">Je regarde vos données…</p>');
+      setBusy(1);
       try {
         const data = await apiJson('/api/modules/milow/ask', {
           method: 'POST',
@@ -207,6 +264,8 @@
       } catch (error) {
         waiting.querySelector('.milow-bubble').innerHTML =
           `<p class="milow-answer-text">${esc(error.message)}</p>`;
+      } finally {
+        setBusy(-1);
       }
       messages.scrollTop = messages.scrollHeight;
     }
@@ -243,6 +302,16 @@
 
   /* Vue module complète (#module/milow), intégrée au shell. */
   function mount(host, ctx) {
+    registerAvatars(host);
+    if (reducedMotion) {
+      host.querySelectorAll('[data-milow-avatar-video]').forEach((video) => {
+        const img = document.createElement('img');
+        img.className = video.className;
+        img.src = AVATAR_IMG;
+        img.alt = AVATAR_ALT;
+        video.replaceWith(img);
+      });
+    }
     const chatHost = host.querySelector('[data-milow-page-chat]');
     if (chatHost) buildChat(chatHost, { compact: false });
 
@@ -308,9 +377,10 @@
       <button type="button" class="milow-fab" data-milow-fab
               aria-expanded="false" aria-haspopup="dialog"
               aria-label="Ouvrir Milow, assistant du ménage">
-        ${AVATAR_SVG}<span class="milow-fab-label">Milow</span>
+        ${avatarHtml()}<span class="milow-fab-label">Milow</span>
       </button>`;
     document.body.appendChild(floatingRoot);
+    registerAvatars(floatingRoot);
     const panel = floatingRoot.querySelector('[data-milow-panel]');
     const fab = floatingRoot.querySelector('[data-milow-fab]');
     const close = floatingRoot.querySelector('[data-milow-close]');

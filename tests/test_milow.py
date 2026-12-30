@@ -221,6 +221,36 @@ class MilowModuleTests(unittest.TestCase):
         self.assertIn("aria-live", js)
         script.close()
 
+    def test_avatar_image_exacte_animee(self):
+        self._enable(True)
+        fragment = self.client.get("/api/modules/milow/view")
+        html = fragment.get_data(as_text=True)
+        self.assertIn("/modules/milow/assets/milow.webp", html)
+        self.assertIn("milow-idle.webm", html)
+        self.assertIn("milow-idle.mp4", html)
+        self.assertIn("autoplay muted loop playsinline", html)
+        script = self.client.get("/modules/milow/static/milow.js")
+        js = script.get_data(as_text=True)
+        script.close()
+        self.assertIn("milow-working", js)
+        self.assertIn("prefers-reduced-motion", js)
+        self.assertNotIn("AVATAR_SVG", js)
+        import hashlib
+
+        from plugins.milow import assets as milow_assets
+
+        for name, (mime, size, sha256) in milow_assets.ASSETS.items():
+            asset = self.client.get(f"/modules/milow/assets/{name}")
+            self.assertEqual(asset.status_code, 200, name)
+            self.assertEqual(asset.mimetype, mime, name)
+            self.assertEqual(len(asset.data), size, name)
+            self.assertEqual(hashlib.sha256(asset.data).hexdigest(),
+                             sha256, name)
+            asset.close()
+        self.assertEqual(
+            self.client.get("/modules/milow/assets/inconnu.webp")
+            .status_code, 404)
+
     def test_export_pdf_recalcule(self):
         self._enable(True)
         response = self.client.post(
