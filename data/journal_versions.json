@@ -1,9 +1,22 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.15.0",
+  "version_actuelle": "1.16.0",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.16.0",
+      "date": "2026-12-30",
+      "type": "evolution",
+      "titre": "Milow, assistant du ménage en lecture seule (MVP)",
+      "resume": "Nouveau module Milow : avatar flottant pomme verte et chat intégré qui répond, chiffres sourcés à l'appui, sur la composition du ménage, les soldes, les opérations, les emprunts, les projets et les modules activés, avec tableaux, graphique et export PDF. Moteur local, aucune écriture, aucun appel externe.",
+      "nouveautes": [
+        "Avatar flottant animé et panneau de chat dans tout le shell quand le module est activé par foyer, plus vue complète avec paramètres et aide.",
+        "Questions suggérées et réponses déterministes : soldes, dépenses du mois et par catégorie, plus grosse dépense, emprunts, projets, résumé du ménage.",
+        "Export PDF d'une réponse recalculé côté serveur ; historique de conversation par foyer, effaçable ; démo lecture seule sur données fictives.",
+        "Moteur IA externe non branché dans le MVP : fournisseur configurable prévu, aucune clé stockée, voix en phase suivante."
+      ]
+    },
     {
       "version": "1.15.0",
       "date": "2026-12-29",

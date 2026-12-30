@@ -37,6 +37,7 @@ ALLOWED_MODULES = {
     "sante": "plugins.sante",
     "fiscal": "plugins.fiscal",
     "pension": "plugins.pension",
+    "milow": "plugins.milow",
 }
 
 
@@ -80,6 +81,9 @@ class ModuleContext:
     # Contexte Pension (lecture seule) : membres enrichis, train de
     # vie mensuel du foyer, emprunts et comptes.
     list_pension_context: Callable = lambda db: {}
+    # Instantané lecture seule pour l'assistant Milow : membres,
+    # comptes avec soldes, opérations ventilées, emprunts, pivot.
+    list_assistant_context: Callable = lambda db: {}
 
 
 def _version_tuple(value: str) -> tuple[int, ...]:

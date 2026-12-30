@@ -1,0 +1,69 @@
+{# Fragment Milow intégré au shell : aucun <html>, aucun style propre. #}
+<div class="module-view module-milow" data-module-view="milow">
+  <div class="page-heading">
+    <div>
+      <p class="eyebrow">ASSISTANT · LECTURE SEULE</p>
+      <h1>Milow — Assistant du ménage</h1>
+      <p class="page-subtitle">Posez une question sur votre ménage : Milow répond chiffres à l'appui, avec sources et période, sans jamais modifier vos données.</p>
+    </div>
+  </div>
+
+  <section class="panel milow-page-panel" aria-label="Conversation avec Milow">
+    <div data-milow-page-chat></div>
+  </section>
+
+  <section class="panel milow-settings-panel" aria-label="Paramètres de Milow">
+    <h2>Paramètres du moteur</h2>
+    <p class="milow-settings-text">
+      Dans ce MVP, Milow fonctionne avec un <strong>moteur local déterministe</strong> :
+      aucun appel réseau, aucune donnée envoyée à l'extérieur, aucune écriture
+      dans le ménage. Le branchement d'un moteur IA externe demandera une
+      décision explicite (fournisseur, confidentialité, coût) et un stockage
+      sûr de la clé : le champ ci-dessous est prévu, mais désactivé, et aucune
+      clé n'est stockée en clair.
+    </p>
+    <form data-milow-settings-form class="milow-settings-form">
+      <label class="field"><span>Fournisseur</span>
+        <select name="provider" data-milow-provider>
+          <option value="local">Local (MVP, actif)</option>
+          <option value="external">Externe (bientôt, non branché)</option>
+        </select>
+      </label>
+      <label class="field"><span>Modèle (futur moteur externe)</span>
+        <input name="model" data-milow-model maxlength="80" placeholder="À définir lors du branchement">
+      </label>
+      <label class="field"><span>Clé API (non stockée dans le MVP)</span>
+        <input name="api_key" type="password" disabled
+               placeholder="Stockage sûr à mettre en place avant branchement"
+               aria-describedby="milowApiKeyHelp">
+      </label>
+      <p id="milowApiKeyHelp" class="milow-settings-text">
+        Ne collez aucune clé ici pour l'instant : tant que le stockage sûr
+        n'existe pas, Milow refuse de l'enregistrer.
+      </p>
+      <div class="milow-settings-actions">
+        <button type="submit" class="button button-primary" data-milow-settings-save>Enregistrer les paramètres</button>
+        <button type="button" class="button button-quiet" data-milow-clear-history>Effacer l'historique</button>
+      </div>
+      <p class="milow-settings-status" data-milow-settings-status role="status"></p>
+    </form>
+  </section>
+
+  <section class="panel milow-help-panel" aria-label="Aide Milow">
+    <h2>Ce que Milow sait faire (MVP)</h2>
+    <ul>
+      <li>Composition du ménage, soldes des comptes, recettes et dépenses d'un mois ou d'une année (mois d'imputation, pivot respecté).</li>
+      <li>Dépenses par catégorie avec graphique, plus grosse dépense, recherche d'opérations par mot-clé.</li>
+      <li>Emprunts en cours, avancement des projets (estimé, devis, dépenses réelles sans double comptage).</li>
+      <li>Résumé des modules activés : pension, fiscal, voyages, loisirs, protection, santé. Un module désactivé reste invisible pour Milow.</li>
+      <li>Export PDF d'une réponse, recalculé côté serveur.</li>
+    </ul>
+    <h2>Limites assumées</h2>
+    <ul>
+      <li>Lecture seule : Milow n'encode, ne valide, ne supprime et n'envoie rien.</li>
+      <li>Moteur local : compréhension d'intentions simples en français, pas de vraie IA externe pour l'instant.</li>
+      <li>Voix et capture d'écran : prévues en phase suivante, le bouton micro est désactivé.</li>
+      <li>Quand l'information est absente, Milow le dit plutôt que d'inventer.</li>
+    </ul>
+  </section>
+</div>

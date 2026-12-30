@@ -38,6 +38,7 @@ TABLES_TO_CLEAR = (
     "fiscal_depenses", "fiscal_documents", "fiscal_checklist", "fiscal_reductions",
     "fiscal_revenus", "fiscal_annees",
     "pension_piliers", "pension_dossiers",
+    "milow_messages", "milow_settings",
     "projets_paiements", "projets_operations_extra", "projets_depenses",
     "projets_financements", "projets_souvenirs", "projets_jalons",
     "projets_projets",

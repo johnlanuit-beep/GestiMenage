@@ -19,3 +19,4 @@ _*
 !plugins/sante/__init__.py
 !plugins/fiscal/__init__.py
 !plugins/pension/__init__.py
+!plugins/milow/__init__.py
