@@ -1,10 +1,10 @@
-/* Milow — assistant du ménage, lecture seule (MVP).
-   Avatar : image exacte de Muse, animée (idle au repos, working
-   pendant la réponse), fond transparent, repli image statique.
-   Panneau de chat intégré au shell et vue module complète.
-   Aucune écriture dans les données du ménage : Milow pose des
-   questions au moteur local et affiche texte, tableaux, graphique,
-   liens et sources. Voix : bouton désactivé, phase suivante. */
+/* Milow — assistant du ménage, lecture seule.
+   Avatar : image exacte de Muse, WebP transparent animé en CSS
+   (flottement doux, plus vif pendant la réponse). Aucune vidéo :
+   les vidéos du MVP avaient perdu leur alpha (carré violet sur
+   iPad/Safari). Panneau de chat intégré au shell, scroll tactile,
+   propositions de souvenir confirmées par Oui/Non dans le chat.
+   Aucune écriture dans les données du ménage. */
 (function () {
   'use strict';
 
@@ -15,72 +15,26 @@
   const reducedMotion = window.matchMedia
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  /* État global : Milow « travaille » pendant qu'une réponse se prépare. */
+  /* État global : Milow « travaille » pendant qu'une réponse se
+     prépare ; l'animation CSS de l'image s'accélère, sans vidéo. */
   let busyCount = 0;
-  const avatarVideos = new Set();
 
-  function avatarSources(state) {
-    const name = state === 'working' ? 'milow-working' : 'milow-idle';
-    return `<source src="${ASSET_BASE}${name}.webm" type="video/webm">`
-      + `<source src="${ASSET_BASE}${name}.mp4" type="video/mp4">`;
-  }
-
-  /* Avatar animé identique partout ; image statique si mouvement réduit
-     ou si la vidéo n'est pas supportée (repli dans <video>). */
+  /* Avatar : image exacte transparente partout, animée en CSS.
+     Aucun fond, aucune bordure, aucun carré, sur tous navigateurs. */
   function avatarHtml(extraClass) {
-    const cls = 'milow-avatar-media' + (extraClass ? ' ' + extraClass : '');
-    if (reducedMotion) {
-      return `<img class="${cls}" src="${AVATAR_IMG}" alt="" `
-        + `aria-hidden="true" draggable="false">`;
-    }
-    const state = busyCount > 0 ? 'working' : 'idle';
-    return `<video class="${cls}" data-milow-avatar-video `
-      + `poster="${AVATAR_IMG}" autoplay muted loop playsinline `
-      + `preload="metadata" aria-hidden="true" tabindex="-1" `
-      + `title="${AVATAR_ALT}">${avatarSources(state)}`
-      + `<img src="${AVATAR_IMG}" alt="" aria-hidden="true"></video>`;
-  }
-
-  function avatarImgHtml(extraClass) {
-    const cls = 'milow-avatar-media' + (extraClass ? ' ' + extraClass : '');
+    const cls = 'milow-avatar-media milow-avatar-animated'
+      + (extraClass ? ' ' + extraClass : '');
     return `<img class="${cls}" src="${AVATAR_IMG}" alt="" `
       + `aria-hidden="true" draggable="false">`;
   }
 
-  function registerAvatarVideo(video) {
-    if (!video || reducedMotion) return;
-    avatarVideos.add(video);
-    video.addEventListener('error', () => {
-      const img = document.createElement('img');
-      img.className = video.className;
-      img.src = AVATAR_IMG;
-      img.alt = '';
-      img.setAttribute('aria-hidden', 'true');
-      video.replaceWith(img);
-    }, true);
-    const play = video.play && video.play();
-    if (play && play.catch) play.catch(() => {});
-  }
-
-  function registerAvatars(root) {
-    (root || document).querySelectorAll('[data-milow-avatar-video]')
-      .forEach(registerAvatarVideo);
+  function avatarImgHtml(extraClass) {
+    return avatarHtml(extraClass);
   }
 
   function setBusy(delta) {
     busyCount = Math.max(0, busyCount + delta);
-    const state = busyCount > 0 ? 'working' : 'idle';
-    avatarVideos.forEach((video) => {
-      if (!video.isConnected) { avatarVideos.delete(video); return; }
-      if (video.dataset.milowState === state) return;
-      video.dataset.milowState = state;
-      video.innerHTML = avatarSources(state)
-        + `<img src="${AVATAR_IMG}" alt="" aria-hidden="true">`;
-      video.load();
-      const play = video.play && video.play();
-      if (play && play.catch) play.catch(() => {});
-    });
-    document.querySelectorAll('.milow-floating, .milow-chat')
+    document.querySelectorAll('.milow-floating, .milow-chat, .module-milow')
       .forEach((el) => el.classList.toggle('is-working', busyCount > 0));
   }
 
@@ -140,8 +94,19 @@
       `<a class="button button-quiet milow-link" href="${esc(link.href)}">${esc(link.label)}</a>`).join('');
     const sources = (answer.sources || []).length
       ? `<p class="milow-sources">${answer.sources.map(esc).join('<br>')}</p>` : '';
+    const proposal = answer.proposal
+      ? `<div class="milow-proposal" role="group"
+              aria-label="${esc(answer.proposal.text || 'Proposition de Milow')}">
+           <button type="button" class="button button-primary"
+                   data-milow-confirm="yes">${esc(answer.proposal.confirm_label || 'Oui')}</button>
+           <button type="button" class="button button-quiet"
+                   data-milow-confirm="no">${esc(answer.proposal.refuse_label || 'Non merci')}</button>
+         </div>` : '';
+    const followUp = answer.follow_up
+      ? `<p class="milow-follow-up">${esc(answer.follow_up)}</p>` : '';
     return `<p class="milow-answer-text">${esc(answer.text)}</p>
       ${tableHtml(answer.table)}${chartHtml(answer.chart)}${sources}
+      ${proposal}${followUp}
       <div class="milow-answer-actions">${links}
         <button type="button" class="button button-quiet" data-milow-pdf
                 data-question="${esc(question || '')}">Exporter en PDF</button>
@@ -159,8 +124,14 @@
             <small>Assistant du ménage · lecture seule</small>
           </div>
         </div>
-        <div class="milow-messages" data-milow-messages role="log"
-             aria-live="polite" aria-label="Conversation avec Milow"></div>
+        <div class="milow-messages-wrap">
+          <div class="milow-messages" data-milow-messages role="log"
+               tabindex="0"
+               aria-live="polite" aria-label="Conversation avec Milow"></div>
+          <button type="button" class="milow-scroll-down" data-milow-scroll-down
+                  hidden aria-label="Descendre au dernier message">
+            ↓ Derniers messages</button>
+        </div>
         <div class="milow-suggestions" data-milow-suggestions
              aria-label="Questions suggérées"></div>
         <form class="milow-form" data-milow-form>
@@ -182,13 +153,55 @@
         </form>
       </div>`;
 
-    registerAvatars(container);
     const messages = container.querySelector('[data-milow-messages]');
     const suggestionsBox = container.querySelector('[data-milow-suggestions]');
     const form = container.querySelector('[data-milow-form]');
     const input = container.querySelector('[data-milow-input]');
+    const scrollDown = container.querySelector('[data-milow-scroll-down]');
+    let discoveryAsked = false;
+    let savedScrollTop = null;
+    let userScrolledUpWhileWaiting = false;
 
-    function addMessage(role, html) {
+    /* Scroll tactile : on ne force le bas que si l'utilisateur y est
+       déjà (ou vient d'envoyer) ; sinon bouton « descendre ». */
+    function nearBottom() {
+      return messages.scrollHeight - messages.scrollTop
+        - messages.clientHeight < 90;
+    }
+    function scrollToBottom(smooth) {
+      messages.scrollTo({
+        top: messages.scrollHeight,
+        behavior: smooth && !reducedMotion ? 'smooth' : 'auto',
+      });
+      if (scrollDown) scrollDown.hidden = true;
+    }
+    function refreshScrollDown() {
+      if (scrollDown) scrollDown.hidden = nearBottom();
+    }
+    messages.addEventListener('scroll', () => {
+      if (busyCount > 0 && !nearBottom()) {
+        userScrolledUpWhileWaiting = true;
+      }
+      refreshScrollDown();
+    }, { passive: true });
+    if (scrollDown) {
+      scrollDown.addEventListener('click', () => scrollToBottom(true));
+    }
+    /* Clavier virtuel iPad : la zone visible rétrécit, on garde le
+       dernier message en vue si l'utilisateur était en bas. */
+    if (window.visualViewport) {
+      let wasNearBottom = true;
+      window.visualViewport.addEventListener('resize', () => {
+        document.documentElement.style.setProperty(
+          '--milow-viewport-height',
+          window.visualViewport.height + 'px');
+        if (wasNearBottom) scrollToBottom(false);
+        wasNearBottom = nearBottom();
+      });
+    }
+
+    function addMessage(role, html, options) {
+      const stick = nearBottom() || (options && options.forceScroll);
       const bubble = document.createElement('div');
       bubble.className = `milow-message is-${role}`;
       if (role === 'milow') {
@@ -197,7 +210,8 @@
         bubble.innerHTML = `<div class="milow-bubble">${html}</div>`;
       }
       messages.appendChild(bubble);
-      messages.scrollTop = messages.scrollHeight;
+      if (stick) scrollToBottom(false);
+      else refreshScrollDown();
       return bubble;
     }
 
@@ -244,15 +258,19 @@
     async function ask(question) {
       const text = String(question || '').trim();
       if (!text) return;
-      addMessage('user', `<p class="milow-answer-text">${esc(text)}</p>`);
+      addMessage('user', `<p class="milow-answer-text">${esc(text)}</p>`,
+        { forceScroll: true });
       input.value = '';
+      userScrolledUpWhileWaiting = false;
       const waiting = addMessage('milow',
-        '<p class="milow-answer-text milow-waiting">Je regarde vos données…</p>');
+        '<p class="milow-answer-text milow-waiting">Je regarde vos données…</p>',
+        { forceScroll: true });
       setBusy(1);
       try {
         const data = await apiJson('/api/modules/milow/ask', {
           method: 'POST',
-          body: JSON.stringify({ question: text }),
+          body: JSON.stringify({
+            question: text, discovery_asked: discoveryAsked }),
         });
         const answer = data.answer || {};
         waiting.querySelector('.milow-bubble').innerHTML = answerHtml(answer, text);
@@ -260,6 +278,37 @@
         if (pdfButton) {
           pdfButton.addEventListener('click', () => exportPdf(text, pdfButton));
         }
+        if (answer.follow_up) discoveryAsked = true;
+        waiting.querySelectorAll('[data-milow-confirm]').forEach((button) => {
+          button.addEventListener('click', async () => {
+            const accepted = button.dataset.milowConfirm === 'yes';
+            waiting.querySelectorAll('[data-milow-confirm]')
+              .forEach((b) => { b.disabled = true; });
+            if (!accepted) {
+              addMessage('milow',
+                '<p class="milow-answer-text">Entendu, je ne retiens '
+                + 'rien. Vous pourrez changer d’avis quand vous '
+                + 'voudrez.</p>', { forceScroll: true });
+              return;
+            }
+            try {
+              const result = await apiJson('/api/modules/milow/confirm', {
+                method: 'POST',
+                body: JSON.stringify({
+                  action: (answer.proposal || {}).payload || {} }),
+              });
+              addMessage('milow',
+                `<p class="milow-answer-text">${esc(result.message || 'C’est fait.')}</p>`,
+                { forceScroll: true });
+              document.dispatchEvent(new CustomEvent(
+                'milow:memories-changed'));
+            } catch (error) {
+              addMessage('milow',
+                `<p class="milow-answer-text">${esc(error.message)}</p>`,
+                { forceScroll: true });
+            }
+          });
+        });
         if (answer.suggestions) renderSuggestions(answer.suggestions);
       } catch (error) {
         waiting.querySelector('.milow-bubble').innerHTML =
@@ -267,7 +316,11 @@
       } finally {
         setBusy(-1);
       }
-      messages.scrollTop = messages.scrollHeight;
+      /* Réponse à sa propre question : on descend jusqu'aux boutons
+         de confirmation, sauf si l'utilisateur a volontairement
+         remonté l'historique pendant l'attente. */
+      if (!userScrolledUpWhileWaiting) scrollToBottom(false);
+      else refreshScrollDown();
     }
 
     form.addEventListener('submit', (event) => {
@@ -283,13 +336,14 @@
     apiJson('/api/modules/milow/summary')
       .then((data) => {
         renderSuggestions(data.suggestions || []);
-        (data.history || []).slice(-10).forEach((entry) => {
+        (data.history || []).slice(-30).forEach((entry) => {
           if (entry.role === 'user') {
             addMessage('user', `<p class="milow-answer-text">${esc(entry.text)}</p>`);
           } else if (entry.role === 'milow') {
             addMessage('milow', `<p class="milow-answer-text">${esc(entry.text)}</p>`);
           }
         });
+        scrollToBottom(false);
       })
       .catch(() => renderSuggestions([
         'Quel est le solde total de nos comptes ?',
@@ -297,21 +351,21 @@
         'Fais-moi un résumé du ménage',
       ]));
 
-    return { ask, focus: () => input.focus() };
+    return {
+      ask,
+      focus: () => input.focus({ preventScroll: true }),
+      saveScroll: () => { savedScrollTop = messages.scrollTop; },
+      restoreScroll: () => {
+        if (savedScrollTop !== null) {
+          messages.scrollTop = savedScrollTop;
+          refreshScrollDown();
+        }
+      },
+    };
   }
 
   /* Vue module complète (#module/milow), intégrée au shell. */
   function mount(host, ctx) {
-    registerAvatars(host);
-    if (reducedMotion) {
-      host.querySelectorAll('[data-milow-avatar-video]').forEach((video) => {
-        const img = document.createElement('img');
-        img.className = video.className;
-        img.src = AVATAR_IMG;
-        img.alt = AVATAR_ALT;
-        video.replaceWith(img);
-      });
-    }
     const chatHost = host.querySelector('[data-milow-page-chat]');
     if (chatHost) buildChat(chatHost, { compact: false });
 
@@ -357,7 +411,109 @@
         }
       });
     }
-    return function cleanup() {};
+
+    /* Souvenirs : liste transparente, suppression unitaire ou totale,
+       interrupteur des questions de découverte. */
+    const memoriesBox = host.querySelector('[data-milow-memories]');
+    const memoriesStatus = host.querySelector(
+      '[data-milow-memories-status]');
+    const clearMemories = host.querySelector(
+      '[data-milow-clear-memories]');
+    const discoveryToggle = host.querySelector('[data-milow-discovery]');
+    function renderMemories(memories) {
+      if (!memoriesBox) return;
+      if (!memories || !memories.length) {
+        memoriesBox.innerHTML = '<p class="milow-settings-text">'
+          + 'Aucun souvenir pour l’instant. Dites à Milow '
+          + '« souviens-toi que… » pour commencer.</p>';
+        return;
+      }
+      memoriesBox.innerHTML = '<ul class="milow-memory-list">'
+        + memories.map((memory) => `<li>
+            <span class="milow-memory-text">${esc(memory.text)}</span>
+            <small>${esc(String(memory.created_at || '').slice(0, 10))}
+              · ${memory.source === 'explicite'
+                ? 'dit explicitement' : 'confirmé dans le chat'}</small>
+            <button type="button" class="button button-quiet"
+                    data-milow-forget="${esc(memory.id)}"
+                    ${ctx && ctx.readOnly ? 'disabled' : ''}
+                    aria-label="Oublier ce souvenir">Oublier</button>
+          </li>`).join('') + '</ul>';
+      memoriesBox.querySelectorAll('[data-milow-forget]')
+        .forEach((button) => {
+          button.addEventListener('click', async () => {
+            try {
+              const result = await apiJson(
+                '/api/modules/milow/memories/'
+                + button.dataset.milowForget, { method: 'DELETE' });
+              renderMemories(result.memories || []);
+              if (memoriesStatus) {
+                memoriesStatus.textContent = result.message || '';
+              }
+            } catch (error) {
+              if (memoriesStatus) {
+                memoriesStatus.textContent = error.message;
+              }
+            }
+          });
+        });
+    }
+    function refreshMemories() {
+      apiJson('/api/modules/milow/summary').then((data) => {
+        renderMemories(data.memories || []);
+        if (discoveryToggle && data.identity) {
+          discoveryToggle.checked = Boolean(
+            data.identity.discovery_enabled);
+        }
+      }).catch(() => {});
+    }
+    if (ctx && ctx.readOnly) {
+      if (clearMemories) clearMemories.disabled = true;
+      if (discoveryToggle) discoveryToggle.disabled = true;
+      if (memoriesStatus) {
+        memoriesStatus.textContent = 'Mode démo : souvenirs fictifs, '
+          + 'rien n’est enregistré.';
+      }
+    }
+    if (clearMemories) {
+      clearMemories.addEventListener('click', async () => {
+        try {
+          const result = await apiJson('/api/modules/milow/memories',
+            { method: 'DELETE' });
+          renderMemories(result.memories || []);
+          if (memoriesStatus) {
+            memoriesStatus.textContent = result.message || '';
+          }
+        } catch (error) {
+          if (memoriesStatus) memoriesStatus.textContent = error.message;
+        }
+      });
+    }
+    if (discoveryToggle) {
+      discoveryToggle.addEventListener('change', async () => {
+        try {
+          await apiJson('/api/modules/milow/prefs', {
+            method: 'PUT',
+            body: JSON.stringify({
+              discovery_enabled: discoveryToggle.checked }),
+          });
+          if (memoriesStatus) {
+            memoriesStatus.textContent = discoveryToggle.checked
+              ? 'Milow peut poser une question de découverte par '
+                + 'conversation.'
+              : 'Milow ne posera plus de question de découverte.';
+          }
+        } catch (error) {
+          if (memoriesStatus) memoriesStatus.textContent = error.message;
+        }
+      });
+    }
+    document.addEventListener('milow:memories-changed', refreshMemories);
+    refreshMemories();
+    return function cleanup() {
+      document.removeEventListener(
+        'milow:memories-changed', refreshMemories);
+    };
   }
 
   /* Avatar flottant présent dans tout le shell quand Milow est activé. */
@@ -380,7 +536,6 @@
         ${avatarHtml()}<span class="milow-fab-label">Milow</span>
       </button>`;
     document.body.appendChild(floatingRoot);
-    registerAvatars(floatingRoot);
     const panel = floatingRoot.querySelector('[data-milow-panel]');
     const fab = floatingRoot.querySelector('[data-milow-fab]');
     const close = floatingRoot.querySelector('[data-milow-close]');
@@ -395,10 +550,14 @@
           chat = buildChat(
             floatingRoot.querySelector('[data-milow-floating-chat]'),
             { compact: true });
+        } else {
+          /* Réouverture : on retrouve la conversation où on
+             l'avait laissée, sans relancer de demande. */
+          chat.restoreScroll();
         }
-        chat.focus();
       } else {
-        fab.focus();
+        if (chat) chat.saveScroll();
+        fab.focus({ preventScroll: true });
       }
     }
     fab.addEventListener('click', () => toggle());

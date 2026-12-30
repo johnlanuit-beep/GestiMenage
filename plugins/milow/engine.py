@@ -30,6 +30,8 @@ SUGGESTIONS = [
     "Où en sont nos projets ?",
     "Quels emprunts sont encore en cours ?",
     "Fais-moi un résumé du ménage",
+    "Qui suis-je ?",
+    "Qu'est-ce que tu sais de moi ?",
 ]
 
 
@@ -88,6 +90,56 @@ def parse_period(question_norm: str, today: date, current_period: str | None = N
         return period, _period_label(period)
     period = current_period or f"{today.year}-{today.month:02d}"
     return period, _period_label(period)
+
+
+# Souvenirs : jamais d'inférence sensible retenue, même sur demande
+# explicite déguisée. Milow refuse poliment ces sujets.
+SENSITIVE_WORDS = (
+    "sante", "maladie", "malade", "diagnostic", "traitement medical",
+    "opinion politique", "parti politique", "religion", "croyance",
+    "sexualite", "orientation sexuelle", "ethnie", "race",
+    "syndicat", "casier", "mot de passe", "code secret",
+)
+
+
+def is_sensitive(text: str) -> bool:
+    normalized = normalize(text)
+    return any(word in normalized for word in SENSITIVE_WORDS)
+
+
+def _identity(data: dict) -> dict:
+    return (data or {}).get("identity") or {}
+
+
+def _memories(data: dict) -> list:
+    return _identity(data).get("memories") or []
+
+
+def _memory_date(memory: dict) -> str:
+    return str(memory.get("created_at") or "")[:10]
+
+
+def _preferred_name(data: dict) -> str:
+    """Prénom d'usage confié explicitement (« appelle-moi X »)."""
+    for memory in _memories(data):
+        match = re.search(r"appelle[- ]moi\s+([A-Za-zÀ-ÿ' -]{2,40})",
+                          str(memory.get("text") or ""), re.IGNORECASE)
+        if match:
+            return match.group(1).strip(" .")
+    return ""
+
+
+def _proposal(kind, text, payload, confirm_label="Oui, retiens-le",
+              refuse_label="Non merci"):
+    """Proposition à confirmer dans le chat : rien n'est retenu sans Oui."""
+    return {
+        "kind": kind,
+        "text": text,
+        "payload": payload,
+        "confirm_label": confirm_label,
+        "refuse_label": refuse_label,
+        "requires_confirmation": True,
+    }
 
 
 class HouseholdTools:
@@ -204,7 +256,8 @@ class HouseholdTools:
         return sorted(result, key=lambda tx: str(tx.get("date") or ""), reverse=True)
 
 
-def _answer(intent, text, table=None, chart=None, links=None, sources=None):
+def _answer(intent, text, table=None, chart=None, links=None, sources=None,
+            proposal=None, action=None):
     return {
         "intent": intent,
         "text": text,
@@ -215,6 +268,9 @@ def _answer(intent, text, table=None, chart=None, links=None, sources=None):
         "suggestions": SUGGESTIONS,
         "read_only": True,
         "provider": "local",
+        "proposal": proposal,
+        "action": action,
+        "follow_up": None,
     }
 
 
@@ -235,6 +291,47 @@ class LocalDeterministicProvider:
     name = "local"
 
     def answer(self, question: str, data: dict, today: date | None = None) -> dict:
+        result = self._answer_question(question, data, today=today)
+        self._maybe_follow_up(result, question, data)
+        return result
+
+    def _maybe_follow_up(self, result, question, data):
+        """Au plus une question de découverte par conversation.
+
+        Le client signale ``discovery_asked`` dès qu'une question de
+        suivi a été affichée ; le gestionnaire peut aussi désactiver
+        ces questions dans la vue module. Jamais sur les réponses
+        identité/mémoire elles-mêmes, pour ne pas harceler.
+        """
+        identity = _identity(data)
+        if identity.get("demo"):
+            return
+        if not identity.get("discovery_enabled", True):
+            return
+        if (data or {}).get("discovery_asked"):
+            return
+        if result.get("intent") in ("identite", "memoire", "souvenir",
+                                    "oubli", "accueil", "aide",
+                                    "incompris", "deduction"):
+            return
+        if result.get("proposal"):
+            return
+        if not identity.get("linked_member"):
+            result["follow_up"] = (
+                "Au fait, pour mieux vous connaître : quel membre du "
+                "foyer êtes-vous ? Dites-moi par exemple « je suis "
+                + ((data.get("members") or [{}])[0].get("name")
+                   or "…")
+                + " » et je vous demanderai confirmation avant de "
+                "le retenir.")
+        elif not _memories(data):
+            result["follow_up"] = (
+                "Si vous voulez, apprenez-moi une préférence : dites "
+                "« souviens-toi que je préfère les tableaux » et je "
+                "la retiendrai pour nos prochaines conversations. "
+                "Vous pourrez l'oublier à tout moment.")
+
+    def _answer_question(self, question: str, data: dict, today: date | None = None) -> dict:
         tools = HouseholdTools(data, today=today)
         q = normalize(question)
         period, period_label = parse_period(q, tools.today, (data or {}).get('current_period'))
@@ -246,9 +343,12 @@ class LocalDeterministicProvider:
 
         if not q or any(w in q for w in ("bonjour", "salut", "hello", "coucou")) \
                 and len(q.split()) <= 3:
+            preferred = _preferred_name(data)
             return _answer(
                 "accueil",
-                "Bonjour, je suis Milow, l'assistant de votre ménage. "
+                ("Bonjour " + preferred + ", je suis Milow, "
+                 "l'assistant de votre ménage. " if preferred else
+                 "Bonjour, je suis Milow, l'assistant de votre ménage. ") +
                 "Je réponds en lecture seule, chiffres à l'appui, sur "
                 "vos comptes, vos opérations, vos emprunts, vos projets "
                 "et les modules activés. Posez-moi une question, ou "
@@ -269,6 +369,11 @@ class LocalDeterministicProvider:
                 "en résumer l'essentiel. Je reste en lecture seule et "
                 "je cite toujours ma source et ma période.",
             )
+
+        # -- dialogue : identité, mémoire, déduction ------------------
+        dialogue = self._dialogue(question, q, tools, data)
+        if dialogue is not None:
+            return dialogue
 
         if any(w in q for w in ("composition", "qui compose", "membres",
                                  "famille", "foyer", "qui sommes")) \
@@ -476,6 +581,320 @@ class LocalDeterministicProvider:
             "ménage — ou choisissez une suggestion ci-dessous.",
             sources=["Moteur local du MVP : intentions simples en français."],
         )
+
+    # -- dialogue itératif : identité, mémoire, déduction ------------
+    def _dialogue(self, question, q, tools, data):
+        """Intentions de dialogue, ou None si la question est métier.
+
+        Lecture seule sur le ménage : les seules écritures possibles
+        sont les souvenirs de Milow, demandées explicitement ou
+        confirmées dans le chat (proposition Oui/Non).
+        """
+        identity = _identity(data)
+        memories = _memories(data)
+
+        # Souvenir explicite : « souviens-toi que… », « retiens que… »
+        explicit = re.search(
+            r"(?:souviens[- ]toi|retiens|note|memorise|garde en memoire)"
+            r"\s+(?:que\s+|de\s+)?(.+)$", question.strip(),
+            re.IGNORECASE)
+        if explicit and any(w in q for w in (
+                "souviens", "retiens", "memorise", "garde en memoire")):
+            text = explicit.group(1).strip(" .")
+            if not text:
+                return _answer(
+                    "souvenir",
+                    "Dites-moi quoi retenir, par exemple : "
+                    "« souviens-toi que je préfère les tableaux ».")
+            if is_sensitive(text):
+                return _answer(
+                    "souvenir",
+                    "Je préfère ne pas retenir ce type d'information "
+                    "sensible dans ma mémoire de dialogue. Je peux "
+                    "retenir des préférences pratiques : affichage, "
+                    "habitudes de gestion, objectifs du moment.")
+            if identity.get("demo"):
+                return _answer(
+                    "souvenir",
+                    "En démonstration, je ne retiens rien : aucun "
+                    "souvenir n'est enregistré. Dans votre foyer, "
+                    "je l'aurais noté pour nos prochaines "
+                    "conversations.")
+            return _answer(
+                "souvenir",
+                f"C'est noté, je retiens : « {text} ». Vous pouvez "
+                "me demander « qu'est-ce que tu sais de moi ? » ou "
+                "« oublie… » à tout moment.",
+                sources=["Souvenir explicite, isolé par foyer et "
+                         "par utilisateur, visible et effaçable "
+                         "dans la vue Milow."],
+                action={"type": "remember", "text": text,
+                        "source": "explicite"})
+
+        # Oubli : proposition de suppression confirmée.
+        if q.startswith("oublie") or " oublie " in f" {q} ":
+            target = re.sub(r"^.*oublie\s+", "", q).strip()
+            if target in ("tout", "tous", "mes souvenirs",
+                          "tout ce que tu sais"):
+                if not memories:
+                    return _answer("oubli",
+                                   "Je n'ai aucun souvenir à oublier "
+                                   "pour l'instant.")
+                return _answer(
+                    "oubli",
+                    f"Vous voulez que j'oublie mes {len(memories)} "
+                    "souvenir(s) sur vous ?",
+                    proposal=_proposal(
+                        "forget_all", "Tout oublier",
+                        {"type": "forget_all"},
+                        confirm_label="Oui, oublie tout"))
+            matches = [m for m in memories
+                       if target and target in normalize(m.get("text"))]
+            if not matches:
+                return _answer(
+                    "oubli",
+                    "Je ne trouve pas de souvenir correspondant. "
+                    "Demandez-moi « qu'est-ce que tu sais de moi ? » "
+                    "pour voir la liste, ou effacez-les dans la vue "
+                    "Milow.",
+                    links=[{"label": "Ouvrir Milow",
+                            "href": "#module/milow"}])
+            memory = matches[0]
+            return _answer(
+                "oubli",
+                f"Vous voulez que j'oublie : « {memory.get('text')} » "
+                f"(noté le {_memory_date(memory) or 'date inconnue'}) ?",
+                proposal=_proposal(
+                    "forget", "Oublier ce souvenir",
+                    {"type": "forget", "memory_id": memory.get("id")},
+                    confirm_label="Oui, oublie-le"))
+
+        # « Je suis <membre> » : lien compte <-> membre, à confirmer.
+        je_suis = re.search(r"\bje suis\s+(.+)$", q)
+        if je_suis and "qui" not in q:
+            wanted = je_suis.group(1).strip()
+            member = next(
+                (m for m in tools.composition()
+                 if normalize(m.get("name")) == wanted
+                 or normalize(m.get("name")).startswith(wanted)
+                 or wanted in normalize(m.get("name"))),
+                None)
+            if member:
+                if identity.get("demo"):
+                    return _answer(
+                        "identite",
+                        "En démonstration, je ne retiens aucun lien "
+                        "d'identité. Dans votre foyer, je vous "
+                        "demanderais confirmation, puis je saurais "
+                        f"que vous êtes {member.get('name')}.")
+                return _answer(
+                    "identite",
+                    f"Vous êtes donc {member.get('name')}, membre "
+                    "de ce foyer. Je retiens ce lien entre votre "
+                    "compte et ce membre ?",
+                    proposal=_proposal(
+                        "link_member",
+                        f"Lier votre compte à {member.get('name')}",
+                        {"type": "link_member",
+                         "member_id": member.get("id"),
+                         "member_name": member.get("name")},
+                        confirm_label="Oui, c'est moi"))
+            return _answer(
+                "identite",
+                "Je ne trouve pas ce nom parmi les membres actifs "
+                "du foyer. Vérifiez l'orthographe, ou encodez le "
+                "membre dans la fiche Foyer.",
+                links=[{"label": "Ouvrir le foyer", "href": "#household"}])
+
+        # Préférence énoncée sans demande explicite : proposition.
+        if any(w in q for w in ("je prefere", "j aime mieux",
+                                "je veux toujours", "affiche toujours")):
+            text = question.strip(" .")
+            if is_sensitive(text):
+                return _answer(
+                    "souvenir",
+                    "Je préfère ne pas retenir ce type d'information "
+                    "sensible dans ma mémoire de dialogue.")
+            if identity.get("demo"):
+                return _answer(
+                    "souvenir",
+                    "En démonstration, je ne retiens rien. Dans "
+                    "votre foyer, je vous proposerais de retenir "
+                    "cette préférence.")
+            return _answer(
+                "souvenir",
+                "Je peux retenir cette préférence pour nos "
+                f"prochaines conversations : « {text} » ?",
+                proposal=_proposal(
+                    "remember", "Retenir cette préférence",
+                    {"type": "remember", "text": text,
+                     "source": "propose"}))
+
+        # Identité : qui suis-je, mon nom, mon rôle, mon foyer.
+        if any(w in q for w in ("qui suis je", "comment je m appelle",
+                                "mon nom", "mon role",
+                                "de quel foyer", "quel foyer",
+                                "je fais partie")):
+            return self._identity_answer(tools, data)
+
+        # Ce que Milow sait de l'utilisateur.
+        if any(w in q for w in ("que sais tu de moi",
+                                "qu est ce que tu sais de moi",
+                                "tes souvenirs", "ta memoire",
+                                "que retiens tu", "souvenirs sur moi")):
+            return self._memory_answer(tools, data)
+
+        # Déductions prudentes, présentées comme telles.
+        if any(w in q for w in ("deduis", "deduction", "observation",
+                                "que remarques", "ton analyse de moi")):
+            return self._deduction_answer(tools, data)
+
+        return None
+
+    def _identity_answer(self, tools, data):
+        identity = _identity(data)
+        email = identity.get("email") or ""
+        method = identity.get("method") or ""
+        role = identity.get("role") or ""
+        household = identity.get("household_label") or ""
+        linked = identity.get("linked_member") or {}
+        preferred = _preferred_name(data)
+        parts = []
+        if identity.get("demo"):
+            parts.append(
+                "Vous visitez la démonstration de GestiMénage : "
+                "compte fictif, foyer fictif, rien n'est retenu.")
+        elif email and email != "Gestionnaire":
+            parts.append(
+                f"Votre compte connecté est {email}"
+                + (f" (connexion {method})" if method else "")
+                + (f", avec le rôle {role}" if role else "")
+                + ".")
+        elif email:
+            parts.append(
+                "Vous êtes connecté comme gestionnaire du foyer "
+                "(compte local, sans adresse e-mail nominative).")
+        else:
+            parts.append(
+                "Je ne vois pas de compte nominatif dans cette "
+                "session.")
+        if household:
+            parts.append(f"Vous gérez le foyer « {household} ».")
+        members = tools.composition()
+        if linked.get("name"):
+            parts.append(
+                f"D'après le lien que vous m'avez confirmé, vous "
+                f"êtes {linked['name']}"
+                + (f" ({linked['relationship']})"
+                   if linked.get("relationship") else "")
+                + ", membre de ce foyer.")
+        elif members and not identity.get("demo"):
+            names = ", ".join(m.get("name") or "" for m in members)
+            parts.append(
+                "Je ne sais pas encore lequel des membres vous "
+                f"êtes ({names}). Dites-moi « je suis … » et je "
+                "vous demanderai confirmation avant de le retenir.")
+        if preferred:
+            parts.append(
+                f"D'après ce que vous m'avez dit, je vous appelle "
+                f"{preferred}.")
+        return _answer(
+            "identite", " ".join(parts),
+            links=[{"label": "Ouvrir le foyer", "href": "#household"},
+                   {"label": "Ouvrir Milow", "href": "#module/milow"}],
+            sources=[
+                "Compte et rôle : session de connexion. "
+                "Membre lié : uniquement après votre confirmation. "
+                "Ce que j'ignore, je le dis plutôt que de le deviner.",
+            ])
+
+    def _memory_answer(self, tools, data):
+        identity = _identity(data)
+        memories = _memories(data)
+        linked = identity.get("linked_member") or {}
+        intro = []
+        if identity.get("demo"):
+            intro.append("En démonstration, mes souvenirs sont "
+                         "fictifs et rien n'est enregistré.")
+        if linked.get("name"):
+            intro.append(f"Vous m'avez confirmé être "
+                         f"{linked['name']}, membre de ce foyer.")
+        if not memories:
+            return _answer(
+                "memoire",
+                " ".join(intro + [
+                    "Je n'ai encore aucun souvenir retenu sur vous. "
+                    "Dites-moi par exemple « souviens-toi que je "
+                    "préfère les tableaux » et je le noterai, avec "
+                    "votre accord, pour nos prochaines "
+                    "conversations."]),
+                links=[{"label": "Ouvrir Milow",
+                        "href": "#module/milow"}],
+                sources=["Mémoire de dialogue locale, isolée par "
+                         "foyer et par utilisateur."])
+        rows = [[m.get("text") or "",
+                 _memory_date(m) or "—",
+                 "dit explicitement" if m.get("source") == "explicite"
+                 else "confirmé dans le chat"]
+                for m in memories]
+        return _answer(
+            "memoire",
+            " ".join(intro + [
+                f"Voici ce que je retiens de vous "
+                f"({len(memories)} souvenir(s)), uniquement parce "
+                "que vous me l'avez dit ou confirmé :"]),
+            table={"columns": ["Souvenir", "Noté le", "Source"],
+                   "rows": rows},
+            links=[{"label": "Gérer mes souvenirs",
+                    "href": "#module/milow"}],
+            sources=["Chaque souvenir peut être oublié : dites "
+                     "« oublie… » ou effacez-le dans la vue Milow."])
+
+    def _deduction_answer(self, tools, data):
+        """Observations sourcées, présentées comme des déductions."""
+        observations = []
+        counts = {}
+        for tx in tools.transactions:
+            if tx.get("member") and tx.get("validated", 1):
+                counts[tx["member"]] = counts.get(tx["member"], 0) + 1
+        if counts:
+            name, count = max(counts.items(), key=lambda item: item[1])
+            observations.append(
+                f"Le membre qui apparaît le plus dans les "
+                f"opérations validées est {name} ({count} "
+                "opération(s) sur la période lue) : c'est peut-être "
+                "la personne qui encode le plus souvent, pas "
+                "forcément vous.")
+        rows_data, _total = tools.balances()
+        if rows_data:
+            main = max(rows_data,
+                       key=lambda a: abs(float(a.get("balance") or 0)))
+            observations.append(
+                f"Le compte au solde le plus important semble être "
+                f"« {main.get('name')} » "
+                f"({money(main.get('balance'))}) : je le déduis du "
+                "solde encodé, sans savoir si c'est votre compte "
+                "principal au quotidien.")
+        identity = _identity(data)
+        if not identity.get("linked_member") and not identity.get("demo"):
+            observations.append(
+                "Je ne sais pas encore quel membre vous êtes : "
+                "dites-moi « je suis … » et je retiendrai le lien "
+                "après votre confirmation.")
+        if not observations:
+            return _answer(
+                "deduction",
+                "Je n'ai pas assez de données encodées pour déduire "
+                "quoi que ce soit de prudent pour l'instant.")
+        return _answer(
+            "deduction",
+            "Voici mes observations, à prendre comme des déductions "
+            "à confirmer, pas comme des faits : "
+            + " ".join(observations),
+            sources=["Déductions datées du jour, calculées sur les "
+                     "données encodées du foyer, lecture seule. "
+                     "Rien n'est retenu sans votre accord explicite."])
+
 
     # -- intentions composées ----------------------------------------
     def _projects(self, tools: HouseholdTools):

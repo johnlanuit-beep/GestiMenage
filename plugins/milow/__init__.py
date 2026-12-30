@@ -9,7 +9,9 @@ dans les données du ménage. L'interface fournisseur est prévue pour
 brancher plus tard un moteur IA externe, désactivé par défaut et
 sans stockage de secret tant qu'un stockage sûr n'est pas en place.
 Activable par foyer, intégré au shell (avatar flottant + vue) ;
-désactivé, Milow disparaît sans perte.
+désactivé, Milow disparaît sans perte. Milow connaît le compte
+connecté et peut retenir, uniquement avec accord explicite, des
+souvenirs de dialogue isolés par foyer et par utilisateur.
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ from __future__ import annotations
 MANIFEST = {
     "id": "milow",
     "label": "Milow — Assistant",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "core_requires": ">=1.6.0,<2.0.0",
     "description": (
         "Assistant du ménage en lecture seule : avatar flottant et "
@@ -45,16 +47,20 @@ MANIFEST = {
 
 
 def init_schema(db) -> None:
-    """Tables préfixées du module, isolées par foyer (household_id).
+    """Tables préfixées du module, isolées par foyer ET par utilisateur.
 
-    Seul l'historique de conversation et les réglages du module y
-    vivent : Milow n'écrit jamais dans les tables du ménage.
+    Historique, souvenirs explicitement confiés à Milow et
+    préférences de dialogue vivent ici : Milow n'écrit jamais dans
+    les tables du ménage. Migration douce : les bases existantes
+    (MVP 0.1.0) gagnent les nouvelles tables et la colonne
+    ``user_key`` sans perte d'historique.
     """
     db.executescript(
         """
         CREATE TABLE IF NOT EXISTS milow_messages (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             household_id TEXT NOT NULL DEFAULT 'default',
+            user_key TEXT NOT NULL DEFAULT '',
             role TEXT NOT NULL DEFAULT 'user',
             text TEXT NOT NULL DEFAULT '',
             intent TEXT NOT NULL DEFAULT '',
@@ -68,8 +74,32 @@ def init_schema(db) -> None:
             model TEXT NOT NULL DEFAULT '',
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
+        CREATE TABLE IF NOT EXISTS milow_memories (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            household_id TEXT NOT NULL DEFAULT 'default',
+            user_key TEXT NOT NULL DEFAULT '',
+            text TEXT NOT NULL DEFAULT '',
+            source TEXT NOT NULL DEFAULT 'explicite',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS ix_milow_memories_owner
+            ON milow_memories(household_id, user_key, id);
+        CREATE TABLE IF NOT EXISTS milow_user_prefs (
+            household_id TEXT NOT NULL DEFAULT 'default',
+            user_key TEXT NOT NULL DEFAULT '',
+            discovery_enabled INTEGER NOT NULL DEFAULT 1,
+            linked_member_id INTEGER,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (household_id, user_key)
+        );
         """
     )
+    columns = {row[1] for row in db.execute(
+        "PRAGMA table_info(milow_messages)").fetchall()}
+    if "user_key" not in columns:
+        db.execute(
+            "ALTER TABLE milow_messages "
+            "ADD COLUMN user_key TEXT NOT NULL DEFAULT ''")
 
 
 def create_blueprint(context):

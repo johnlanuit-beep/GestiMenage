@@ -4,9 +4,11 @@ Lecture seule stricte côté ménage : ``ask`` calcule une réponse à
 partir d'un instantané structuré (services du cœur + modules
 activés uniquement), ``export-pdf`` fabrique un rapport téléchargeable
 avec le générateur PDF sans dépendance du repo. Seuls l'historique de
-conversation et les réglages du module sont écrits, dans ses tables
-préfixées, isolées par foyer ; en démo, rien n'est persisté et les
-réponses portent sur les données fictives. Aucun appel réseau.
+conversation, les souvenirs explicitement confiés ou confirmés dans
+le chat et les préférences de dialogue sont écrits, dans les tables
+préfixées du module, isolées par foyer ET par utilisateur ; en démo,
+rien n'est persisté et les réponses portent sur les données
+fictives. Aucun appel réseau.
 """
 
 from __future__ import annotations
@@ -23,6 +25,23 @@ MODULE_ID = "milow"
 # Modules que Milow peut résumer s'ils sont activés pour le foyer.
 SUMMARY_MODULES = ("pension", "fiscal", "vacances", "loisirs",
                    "protection", "sante")
+
+DEMO_MEMORIES = [
+    {"id": 0, "text": "je préfère les tableaux (souvenir fictif de démonstration)",
+     "source": "explicite", "created_at": "2026-12-30 10:00:00"},
+]
+
+
+def _user_key(context) -> str:
+    """Clé d'isolation par utilisateur : compte connecté normalisé."""
+    if context.demo_mode():
+        return "demo"
+    try:
+        identity = context.current_user() or {}
+    except Exception:
+        identity = {}
+    email = str(identity.get("email") or "").strip().lower()
+    return email or "gestionnaire"
 
 
 def _rows(db, query, params=()):
@@ -254,7 +273,130 @@ def create_blueprint(context):
                 "model": row["model"] or "",
                 "external_available": False, "api_key_stored": False}
 
-    def _snapshot(db):
+    def _prefs(db):
+        if context.demo_mode():
+            return {"discovery_enabled": True, "linked_member_id": None}
+        row = db.execute(
+            "SELECT discovery_enabled, linked_member_id "
+            "FROM milow_user_prefs WHERE household_id = ? AND user_key = ?",
+            (context.household_id(), _user_key(context)),
+        ).fetchone()
+        if row is None:
+            return {"discovery_enabled": True, "linked_member_id": None}
+        return {"discovery_enabled": bool(row["discovery_enabled"]),
+                "linked_member_id": row["linked_member_id"]}
+
+    def _save_prefs(db, discovery_enabled=None, linked_member_id="keep"):
+        prefs = _prefs(db)
+        if discovery_enabled is not None:
+            prefs["discovery_enabled"] = bool(discovery_enabled)
+        if linked_member_id != "keep":
+            prefs["linked_member_id"] = linked_member_id
+        db.execute(
+            "INSERT INTO milow_user_prefs(household_id, user_key, "
+            "discovery_enabled, linked_member_id) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(household_id, user_key) DO UPDATE SET "
+            "discovery_enabled = excluded.discovery_enabled, "
+            "linked_member_id = excluded.linked_member_id, "
+            "updated_at = CURRENT_TIMESTAMP",
+            (context.household_id(), _user_key(context),
+             1 if prefs["discovery_enabled"] else 0,
+             prefs["linked_member_id"]),
+        )
+        return prefs
+
+    def _memories(db):
+        if context.demo_mode():
+            return [dict(m) for m in DEMO_MEMORIES]
+        return _rows(
+            db,
+            "SELECT id, text, source, created_at FROM milow_memories "
+            "WHERE household_id = ? AND user_key = ? ORDER BY id LIMIT 100",
+            (context.household_id(), _user_key(context)),
+        )
+
+    def _identity(db, members):
+        try:
+            identity = dict(context.current_user() or {})
+        except Exception:
+            identity = {}
+        prefs = _prefs(db)
+        linked = None
+        if prefs.get("linked_member_id"):
+            linked = next(
+                (m for m in members
+                 if m.get("id") == prefs["linked_member_id"]), None)
+        identity["household_id"] = context.household_id()
+        identity["linked_member"] = (
+            {"id": linked.get("id"), "name": linked.get("name"),
+             "relationship": linked.get("relationship") or ""}
+            if linked else None)
+        identity["memories"] = _memories(db)
+        identity["discovery_enabled"] = prefs["discovery_enabled"]
+        identity["demo"] = context.demo_mode()
+        return identity
+
+    def _execute_action(db, action):
+        """Exécute une écriture mémoire validée, jamais le ménage.
+
+        Retourne (ok, message). Isolation stricte : foyer + utilisateur
+        de la session, jamais ceux du payload.
+        """
+        if context.demo_mode():
+            return False, "Mode démo : rien n'est retenu."
+        action = action or {}
+        kind = action.get("type")
+        household_id = context.household_id()
+        user_key = _user_key(context)
+        if kind == "remember":
+            text = context.clean_text(action.get("text"), 300)
+            if not text:
+                return False, "Souvenir vide."
+            if engine.is_sensitive(text):
+                return False, ("Je ne retiens pas d'information "
+                               "sensible dans ma mémoire de dialogue.")
+            exists = db.execute(
+                "SELECT id FROM milow_memories WHERE household_id = ? "
+                "AND user_key = ? AND lower(text) = lower(?)",
+                (household_id, user_key, text)).fetchone()
+            if not exists:
+                db.execute(
+                    "INSERT INTO milow_memories(household_id, user_key, "
+                    "text, source) VALUES (?, ?, ?, ?)",
+                    (household_id, user_key, text,
+                     "explicite" if action.get("source") == "explicite"
+                     else "propose"))
+            db.commit()
+            return True, f"C'est retenu : « {text} »."
+        if kind == "forget":
+            cursor = db.execute(
+                "DELETE FROM milow_memories WHERE id = ? "
+                "AND household_id = ? AND user_key = ?",
+                (action.get("memory_id"), household_id, user_key))
+            db.commit()
+            if cursor.rowcount:
+                return True, "C'est oublié."
+            return False, "Souvenir introuvable pour votre compte."
+        if kind == "forget_all":
+            db.execute(
+                "DELETE FROM milow_memories WHERE household_id = ? "
+                "AND user_key = ?", (household_id, user_key))
+            db.commit()
+            return True, "J'ai tout oublié de nos souvenirs."
+        if kind == "link_member":
+            member = db.execute(
+                "SELECT id, name FROM members WHERE id = ? AND active = 1",
+                (action.get("member_id"),)).fetchone()
+            if member is None:
+                return False, "Membre introuvable dans ce foyer."
+            _save_prefs(db, linked_member_id=member["id"])
+            db.commit()
+            return True, (f"Parfait, je sais maintenant que vous êtes "
+                          f"{member['name']}.")
+        return False, "Action inconnue."
+
+
+    def _snapshot(db, discovery_asked=False):
         data = {}
         try:
             data = context.list_assistant_context(db) or {}
@@ -274,6 +416,8 @@ def create_blueprint(context):
         modules.update(_module_summaries(db, household_id, enabled))
         data["modules"] = modules
         data["enabled_modules"] = sorted(enabled)
+        data["identity"] = _identity(db, data.get("members") or [])
+        data["discovery_asked"] = bool(discovery_asked)
         return data
 
     @blueprint.get("/modules/milow/assets/<name>")
@@ -313,12 +457,17 @@ def create_blueprint(context):
             if blocked:
                 return blocked
             settings = _settings(db)
+            # Historique de cet utilisateur ; les lignes du MVP sans
+            # user_key restent visibles par le gestionnaire.
             history = _rows(
                 db,
                 "SELECT role, text, intent, created_at FROM milow_messages "
-                "WHERE household_id = ? ORDER BY id DESC LIMIT 50",
-                (context.household_id(),),
+                "WHERE household_id = ? AND user_key IN (?, '') "
+                "ORDER BY id DESC LIMIT 50",
+                (context.household_id(), _user_key(context)),
             )
+            data = _snapshot(db)
+        identity = data.get("identity") or {}
         return jsonify(
             module=MODULE_ID,
             read_only=True,
@@ -326,6 +475,15 @@ def create_blueprint(context):
             settings=settings,
             suggestions=engine.SUGGESTIONS,
             history=list(reversed(history)),
+            identity={
+                "email": identity.get("email") or "",
+                "role": identity.get("role") or "",
+                "household_label": identity.get("household_label") or "",
+                "linked_member": identity.get("linked_member"),
+                "discovery_enabled": identity.get(
+                    "discovery_enabled", True),
+            },
+            memories=identity.get("memories") or [],
         )
 
     @blueprint.post("/api/modules/milow/ask")
@@ -339,22 +497,29 @@ def create_blueprint(context):
             if blocked:
                 return blocked
             settings = _settings(db)
-            data = _snapshot(db)
+            data = _snapshot(
+                db, discovery_asked=bool(payload.get("discovery_asked")))
             provider = engine.get_provider(settings)
             answer = provider.answer(question, data, today=date.today())
             answer["demo_mode"] = context.demo_mode()
+            if answer.get("action") and not context.demo_mode():
+                # Souvenir explicite uniquement : les propositions
+                # attendent le Oui du chat via /confirm.
+                ok, _message = _execute_action(db, answer["action"])
+                answer["action_applied"] = ok
             if not context.demo_mode():
                 # Historique du module uniquement, jamais les données
                 # du ménage. En démo, rien n'est persisté.
                 db.execute(
-                    "INSERT INTO milow_messages(household_id, role, text, intent) "
-                    "VALUES (?, 'user', ?, ?)",
-                    (context.household_id(), question, answer.get("intent", "")),
+                    "INSERT INTO milow_messages(household_id, user_key, "
+                    "role, text, intent) VALUES (?, ?, 'user', ?, ?)",
+                    (context.household_id(), _user_key(context), question,
+                     answer.get("intent", "")),
                 )
                 db.execute(
-                    "INSERT INTO milow_messages(household_id, role, text, intent) "
-                    "VALUES (?, 'milow', ?, ?)",
-                    (context.household_id(),
+                    "INSERT INTO milow_messages(household_id, user_key, "
+                    "role, text, intent) VALUES (?, ?, 'milow', ?, ?)",
+                    (context.household_id(), _user_key(context),
                      context.clean_text(answer.get("text"), 2000),
                      answer.get("intent", "")),
                 )
@@ -463,10 +628,77 @@ def create_blueprint(context):
             if blocked:
                 return blocked
             db.execute(
-                "DELETE FROM milow_messages WHERE household_id = ?",
-                (context.household_id(),),
+                "DELETE FROM milow_messages WHERE household_id = ? "
+                "AND user_key IN (?, '')",
+                (context.household_id(), _user_key(context)),
             )
             db.commit()
         return jsonify(ok=True)
+
+
+    @blueprint.post("/api/modules/milow/confirm")
+    def milow_confirm():
+        """Oui du chat sur une proposition de Milow (souvenir, oubli,
+        lien membre). Sans ce Oui, rien n'est retenu."""
+        if context.demo_mode():
+            return jsonify(
+                error="Mode démo : rien n'est retenu.",
+                demo_readonly=True), 403
+        payload = request.get_json(silent=True) or {}
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            ok, message = _execute_action(db, payload.get("action"))
+            memories = _memories(db)
+        return jsonify(ok=ok, message=message, memories=memories), (
+            200 if ok else 400)
+
+    @blueprint.delete("/api/modules/milow/memories/<int:memory_id>")
+    def milow_delete_memory(memory_id):
+        if context.demo_mode():
+            return jsonify(
+                error="Mode démo : souvenirs fictifs, lecture seule.",
+                demo_readonly=True), 403
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            ok, message = _execute_action(
+                db, {"type": "forget", "memory_id": memory_id})
+            memories = _memories(db)
+        return jsonify(ok=ok, message=message, memories=memories), (
+            200 if ok else 404)
+
+    @blueprint.delete("/api/modules/milow/memories")
+    def milow_delete_memories():
+        if context.demo_mode():
+            return jsonify(
+                error="Mode démo : souvenirs fictifs, lecture seule.",
+                demo_readonly=True), 403
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            ok, message = _execute_action(db, {"type": "forget_all"})
+            memories = _memories(db)
+        return jsonify(ok=ok, message=message, memories=memories)
+
+    @blueprint.put("/api/modules/milow/prefs")
+    def milow_prefs():
+        if context.demo_mode():
+            return jsonify(
+                error="Mode démo : préférences en lecture seule.",
+                demo_readonly=True), 403
+        payload = request.get_json(silent=True) or {}
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            prefs = _save_prefs(
+                db,
+                discovery_enabled=payload.get("discovery_enabled"))
+            db.commit()
+        return jsonify(prefs=prefs)
 
     return blueprint

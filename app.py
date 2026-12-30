@@ -14077,6 +14077,32 @@ def _module_pension_context(db: sqlite3.Connection) -> dict:
     }
 
 
+def _module_current_user() -> dict:
+    """Service cœur : identité de session pour l'assistant Milow.
+
+    Compte connecté (e-mail ou « Gestionnaire »), méthode, rôle
+    éventuel et libellé du foyer actif. Aucun secret, aucun jeton.
+    En démo, identité fictive clairement signalée.
+    """
+    if _demo_mode():
+        return {"email": "demo@gestimenage.local", "method": "demo",
+                "role": "visiteur démo", "household_label": "Foyer de démonstration",
+                "demo": True}
+    user = session.get("auth_user") or {}
+    label = ""
+    tenant = _active_tenant()
+    if tenant and _multi_mode():
+        societe = tenancy.societe(tenant)
+        label = str((societe or {}).get("nom") or "")
+    return {
+        "email": str(user.get("email") or ""),
+        "method": str(user.get("method") or ""),
+        "role": str(session.get("auth_role") or ""),
+        "household_label": label,
+        "demo": False,
+    }
+
+
 def _module_assistant_context(db: sqlite3.Connection) -> dict:
     """Service cœur (lecture seule) : instantané pour l'assistant Milow.
 
@@ -14184,6 +14210,7 @@ plugins.register_modules(app, plugins.ModuleContext(
     create_sante_history=_module_create_sante_history,
     list_pension_context=_module_pension_context,
     list_assistant_context=_module_assistant_context,
+    current_user=_module_current_user,
 ))
 
 init_db_all()
