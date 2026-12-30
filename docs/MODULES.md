@@ -504,6 +504,53 @@ par membre actif, en préventif, sans reproduire le calcul officiel.
   `household_id` ; contexte foyer en lecture seule via le cœur
   (`list_pension_context` : membres, train de vie, emprunts, comptes).
 
+## Plugin Milow — Assistant (module 0.1.0, MVP lecture seule)
+
+Direction validée par John le 30 décembre 2026 : un petit assistant
+« à l'image de Muse », nommé **Milow**, qui aide le gestionnaire à
+répondre à ses questions sur le périmètre du ménage.
+
+- Activable par foyer dans Paramètres > Plugins, intégré au shell :
+  **avatar flottant** reprenant à l'identique l'image animée de Muse (personnage crème pelucheux, lunettes de soleil noires, maille verte ; idle/working, fond transparent, repli image statique)
+  (WebM/MP4 320 px fond transparent + poster WebP, accessible
+  clavier/lecteur d'écran, responsive) présent
+  dans tout le shell quand le module est activé, panneau de chat
+  intégré, plus vue module complète `#module/milow` (chat,
+  paramètres, aide). Désactivé, avatar et entrée disparaissent sans
+  perte ; démo lecture seule sur données fictives.
+- **Lecture seule stricte** : Milow n'écrit jamais dans les données
+  du ménage. Seuls son historique de conversation et ses réglages
+  vivent dans ses tables préfixées (`milow_messages`,
+  `milow_settings`, isolées par `household_id`) ; en démo, rien
+  n'est persisté. Les endpoints `ask` et `export-pdf` sont des
+  calculs lecture seule, exemptés étroitement de la garde démo.
+- **Moteur local déterministe** (MVP) : aucun appel réseau, aucune
+  clé API. Intentions simples en français (mots-clés/patterns),
+  outils structurés en lecture seule — jamais de SQL libre généré —
+  calculs Python déterministes, réponses avec sources, période
+  (mois d'imputation, pivot) et formule, tableaux, graphique en
+  barres CSS, liens vers l'écran concerné, questions suggérées.
+  Quand l'information est absente, Milow le dit.
+- Périmètre : composition du ménage, soldes des comptes,
+  opérations (période, catégorie, membre, recherche, totaux,
+  plus grosse dépense), emprunts/dettes, projets (estimé, devis,
+  dépenses réelles sans double comptage), résumé d'ensemble, et
+  résumé des modules **activés** (pension, fiscal, voyages,
+  loisirs, protection, santé). Un module désactivé est invisible.
+  Contexte cœur via `list_assistant_context` (membres, comptes
+  avec soldes, opérations ventilées, emprunts, pivot, mois courant).
+- **Export PDF** d'une réponse, recalculé côté serveur depuis la
+  question (le client n'injecte aucun chiffre), avec le générateur
+  PDF sans dépendance du repo (`courrier_pdf`).
+- **Fournisseur configurable** : interface moteur prévue pour un
+  futur moteur IA externe, désactivé par défaut. Le champ clé API
+  existe dans les paramètres mais est désactivé : aucune clé n'est
+  stockée en clair, le stockage sûr reste à mettre en place avant
+  tout branchement, qui demandera une décision explicite
+  (fournisseur, confidentialité, coût).
+- Hors MVP, documenté : voix (bouton micro désactivé « Bientôt »),
+  capture d'écran, écriture confirmée, vraie IA externe.
+
 ## Limites du prototype
 
 - Pas de répartition entre participants, documents, checklist ni rappels.
@@ -521,6 +568,8 @@ par membre actif, en préventif, sans reproduire le calcul officiel.
 - Pension : pas de connexion itsme automatique ni de calcul
   officiel reproduit ; guidance de recopie et saisie manuelle,
   prédictif indicatif sur hypothèses affichées.
+- Milow : moteur local du MVP, pas de vraie IA externe, pas de
+  voix, pas d'écriture ; lecture seule et sources citées.
 - Fiscal : pas de simulateur officiel ni de calcul d'impôt complet,
   avis et estimateur indicatifs seulement ; import PDF au mieux
   (scan ou PDF chiffré illisible, dit clairement), fichier officiel

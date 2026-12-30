@@ -47,7 +47,8 @@ const READONLY_MESSAGE = 'Mode démo — lecture seule : aucune modification n�
 async function api(url, options = {}) {
   let response;
   const method = String(options.method || 'GET').toUpperCase();
-  if (state.readOnly && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+  const milowReadOnlyPost = method === 'POST' && ['/api/modules/milow/ask', '/api/modules/milow/export-pdf'].includes(url);
+  if (state.readOnly && !milowReadOnlyPost && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
     const error = new Error(READONLY_MESSAGE);
     error.readOnly = true;
     showToast(error.message, true);
@@ -287,6 +288,9 @@ function moduleIconSvg(icon) {
   if (icon === 'heart') {
     return '<svg viewBox="0 0 24 24"><path d="M12 21s-7-4.6-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.4-7 10-7 10z"/><path d="M12 11v4M10 13h4"/></svg>';
   }
+  if (icon === 'sparkle') {
+    return '<svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>';
+  }
   return '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 12h8M12 8v8"/></svg>';
 }
 
@@ -344,6 +348,14 @@ function applyModules(modules) {
   const pensionPanel = $('#modulePensionPanel');
   if (pension && pension.enabled) loadModulePensionTile();
   else if (pensionPanel) pensionPanel.hidden = true;
+  const milow = moduleById('milow');
+  if (milow && milow.enabled && milow.loaded) {
+    loadModuleScript(milow)
+      .then(renderer => { if (renderer.mountFloating) renderer.mountFloating(); })
+      .catch(() => {});
+  } else if (window.MilowAssistant) {
+    window.MilowAssistant.unmountFloating();
+  }
   if (state.vueActive === 'module') {
     const active = moduleById(state.moduleActive);
     if (!active || !active.enabled) setView('overview');

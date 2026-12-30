@@ -13107,7 +13107,8 @@ def _auth_guard():
     # l’invité ne peut ni créer, ni modifier, ni supprimer, ni importer, ni envoyer.
     # Seules la connexion invitée et la déconnexion traversent cette garde.
     if _demo_mode() and request.method not in ("GET", "HEAD", "OPTIONS"):
-        if request.endpoint in ("auth_demo", "auth_logout"):
+        if request.endpoint in ("auth_demo", "auth_logout",
+                                "milow.milow_ask", "milow.milow_export_pdf"):
             return None
         if request.path.startswith("/api/"):
             return jsonify(error=DEMO_READONLY_MESSAGE, demo_readonly=True), 403
@@ -14076,6 +14077,87 @@ def _module_pension_context(db: sqlite3.Connection) -> dict:
     }
 
 
+def _module_assistant_context(db: sqlite3.Connection) -> dict:
+    """Service cœur (lecture seule) : instantané pour l'assistant Milow.
+
+    Membres actifs, comptes actifs avec soldes, opérations des
+    36 derniers mois avec ventilation par catégorie, emprunts actifs
+    avec restant indicatif, jour pivot et mois budgétaire courant.
+    Aucune écriture, aucun numéro de compte exposé.
+    """
+    members = [dict(row) for row in db.execute(
+        "SELECT id, name, relationship, dependent, active FROM members "
+        "WHERE active = 1 ORDER BY position, name LIMIT 100"
+    ).fetchall()]
+    accounts = [dict(row) for row in db.execute(
+        "SELECT id, name, bank, account_type, balance, member_id "
+        "FROM savings_accounts WHERE active = 1 "
+        "ORDER BY position, name LIMIT 200"
+    ).fetchall()]
+    allocations = {}
+    for row in db.execute(
+        "SELECT transaction_id, category, amount FROM allocations "
+        "ORDER BY transaction_id, id"
+    ).fetchall():
+        allocations.setdefault(row["transaction_id"], []).append(
+            {"category": row["category"], "amount": round(float(row["amount"] or 0), 2)})
+    transactions = []
+    for row in db.execute(
+        "SELECT id, date, kind, label, origin, member, amount, validated, "
+        "imputation_month FROM transactions "
+        "WHERE date >= date('now', '-36 months') "
+        "ORDER BY date DESC, id DESC LIMIT 5000"
+    ).fetchall():
+        item = dict(row)
+        item["amount"] = round(float(item.get("amount") or 0), 2)
+        item["allocations"] = allocations.get(item["id"], [])
+        transactions.append(item)
+    loans = []
+    today = date.today()
+    for row in db.execute(
+        "SELECT * FROM loans WHERE active = 1 "
+        "ORDER BY monthly_payment DESC LIMIT 100"
+    ).fetchall():
+        loan = dict(row)
+        start_text = loan.get("first_payment_date") or loan.get("start_date") or ""
+        try:
+            start = date.fromisoformat(str(start_text)[:10])
+        except ValueError:
+            start = None
+        duration = int(loan.get("duration_months") or 0)
+        elapsed = 0
+        if start:
+            elapsed = max(0, (today.year - start.year) * 12
+                          + (today.month - start.month)
+                          + (1 if today.day >= start.day else 0))
+        remaining_months = max(0, duration - elapsed) if duration else 0
+        end_date = ""
+        if start and duration:
+            total = start.year * 12 + (start.month - 1) + duration
+            end_date = date(total // 12, total % 12 + 1, min(start.day, 28)).isoformat()
+        loans.append({
+            "id": loan["id"], "label": loan.get("label") or "",
+            "lender": loan.get("lender") or "", "active": 1,
+            "monthly_payment": round(float(loan.get("monthly_payment") or 0), 2),
+            "remaining_months": remaining_months,
+            "remaining": round(
+                float(loan.get("monthly_payment") or 0) * remaining_months
+                + float(loan.get("residual_value") or 0), 2),
+            "end_date": end_date,
+        })
+    pivot = _pivot_day(db)
+    year, month = _budget_current_period(pivot_day=pivot)
+    return {
+        "members": members,
+        "accounts": accounts,
+        "transactions": transactions,
+        "loans": loans,
+        "pivot_day": pivot,
+        "current_period": f"{year}-{month:02d}",
+    }
+
+
+
 # Modules internes en liste blanche (voir plugins/__init__.py et docs/MODULES.md).
 # Un module qui échoue à se charger est signalé et n'empêche pas le démarrage.
 plugins.register_modules(app, plugins.ModuleContext(
@@ -14101,6 +14183,7 @@ plugins.register_modules(app, plugins.ModuleContext(
     list_sante_history=_module_sante_history,
     create_sante_history=_module_create_sante_history,
     list_pension_context=_module_pension_context,
+    list_assistant_context=_module_assistant_context,
 ))
 
 init_db_all()
