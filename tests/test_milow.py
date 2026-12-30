@@ -1,4 +1,4 @@
-"""Milow, assistant du ménage en lecture seule (MVP local)."""
+"""Milow : lecture seule, avatar fondu, chat tactile, mémoire consentie."""
 
 import os
 import tempfile
@@ -63,6 +63,12 @@ def fictitious_data():
              "active": 1, "monthly_payment": 250.0,
              "remaining": 6000.0, "end_date": "2028-12-01"},
         ],
+        "identity": {
+            "email": "camille@exemple.be", "method": "google",
+            "role": "gestionnaire", "household_label": "Foyer Renard",
+            "linked_member": None, "memories": [],
+            "discovery_enabled": True, "demo": False,
+        },
         "modules": {
             "projets": [
                 {"title": "Cuisine fictive", "status": "En cours",
@@ -140,6 +146,56 @@ class MilowEngineTests(unittest.TestCase):
         for forbidden in ("urllib", "requests.", "http.client", "socket"):
             self.assertNotIn(forbidden, routes)
 
+    def test_identite_sans_membre_lie_puis_lie(self):
+        answer = self.ask("Qui suis-je ?")
+        self.assertEqual(answer["intent"], "identite")
+        self.assertIn("camille@exemple.be", answer["text"])
+        self.assertIn("Foyer Renard", answer["text"])
+        self.assertIn("Je ne sais pas encore", answer["text"])
+        self.data["identity"]["linked_member"] = {
+            "id": 1, "name": "Camille Renard",
+            "relationship": "Conjoint(e)"}
+        linked = self.ask("Comment je m'appelle ?")
+        self.assertIn("vous êtes Camille Renard", linked["text"])
+
+    def test_souvenir_explicite_proposition_et_sensible(self):
+        explicit = self.ask("Souviens-toi que je préfère les tableaux")
+        self.assertEqual(explicit["action"]["type"], "remember")
+        self.assertEqual(explicit["action"]["text"],
+                         "je préfère les tableaux")
+        proposal = self.ask("Je préfère les graphiques")
+        self.assertIsNone(proposal["action"])
+        self.assertTrue(proposal["proposal"]["requires_confirmation"])
+        sensitive = self.ask(
+            "Souviens-toi de mon opinion politique fictive")
+        self.assertIsNone(sensitive["action"])
+        self.assertIn("sensible", sensitive["text"])
+
+    def test_je_suis_membre_a_confirmer(self):
+        answer = self.ask("Je suis Camille Renard")
+        self.assertEqual(answer["proposal"]["kind"], "link_member")
+        self.assertEqual(answer["proposal"]["payload"]["member_id"], 1)
+
+    def test_memoire_et_oubli_a_confirmer(self):
+        self.data["identity"]["memories"] = [{
+            "id": 7, "text": "je préfère les tableaux",
+            "source": "explicite", "created_at": "2026-12-30 10:00:00"}]
+        memory = self.ask("Qu'est-ce que tu sais de moi ?")
+        self.assertIn("je préfère les tableaux", str(memory["table"]))
+        forget = self.ask("Oublie les tableaux")
+        self.assertEqual(forget["proposal"]["kind"], "forget")
+        self.assertEqual(forget["proposal"]["payload"]["memory_id"], 7)
+
+    def test_deduction_prudente_et_suivi_unique(self):
+        deduction = self.ask("Que déduis-tu de moi ?")
+        self.assertEqual(deduction["intent"], "deduction")
+        self.assertIn("pas comme des faits", deduction["text"])
+        first = self.ask("Quel est le solde total de nos comptes ?")
+        self.assertTrue(first["follow_up"])
+        self.data["discovery_asked"] = True
+        second = self.ask("Quel est le solde total de nos comptes ?")
+        self.assertIsNone(second["follow_up"])
+
 
 class MilowModuleTests(unittest.TestCase):
     @classmethod
@@ -151,6 +207,7 @@ class MilowModuleTests(unittest.TestCase):
         budget_app.app.config.update(AUTH_REQUIRED=False, DEMO_MODE=False)
         with budget_app.connect_db() as db:
             for table in ("milow_messages", "milow_settings",
+                          "milow_memories", "milow_user_prefs",
                           "allocations", "transactions",
                           "savings_accounts", "members", "loans",
                           "app_settings"):
@@ -221,24 +278,39 @@ class MilowModuleTests(unittest.TestCase):
         self.assertIn("aria-live", js)
         script.close()
 
-    def test_avatar_image_exacte_animee(self):
+    def test_avatar_image_exacte_fondue_sans_carre(self):
         self._enable(True)
         fragment = self.client.get("/api/modules/milow/view")
         html = fragment.get_data(as_text=True)
         self.assertIn("/modules/milow/assets/milow.webp", html)
-        self.assertIn("milow-idle.webm", html)
-        self.assertIn("milow-idle.mp4", html)
-        self.assertIn("autoplay muted loop playsinline", html)
+        self.assertIn("milow-avatar-animated", html)
+        self.assertNotIn("<video", html)
+        self.assertNotIn("webm", html)
+        self.assertNotIn("mp4", html)
         script = self.client.get("/modules/milow/static/milow.js")
         js = script.get_data(as_text=True)
         script.close()
-        self.assertIn("milow-working", js)
-        self.assertIn("prefers-reduced-motion", js)
-        self.assertNotIn("AVATAR_SVG", js)
+        self.assertNotIn("video", js.lower())
+        self.assertNotIn("webm", js)
+        self.assertIn("milow-scroll-down", js)
+        self.assertIn("nearBottom", js)
+        self.assertIn("visualViewport", js)
+        self.assertIn("data-milow-confirm", js)
+        css = (Path(__file__).resolve().parent.parent
+               / "static" / "css" / "app.css").read_text(encoding="utf-8")
+        self.assertIn("@keyframes milow-float", css)
+        self.assertIn("drop-shadow", css)
+        self.assertIn("-webkit-overflow-scrolling:touch", css)
+        self.assertIn("touch-action:pan-y", css)
+        self.assertIn("overscroll-behavior:contain", css)
         import hashlib
+        import io
+
+        from PIL import Image
 
         from plugins.milow import assets as milow_assets
 
+        self.assertEqual(list(milow_assets.ASSETS), ["milow.webp"])
         for name, (mime, size, sha256) in milow_assets.ASSETS.items():
             asset = self.client.get(f"/modules/milow/assets/{name}")
             self.assertEqual(asset.status_code, 200, name)
@@ -246,10 +318,90 @@ class MilowModuleTests(unittest.TestCase):
             self.assertEqual(len(asset.data), size, name)
             self.assertEqual(hashlib.sha256(asset.data).hexdigest(),
                              sha256, name)
+            image = Image.open(io.BytesIO(asset.data)).convert("RGBA")
+            for corner in [(0, 0), (image.width - 1, 0),
+                           (0, image.height - 1),
+                           (image.width - 1, image.height - 1)]:
+                self.assertEqual(image.getpixel(corner)[3], 0, corner)
             asset.close()
         self.assertEqual(
-            self.client.get("/modules/milow/assets/inconnu.webp")
+            self.client.get("/modules/milow/assets/milow-idle.webm")
             .status_code, 404)
+
+    def test_identite_memoire_confirmation_et_isolation(self):
+        self._enable(True)
+        with self.client.session_transaction() as session:
+            session["auth_user"] = {
+                "method": "google", "email": "camille@exemple.be"}
+            session["auth_role"] = "gestionnaire"
+        identity = self.client.post(
+            "/api/modules/milow/ask",
+            json={"question": "Qui suis-je ?"}).get_json()["answer"]
+        self.assertIn("camille@exemple.be", identity["text"])
+        self.assertIn("Je ne sais pas encore", identity["text"])
+        # Proposition seule : rien n'est retenu sans Oui.
+        proposal = self.client.post(
+            "/api/modules/milow/ask",
+            json={"question": "Je préfère les graphiques"}
+        ).get_json()["answer"]
+        self.assertTrue(proposal["proposal"])
+        with budget_app.connect_db() as db:
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM milow_memories").fetchone()[0], 0)
+            # Souvenir d'un autre utilisateur et d'un autre foyer.
+            db.execute(
+                "INSERT INTO milow_memories(household_id, user_key, "
+                "text) VALUES ('default', 'autre@exemple.be', "
+                "'secret autre utilisateur')")
+            db.execute(
+                "INSERT INTO milow_memories(household_id, user_key, "
+                "text) VALUES ('autre-foyer', 'camille@exemple.be', "
+                "'secret autre foyer')")
+            db.commit()
+            other_id = db.execute(
+                "SELECT id FROM milow_memories WHERE user_key = "
+                "'autre@exemple.be'").fetchone()[0]
+        confirmed = self.client.post(
+            "/api/modules/milow/confirm",
+            json={"action": proposal["proposal"]["payload"]})
+        self.assertEqual(confirmed.status_code, 200)
+        memories = confirmed.get_json()["memories"]
+        self.assertEqual(len(memories), 1)
+        self.assertNotIn("secret", str(memories))
+        # Suppression du souvenir d'autrui refusée.
+        refused = self.client.delete(
+            f"/api/modules/milow/memories/{other_id}")
+        self.assertEqual(refused.status_code, 404)
+        # Souvenir explicite + lien membre confirmé.
+        self.client.post(
+            "/api/modules/milow/ask",
+            json={"question": "Souviens-toi que je préfère les tableaux"})
+        link = self.client.post(
+            "/api/modules/milow/ask",
+            json={"question": "Je suis Camille Renard"}
+        ).get_json()["answer"]
+        self.assertEqual(self.client.post(
+            "/api/modules/milow/confirm",
+            json={"action": link["proposal"]["payload"]}
+        ).status_code, 200)
+        known = self.client.post(
+            "/api/modules/milow/ask",
+            json={"question": "Qu'est-ce que tu sais de moi ?"}
+        ).get_json()["answer"]
+        self.assertIn("Camille Renard", known["text"])
+        self.assertIn("tableaux", str(known["table"]))
+        summary = self.client.get("/api/modules/milow/summary").get_json()
+        self.assertEqual(len(summary["memories"]), 2)
+        self.assertEqual(
+            summary["identity"]["linked_member"]["name"],
+            "Camille Renard")
+        # Découverte désactivable, tout oublier.
+        self.client.put("/api/modules/milow/prefs",
+                        json={"discovery_enabled": False})
+        summary = self.client.get("/api/modules/milow/summary").get_json()
+        self.assertFalse(summary["identity"]["discovery_enabled"])
+        cleared = self.client.delete("/api/modules/milow/memories")
+        self.assertEqual(cleared.get_json()["memories"], [])
 
     def test_export_pdf_recalcule(self):
         self._enable(True)
@@ -287,6 +439,17 @@ class MilowModuleTests(unittest.TestCase):
             settings = self.client.put(
                 "/api/modules/milow/settings", json={"provider": "local"})
             self.assertEqual(settings.status_code, 403)
+            summary = self.client.get(
+                "/api/modules/milow/summary").get_json()
+            self.assertIn("fictif", str(summary["memories"]))
+            confirm = self.client.post(
+                "/api/modules/milow/confirm",
+                json={"action": {"type": "remember", "text": "test"}})
+            self.assertEqual(confirm.status_code, 403)
+            with budget_app.connect_db() as db:
+                self.assertEqual(db.execute(
+                    "SELECT COUNT(*) FROM milow_memories"
+                ).fetchone()[0], 0)
         finally:
             budget_app.app.config.update(DEMO_MODE=False)
 

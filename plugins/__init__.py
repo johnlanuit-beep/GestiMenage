@@ -84,6 +84,9 @@ class ModuleContext:
     # Instantané lecture seule pour l'assistant Milow : membres,
     # comptes avec soldes, opérations ventilées, emprunts, pivot.
     list_assistant_context: Callable = lambda db: {}
+    # Utilisateur connecté (compte, méthode, rôle, libellé du foyer),
+    # pour que l'assistant sache à qui il parle. Aucun secret exposé.
+    current_user: Callable = lambda: {}
 
 
 def _version_tuple(value: str) -> tuple[int, ...]:

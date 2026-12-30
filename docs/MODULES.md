@@ -504,26 +504,48 @@ par membre actif, en préventif, sans reproduire le calcul officiel.
   `household_id` ; contexte foyer en lecture seule via le cœur
   (`list_pension_context` : membres, train de vie, emprunts, comptes).
 
-## Plugin Milow — Assistant (module 0.1.0, MVP lecture seule)
+## Plugin Milow — Assistant (module 0.2.0, lecture seule)
 
 Direction validée par John le 30 décembre 2026 : un petit assistant
 « à l'image de Muse », nommé **Milow**, qui aide le gestionnaire à
 répondre à ses questions sur le périmètre du ménage.
 
 - Activable par foyer dans Paramètres > Plugins, intégré au shell :
-  **avatar flottant** reprenant à l'identique l'image animée de Muse (personnage crème pelucheux, lunettes de soleil noires, maille verte ; idle/working, fond transparent, repli image statique)
-  (WebM/MP4 320 px fond transparent + poster WebP, accessible
-  clavier/lecteur d'écran, responsive) présent
+  **avatar flottant** reprenant à l'identique l'image de Muse
+  (personnage crème pelucheux, lunettes de soleil noires, maille
+  verte), WebP transparent animé en CSS (flottement doux, plus vif
+  pendant la réponse, statique si mouvement réduit), fondu dans
+  l'écran sans fond ni bordure ni carré sur tous navigateurs —
+  les vidéos du MVP avaient perdu leur alpha (carré violet sur
+  iPad/Safari) et ont été retirées. Accessible
+  clavier/lecteur d'écran, responsive, présent
   dans tout le shell quand le module est activé, panneau de chat
   intégré, plus vue module complète `#module/milow` (chat,
   paramètres, aide). Désactivé, avatar et entrée disparaissent sans
   perte ; démo lecture seule sur données fictives.
 - **Lecture seule stricte** : Milow n'écrit jamais dans les données
-  du ménage. Seuls son historique de conversation et ses réglages
-  vivent dans ses tables préfixées (`milow_messages`,
-  `milow_settings`, isolées par `household_id`) ; en démo, rien
-  n'est persisté. Les endpoints `ask` et `export-pdf` sont des
-  calculs lecture seule, exemptés étroitement de la garde démo.
+  du ménage. Seuls son historique, ses souvenirs de dialogue et ses
+  réglages vivent dans ses tables préfixées (`milow_messages`,
+  `milow_memories`, `milow_user_prefs`, `milow_settings`, isolées
+  par `household_id` ET `user_key`) ; en démo, rien n'est persisté
+  (souvenir fictif de démonstration). Les endpoints `ask` et
+  `export-pdf` sont des calculs lecture seule, exemptés étroitement
+  de la garde démo.
+- **Dialogue itératif consenti** (0.2.0) : Milow connaît le compte
+  connecté, son rôle et le foyer (`current_user` du cœur, aucun
+  secret) et répond à « qui suis-je ? » ; le lien compte ↔ membre
+  n'est retenu qu'après confirmation dans le chat (« je suis … »
+  puis Oui/Non). Souvenirs uniquement explicites (« souviens-toi
+  que… ») ou confirmés (proposition Oui/Non), jamais en silence,
+  aucune inférence sensible retenue ; « qu'est-ce que tu sais de
+  moi ? » liste les souvenirs datés et sourcés, « oublie… » supprime
+  après confirmation, vue module avec suppression unitaire/totale.
+  Au plus une question de découverte par conversation, désactivable.
+  Déductions présentées comme telles, jamais retenues sans accord.
+- **Chat tactile** : zone messages scrollable au doigt (iPad),
+  hauteur contrainte au viewport visuel (clavier virtuel), pas de
+  scroll forcé si l'utilisateur lit l'historique, bouton
+  « Derniers messages », position conservée à la réouverture.
 - **Moteur local déterministe** (MVP) : aucun appel réseau, aucune
   clé API. Intentions simples en français (mots-clés/patterns),
   outils structurés en lecture seule — jamais de SQL libre généré —
@@ -568,8 +590,9 @@ répondre à ses questions sur le périmètre du ménage.
 - Pension : pas de connexion itsme automatique ni de calcul
   officiel reproduit ; guidance de recopie et saisie manuelle,
   prédictif indicatif sur hypothèses affichées.
-- Milow : moteur local du MVP, pas de vraie IA externe, pas de
-  voix, pas d'écriture ; lecture seule et sources citées.
+- Milow : moteur local, pas de vraie IA externe, pas de voix,
+  pas d'écriture dans le ménage ; mémoire de dialogue consentie,
+  lecture seule et sources citées.
 - Fiscal : pas de simulateur officiel ni de calcul d'impôt complet,
   avis et estimateur indicatifs seulement ; import PDF au mieux
   (scan ou PDF chiffré illisible, dit clairement), fichier officiel

@@ -1,9 +1,22 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.16.0",
+  "version_actuelle": "1.16.1",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.16.1",
+      "date": "2026-12-30",
+      "type": "correctif",
+      "titre": "Milow : avatar fondu, chat tactile et mémoire consentie",
+      "resume": "Corrections après test réel : l'avatar de Milow est fondu dans l'écran sans carré violet, le chat se fait défiler au doigt sur iPad, et Milow apprend à connaître l'utilisateur uniquement avec son accord.",
+      "nouveautes": [
+        "Avatar : image transparente animée en douceur, sans fond ni bordure, sur fond clair comme sombre ; les vidéos à fond opaque sont retirées.",
+        "Chat : défilement tactile, bouton « Derniers messages », position conservée à la réouverture, clavier virtuel pris en compte.",
+        "« Qui suis-je ? » : compte connecté, rôle, foyer et membre lié après confirmation.",
+        "Souvenirs de dialogue uniquement explicites ou confirmés, visibles, datés et effaçables ; déductions présentées comme telles, jamais retenues sans accord."
+      ]
+    },
     {
       "version": "1.16.0",
       "date": "2026-12-30",
