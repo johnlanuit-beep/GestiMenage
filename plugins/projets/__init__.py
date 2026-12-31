@@ -27,6 +27,20 @@ montant (devis proposé, devis validé, payé en acompte ou en
 totalité). Les devis validés alimentent une tuile « Budget sur base
 des devis » distincte du budget estimé d'origine, pour voir la
 déviance sans le réécrire.
+
+Clôture définitive d'un jalon : tâche « Fait » et devis payé en
+totalité (payé >= devis > 0) verrouillent le jalon — libellé
+« Clôturé définitivement », modification, suppression, déplacement
+et retrait de paiement bloqués côté interface et serveur. Seule une
+réouverture explicite du gestionnaire (confirmation, note
+facultative, trace qui/quand journalisée dans
+``projets_jalons_journal`` et visible sur la fiche) le rend à
+nouveau modifiable ; il se reclôture alors explicitement, ou
+automatiquement si les conditions cessent puis redeviennent vraies.
+Un acompte ne verrouille rien. La migration douce clôture les
+jalons déjà fait et payés en totalité, sans perte et de façon
+idempotente, sans jamais rouvrir un jalon rouvert par le
+gestionnaire.
 """
 
 from __future__ import annotations
@@ -34,7 +48,7 @@ from __future__ import annotations
 MANIFEST = {
     "id": "projets",
     "label": "Projets",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "core_requires": ">=1.6.0,<2.0.0",
     "description": (
         "Option Projets activable par foyer : objectifs concrets du "
@@ -43,6 +57,8 @@ MANIFEST = {
         "budget estimé et budget sur base des devis, dépenses "
         "réelles sans double comptage (opérations rattachées, "
         "opérations extra carte ou espèces, paiements de jalons), "
+        "clôture définitive des jalons faits et payés en totalité "
+        "avec réouverture explicite tracée, "
         "financement ouvert, retour sur investissement indicatif et "
         "baromètre de santé du projet. Reprend les projets déjà en "
         "base ; désactivée, l'option disparaît sans perte de données."
@@ -114,6 +130,12 @@ def init_schema(db) -> None:
             quote_state TEXT NOT NULL DEFAULT 'propose',
             validated INTEGER NOT NULL DEFAULT 0,
             closed INTEGER NOT NULL DEFAULT 0,
+            closed_at TEXT NOT NULL DEFAULT '',
+            closed_by TEXT NOT NULL DEFAULT '',
+            closure_reopened INTEGER NOT NULL DEFAULT 0,
+            reopened_at TEXT NOT NULL DEFAULT '',
+            reopened_by TEXT NOT NULL DEFAULT '',
+            reopen_note TEXT NOT NULL DEFAULT '',
             note TEXT NOT NULL DEFAULT '',
             position INTEGER NOT NULL DEFAULT 0,
             edited INTEGER NOT NULL DEFAULT 0,
@@ -198,6 +220,20 @@ def init_schema(db) -> None:
         );
         CREATE INDEX IF NOT EXISTS ix_projets_paiements_projet
             ON projets_paiements(household_id, projet_id, jalon_id);
+        CREATE TABLE IF NOT EXISTS projets_jalons_journal (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            household_id TEXT NOT NULL DEFAULT 'default',
+            projet_id INTEGER NOT NULL
+                REFERENCES projets_projets(id) ON DELETE CASCADE,
+            jalon_id INTEGER NOT NULL
+                REFERENCES projets_jalons(id) ON DELETE CASCADE,
+            action TEXT NOT NULL DEFAULT '',
+            actor TEXT NOT NULL DEFAULT '',
+            note TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS ix_projets_jalons_journal
+            ON projets_jalons_journal(household_id, projet_id, jalon_id, id);
         """
     )
     # Migration douce des bases existantes : statut du montant,
@@ -209,6 +245,12 @@ def init_schema(db) -> None:
             "quote_state": "TEXT NOT NULL DEFAULT 'propose'",
             "validated": "INTEGER NOT NULL DEFAULT 0",
             "closed": "INTEGER NOT NULL DEFAULT 0",
+            "closed_at": "TEXT NOT NULL DEFAULT ''",
+            "closed_by": "TEXT NOT NULL DEFAULT ''",
+            "closure_reopened": "INTEGER NOT NULL DEFAULT 0",
+            "reopened_at": "TEXT NOT NULL DEFAULT ''",
+            "reopened_by": "TEXT NOT NULL DEFAULT ''",
+            "reopen_note": "TEXT NOT NULL DEFAULT ''",
         },
     }
     for table, columns in additions.items():
@@ -216,6 +258,49 @@ def init_schema(db) -> None:
         for column, definition in columns.items():
             if column not in existing:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+    # Migration douce de la clôture définitive : un jalon déjà
+    # « Fait » et payé en totalité (payé >= devis > 0) apparaît
+    # clôturé définitivement, sans perte de données. Idempotente :
+    # ne touche ni les jalons déjà clôturés, ni ceux que le
+    # gestionnaire a explicitement rouverts (closure_reopened), ni
+    # les acomptes. La trace journalisée n'est créée qu'une fois.
+    db.execute(
+        """
+        UPDATE projets_jalons
+        SET closed = 1,
+            closed_at = CASE WHEN closed_at = ''
+                             THEN CURRENT_TIMESTAMP ELSE closed_at END,
+            closed_by = CASE WHEN closed_by = ''
+                             THEN 'Clôture automatique' ELSE closed_by END
+        WHERE closed = 0 AND closure_reopened = 0
+          AND state = 'fait' AND amount > 0
+          AND COALESCE((
+                SELECT SUM(p.amount) FROM projets_paiements p
+                WHERE p.jalon_id = projets_jalons.id
+                  AND p.household_id = projets_jalons.household_id
+              ), 0) >= amount - 0.005
+        """
+    )
+    db.execute(
+        """
+        INSERT INTO projets_jalons_journal(
+            household_id, projet_id, jalon_id, action, actor, note, created_at)
+        SELECT j.household_id, j.projet_id, j.id, 'cloture',
+               CASE WHEN j.closed_by = '' THEN 'Clôture automatique'
+                    ELSE j.closed_by END,
+               'Jalon fait et payé en totalité : clôturé définitivement.',
+               CASE WHEN j.closed_at = '' THEN CURRENT_TIMESTAMP
+                    ELSE j.closed_at END
+        FROM projets_jalons j
+        WHERE j.closed = 1 AND j.closure_reopened = 0
+          AND NOT EXISTS (
+                SELECT 1 FROM projets_jalons_journal journal
+                WHERE journal.jalon_id = j.id
+                  AND journal.household_id = j.household_id
+                  AND journal.action = 'cloture'
+              )
+        """
+    )
 
 
 def create_blueprint(context):

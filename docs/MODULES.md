@@ -282,13 +282,26 @@ shell.
   date cible, ordre conservé. Deux statuts distincts : la tâche
   (À faire / En cours / Fait) et le montant (Devis proposé, Devis
   validé, Payé en acompte, Payé en totalité — ces deux derniers
-  déduits des paiements, jamais saisis). « Fait » découle de la
-  tâche complètement réalisée ou du paiement de la totalité. Un
+  déduits des paiements, jamais saisis). Un
   jalon fait peut être validé (effet visuel ✓) : son devis entre
   alors dans la tuile « Budget sur base des devis ». Bouton Payer
   par jalon (acompte ou totalité, source au choix) : le paiement
-  alimente les dépenses réelles, la totalité clôture le jalon
-  définitivement (plus modifiable ni supprimable). Avancement en
+  alimente les dépenses réelles ; à la totalité, la tâche passe à
+  « Fait ». **Clôture définitive** : tâche « Fait » et devis payé
+  en totalité (payé >= devis > 0) = jalon « 🔒 Clôturé
+  définitivement », verrouillé côté interface et serveur
+  (modification, suppression, déplacement, validation, nouveau
+  paiement et retrait de paiement refusés avec message clair ;
+  supprimer le projet ne contourne pas le verrou). Le verrou est
+  dérivé des conditions autant que du drapeau persisté, et la
+  migration douce clôture les jalons déjà fait et payés en
+  totalité, sans perte, de façon idempotente. Un acompte ne
+  verrouille rien. Seule une **réouverture explicite du
+  gestionnaire** (confirmation, note facultative, trace qui/quand
+  journalisée dans `projets_jalons_journal` et visible sur la
+  fiche) rend le jalon modifiable ; il se reclôture alors
+  explicitement, ou automatiquement si les conditions cessent
+  puis redeviennent vraies. Avancement en
   pourcentage de jalons faits, prochain jalon sur la carte, tuile
   « Prochains jalons » sur la Vue d'ensemble avec retards et
   projets à risque.
@@ -323,9 +336,10 @@ shell.
 - Suivi : filtres par période, statut, responsable et archives,
   totaux par période ; souvenirs (`projets_souvenirs`) en liens ou
   références, sans images en base. Démo lecture seule seedée : un
-  dossier cuisine ouvrable avec devis validés, acompte, jalon
-  clôturé et opération extra Visa, autres fiches historiques en
-  virtuel sans écriture.
+  dossier cuisine ouvrable avec devis validés, acompte non
+  verrouillé, jalon « Clôturé définitivement » avec sa trace et
+  opération extra Visa, autres fiches historiques en virtuel sans
+  écriture ; la réouverture y est refusée (lecture seule).
 - Hors périmètre de ce lot : diagramme de Gantt, dépendances entre
   jalons, rappels, pièces jointes hébergées, répartition des coûts
   entre membres.

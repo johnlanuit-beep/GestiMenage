@@ -2398,6 +2398,10 @@ html[data-theme="dark"] .month-metric.forecast.watch strong{color:#e8c268}
 .module-quote-badge.is-valide{background:var(--green-soft);color:var(--green);border-color:transparent}
 .module-quote-badge.is-paye{background:var(--gold-soft,#fdf3dd);color:var(--gold);border-color:transparent}
 .module-quote-badge.is-closed{background:var(--green);color:#fff;border-color:transparent}
+/* Clôture définitive : trace et actions des jalons lisibles sans débordement */
+.module-projets td{white-space:normal}
+.module-projets .module-row-actions{white-space:normal}
+.module-projets .module-row-actions .button{margin:2px 0 2px 6px}
 .module-move-buttons{display:inline-flex;gap:4px;margin-right:6px;vertical-align:middle}
 .module-move-buttons .button{min-height:24px;padding:2px 7px}
 

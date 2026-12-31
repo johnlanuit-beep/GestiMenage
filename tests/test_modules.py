@@ -21,6 +21,7 @@ class ModuleVacancesTests(unittest.TestCase):
     def setUp(self):
         budget_app.app.config.update(AUTH_REQUIRED=False, DEMO_MODE=False)
         with budget_app.connect_db() as db:
+            db.execute("DELETE FROM projets_jalons_journal")
             db.execute("DELETE FROM projets_paiements")
             db.execute("DELETE FROM projets_operations_extra")
             db.execute("DELETE FROM projets_depenses")
@@ -819,7 +820,8 @@ class ModuleProjetsTests(unittest.TestCase):
     def setUp(self):
         budget_app.app.config.update(AUTH_REQUIRED=False, DEMO_MODE=False)
         with budget_app.connect_db() as db:
-            for table in ("projets_paiements", "projets_operations_extra",
+            for table in ("projets_jalons_journal", "projets_paiements",
+                          "projets_operations_extra",
                           "projets_depenses", "projets_financements",
                           "projets_souvenirs", "projets_jalons",
                           "projets_projets",
@@ -918,6 +920,9 @@ class ModuleProjetsTests(unittest.TestCase):
         self.assertIn("Valider le devis", body)
         self.assertIn("opération extra", body)
         self.assertIn("Trier par date cible", body)
+        self.assertIn("Clôturé définitivement", body)
+        self.assertIn("Rouvrir", body)
+        self.assertIn("Reclôturer définitivement", body)
         script.close()
 
     def test_reprise_legacy_jalons_voyage_lie_idempotente_et_edition_preservee(self):
@@ -1312,7 +1317,11 @@ class ModuleProjetsTests(unittest.TestCase):
         self.assertTrue(milestone["closed"])
         self.assertEqual(project["spent"], 12000)
         self.assertEqual(project["remaining_to_pay"], 0)
-        # Clôturé : ni payer, ni modifier, ni supprimer, ni rouvrir.
+        self.assertEqual(milestone["closed_label"], "Clôturé définitivement")
+        self.assertTrue(milestone["can_reopen"])
+        self.assertEqual(
+            [h["action"] for h in milestone["closure_history"]], ["cloture"])
+        # Clôturé : ni payer, ni modifier, ni supprimer sans réouverture.
         self.assertEqual(self.client.post(
             f"/api/modules/projets/projects/{item['id']}/jalons/{jalon}/payer",
             json={"amount": 1, "source": "especes"}).status_code, 409)
@@ -1331,6 +1340,298 @@ class ModuleProjetsTests(unittest.TestCase):
         self.assertEqual(self.client.delete(
             f"/api/modules/projets/projects/{item['id']}/paiements/{payment_id}"
         ).status_code, 409)
+
+    def _detail_milestone(self, project_id, jalon_id):
+        detail = self.client.get(
+            f"/api/modules/projets/projects/{project_id}").get_json()
+        milestone = next(m for m in detail["milestones"] if m["id"] == jalon_id)
+        return detail, milestone
+
+    def _insert_payment(self, project_id, jalon_id, amount,
+                        household="default", label="Paiement encodé"):
+        with budget_app.connect_db() as db:
+            cursor = db.execute(
+                "INSERT INTO projets_paiements(household_id, projet_id, "
+                "jalon_id, source, label, date, amount) "
+                "VALUES(?, ?, ?, 'virement', ?, '2026-12-20', ?)",
+                (household, project_id, jalon_id, label, amount))
+            return cursor.lastrowid
+
+    def test_cloture_derivee_sans_drapeau_et_blocages_serveur(self):
+        # Cas réel : jalon « Fait » payé en totalité mais drapeau
+        # closed jamais posé (paiement antérieur, migration) : le
+        # verrou est dérivé des conditions, libellé visible, et
+        # toutes les modifications sont bloquées côté serveur.
+        self._enable(True)
+        item = self._create(budget=5000)
+        jalon = self._jalon(item["id"], "Achat bois pour cloisons", 181.78,
+                            state="fait", quote_state="valide")
+        autre = self._jalon(item["id"], "Pose des cloisons", 900)
+        payment_id = self._insert_payment(item["id"], jalon, 181.78)
+        with budget_app.connect_db() as db:
+            self.assertEqual(db.execute(
+                "SELECT closed FROM projets_jalons WHERE id=?",
+                (jalon,)).fetchone()["closed"], 0)
+        detail, milestone = self._detail_milestone(item["id"], jalon)
+        self.assertTrue(milestone["closed"])
+        self.assertTrue(milestone["locked"])
+        self.assertEqual(milestone["closed_label"], "Clôturé définitivement")
+        self.assertTrue(milestone["can_reopen"])
+        self.assertFalse(milestone["can_pay"])
+        self.assertTrue(detail["payments"][0]["jalon_closed"])
+        self.assertEqual(detail["payments"][0]["jalon_closed_label"],
+                         "Clôturé définitivement")
+        base = f"/api/modules/projets/projects/{item['id']}"
+        attempts = [
+            self.client.put(f"{base}/jalons/{jalon}",
+                            json={"label": "Autre", "amount": 181.78,
+                                  "state": "fait"}),
+            self.client.patch(f"{base}/jalons/{jalon}",
+                              json={"state": "en_cours"}),
+            self.client.delete(f"{base}/jalons/{jalon}"),
+            self.client.delete(f"{base}/paiements/{payment_id}"),
+            self.client.post(f"{base}/jalons/{jalon}/payer",
+                             json={"amount": 1, "source": "especes"}),
+            self.client.post(f"{base}/jalons/{jalon}/valider", json={}),
+            self.client.post(f"{base}/jalons/reorder",
+                             json={"order": [autre, jalon]}),
+            self.client.delete(base),
+        ]
+        for response in attempts:
+            self.assertEqual(response.status_code, 409, response.get_json())
+            self.assertIn("clôturé définitivement",
+                          response.get_json()["error"].casefold())
+        # Rien n'a bougé.
+        detail, milestone = self._detail_milestone(item["id"], jalon)
+        self.assertEqual(milestone["label"], "Achat bois pour cloisons")
+        self.assertEqual(milestone["paid_amount"], 181.78)
+        self.assertEqual(len(detail["payments"]), 1)
+
+    def test_cloture_automatique_tache_fait_ou_devis_ajuste(self):
+        self._enable(True)
+        item = self._create(budget=5000)
+        # Payé en totalité mais tâche pas faite : pas encore verrouillé.
+        jalon = self._jalon(item["id"], "Commande", 500, state="en_cours",
+                            quote_state="valide")
+        self._insert_payment(item["id"], jalon, 500)
+        _, milestone = self._detail_milestone(item["id"], jalon)
+        self.assertEqual(milestone["quote_state"], "paye_totalite")
+        self.assertFalse(milestone["closed"])
+        # La tâche passe à « Fait » : clôture automatique journalisée.
+        patched = self.client.patch(
+            f"/api/modules/projets/projects/{item['id']}/jalons/{jalon}",
+            json={"state": "fait"})
+        self.assertEqual(patched.status_code, 200, patched.get_json())
+        self.assertTrue(patched.get_json()["closed"])
+        _, milestone = self._detail_milestone(item["id"], jalon)
+        self.assertTrue(milestone["closed"])
+        self.assertEqual(
+            [h["action"] for h in milestone["closure_history"]], ["cloture"])
+        # Devis ajusté au montant déjà payé, tâche faite : clôture aussi.
+        ajuste = self._jalon(item["id"], "Ajusté", 600, state="fait",
+                             quote_state="valide")
+        self._insert_payment(item["id"], ajuste, 450)
+        _, milestone = self._detail_milestone(item["id"], ajuste)
+        self.assertFalse(milestone["closed"])
+        updated = self.client.put(
+            f"/api/modules/projets/projects/{item['id']}/jalons/{ajuste}",
+            json={"label": "Ajusté", "amount": 450, "state": "fait",
+                  "quote_state": "valide"})
+        self.assertEqual(updated.status_code, 200, updated.get_json())
+        self.assertTrue(updated.get_json()["closed"])
+        _, milestone = self._detail_milestone(item["id"], ajuste)
+        self.assertTrue(milestone["closed"])
+        self.assertEqual(milestone["closed_label"], "Clôturé définitivement")
+
+    def test_reouverture_confirmee_trace_et_recloture(self):
+        self._enable(True)
+        item = self._create(budget=5000)
+        jalon = self._jalon(item["id"], "Devis signé", 2500, state="en_cours",
+                            quote_state="valide")
+        paid = self.client.post(
+            f"/api/modules/projets/projects/{item['id']}/jalons/{jalon}/payer",
+            json={"amount": 2500, "source": "virement", "date": "2026-12-20"})
+        self.assertTrue(paid.get_json()["closed"])
+        base = f"/api/modules/projets/projects/{item['id']}/jalons/{jalon}"
+        # Sans confirmation explicite : refusée.
+        refused = self.client.post(f"{base}/rouvrir", json={"note": "x"})
+        self.assertEqual(refused.status_code, 400)
+        # Confirmée, avec note : trace qui/quand visible, modifiable.
+        reopened = self.client.post(
+            f"{base}/rouvrir",
+            json={"confirm": True, "note": "Correction du libellé"})
+        self.assertEqual(reopened.status_code, 200, reopened.get_json())
+        _, milestone = self._detail_milestone(item["id"], jalon)
+        self.assertFalse(milestone["closed"])
+        self.assertTrue(milestone["reopened"])
+        self.assertTrue(milestone["can_reclose"])
+        self.assertTrue(milestone["reopened_at"])
+        self.assertTrue(milestone["reopened_by"])
+        self.assertEqual(milestone["reopen_note"], "Correction du libellé")
+        self.assertEqual(
+            [h["action"] for h in milestone["closure_history"]],
+            ["cloture", "reouverture"])
+        self.assertEqual(milestone["closure_history"][1]["note"],
+                         "Correction du libellé")
+        # Modifiable tant que rouvert, même conditions toujours vraies.
+        updated = self.client.put(
+            base, json={"label": "Devis signé corrigé", "amount": 2500,
+                        "state": "fait", "quote_state": "valide"})
+        self.assertEqual(updated.status_code, 200, updated.get_json())
+        _, milestone = self._detail_milestone(item["id"], jalon)
+        self.assertFalse(milestone["closed"])
+        # Reclôture explicite confirmée : verrou de retour, trace complète.
+        self.assertEqual(self.client.post(
+            f"{base}/recloturer", json={}).status_code, 400)
+        reclosed = self.client.post(f"{base}/recloturer",
+                                    json={"confirm": True})
+        self.assertEqual(reclosed.status_code, 200, reclosed.get_json())
+        _, milestone = self._detail_milestone(item["id"], jalon)
+        self.assertTrue(milestone["closed"])
+        self.assertEqual(
+            [h["action"] for h in milestone["closure_history"]],
+            ["cloture", "reouverture", "cloture"])
+        self.assertEqual(self.client.put(
+            base, json={"label": "Encore", "amount": 2500,
+                        "state": "fait"}).status_code, 409)
+        # Rouvrir puis retirer le paiement : les conditions tombent,
+        # la suspension aussi ; repayer la totalité reclôture seule.
+        self.assertEqual(self.client.post(
+            f"{base}/rouvrir", json={"confirm": True}).status_code, 200)
+        detail, _ = self._detail_milestone(item["id"], jalon)
+        payment_id = detail["payments"][0]["id"]
+        removed = self.client.delete(
+            f"/api/modules/projets/projects/{item['id']}/paiements/{payment_id}")
+        self.assertEqual(removed.status_code, 200, removed.get_json())
+        _, milestone = self._detail_milestone(item["id"], jalon)
+        self.assertFalse(milestone["closed"])
+        self.assertFalse(milestone["reopened"])
+        self.assertFalse(milestone["can_reclose"])
+        repaid = self.client.post(
+            f"{base}/payer",
+            json={"amount": 2500, "source": "virement", "date": "2026-12-21"})
+        self.assertEqual(repaid.status_code, 201, repaid.get_json())
+        self.assertTrue(repaid.get_json()["closed"])
+
+    def test_acompte_non_verrouille_modifiable(self):
+        self._enable(True)
+        item = self._create(budget=5000)
+        jalon = self._jalon(item["id"], "Commande cuisine", 12000,
+                            state="fait", quote_state="valide")
+        acompte = self.client.post(
+            f"/api/modules/projets/projects/{item['id']}/jalons/{jalon}/payer",
+            json={"amount": 3600, "source": "virement", "date": "2026-12-10"})
+        self.assertEqual(acompte.status_code, 201, acompte.get_json())
+        self.assertFalse(acompte.get_json()["closed"])
+        detail, milestone = self._detail_milestone(item["id"], jalon)
+        self.assertEqual(milestone["quote_state"], "paye_acompte")
+        self.assertFalse(milestone["closed"])
+        self.assertEqual(milestone["closed_label"], "")
+        self.assertFalse(detail["payments"][0]["jalon_closed"])
+        base = f"/api/modules/projets/projects/{item['id']}/jalons/{jalon}"
+        # Modifier, changer d'état, retirer le paiement, supprimer : OK.
+        self.assertEqual(self.client.put(
+            base, json={"label": "Commande cuisine v2", "amount": 12500,
+                        "state": "fait", "quote_state": "valide"}
+        ).status_code, 200)
+        self.assertEqual(self.client.patch(
+            base, json={"state": "en_cours"}).status_code, 200)
+        payment_id = detail["payments"][0]["id"]
+        self.assertEqual(self.client.delete(
+            f"/api/modules/projets/projects/{item['id']}/paiements/{payment_id}"
+        ).status_code, 200)
+        self.assertEqual(self.client.delete(base).status_code, 200)
+
+    def test_migration_douce_cloture_existants_idempotente(self):
+        import plugins.projets as projets_plugin
+        with budget_app.connect_db() as db:
+            projet_id = db.execute(
+                "INSERT INTO projets_projets(household_id, title, budget) "
+                "VALUES('default', 'Migration', 5000)").lastrowid
+
+            def jalon(label, state, amount, reopened=0):
+                return db.execute(
+                    "INSERT INTO projets_jalons(household_id, projet_id, "
+                    "label, state, amount, quote_state, validated, closed, "
+                    "closure_reopened) VALUES('default', ?, ?, ?, ?, "
+                    "'valide', 1, 0, ?)",
+                    (projet_id, label, state, amount, reopened)).lastrowid
+
+            def paiement(jalon_id, amount):
+                db.execute(
+                    "INSERT INTO projets_paiements(household_id, projet_id, "
+                    "jalon_id, source, label, date, amount) VALUES('default', "
+                    "?, ?, 'virement', 'Paiement', '2026-12-20', ?)",
+                    (projet_id, jalon_id, amount))
+
+            fait_paye = jalon("Fait payé", "fait", 181.78)
+            paiement(fait_paye, 181.78)
+            acompte = jalon("Acompte", "fait", 1000)
+            paiement(acompte, 400)
+            pas_fait = jalon("Payé pas fait", "en_cours", 500)
+            paiement(pas_fait, 500)
+            rouvert = jalon("Rouvert", "fait", 300, reopened=1)
+            paiement(rouvert, 300)
+        # Migration douce rejouée deux fois : idempotente, sans perte.
+        with budget_app.connect_db() as db:
+            projets_plugin.init_schema(db)
+            projets_plugin.init_schema(db)
+            flags = {row["id"]: row["closed"] for row in db.execute(
+                "SELECT id, closed FROM projets_jalons").fetchall()}
+            self.assertEqual(flags[fait_paye], 1)
+            self.assertEqual(flags[acompte], 0)
+            self.assertEqual(flags[pas_fait], 0)
+            self.assertEqual(flags[rouvert], 0)
+            journal = db.execute(
+                "SELECT COUNT(*) AS n FROM projets_jalons_journal "
+                "WHERE jalon_id=? AND action='cloture'",
+                (fait_paye,)).fetchone()["n"]
+            self.assertEqual(journal, 1)
+            row = db.execute(
+                "SELECT amount, closed_at, closed_by FROM projets_jalons "
+                "WHERE id=?", (fait_paye,)).fetchone()
+            self.assertEqual(row["amount"], 181.78)
+            self.assertTrue(row["closed_at"])
+            self.assertTrue(row["closed_by"])
+            total = db.execute(
+                "SELECT COALESCE(SUM(amount),0) AS n FROM projets_paiements"
+            ).fetchone()["n"]
+            self.assertEqual(round(total, 2), 1381.78)
+
+    def test_isolation_foyer_cloture_et_reouverture(self):
+        self._enable(True)
+        item = self._create(budget=5000)
+        with budget_app.connect_db() as db:
+            autre_projet = db.execute(
+                "INSERT INTO projets_projets(household_id, title, budget) "
+                "VALUES('autre-foyer', 'Autre foyer', 1000)").lastrowid
+            autre_jalon = db.execute(
+                "INSERT INTO projets_jalons(household_id, projet_id, label, "
+                "state, amount, quote_state, validated, closed) "
+                "VALUES('autre-foyer', ?, 'Clôturé ailleurs', 'fait', 100, "
+                "'valide', 1, 1)", (autre_projet,)).lastrowid
+        payload = self.client.get("/api/modules/projets/projects").get_json()
+        self.assertNotIn(autre_projet, [i["id"] for i in payload["projects"]])
+        base = f"/api/modules/projets/projects/{autre_projet}"
+        self.assertEqual(self.client.get(base).status_code, 404)
+        self.assertEqual(self.client.put(
+            f"{base}/jalons/{autre_jalon}",
+            json={"label": "X", "amount": 100, "state": "fait"}).status_code, 404)
+        self.assertEqual(self.client.delete(
+            f"{base}/jalons/{autre_jalon}").status_code, 404)
+        self.assertEqual(self.client.post(
+            f"{base}/jalons/{autre_jalon}/rouvrir",
+            json={"confirm": True}).status_code, 404)
+        self.assertEqual(self.client.delete(base).status_code, 404)
+        with budget_app.connect_db() as db:
+            row = db.execute(
+                "SELECT closed, closure_reopened FROM projets_jalons "
+                "WHERE id=?", (autre_jalon,)).fetchone()
+            self.assertEqual((row["closed"], row["closure_reopened"]), (1, 0))
+            self.assertIsNotNone(db.execute(
+                "SELECT 1 FROM projets_projets WHERE id=?",
+                (autre_projet,)).fetchone())
+        self.assertIsNotNone(item)
 
     def test_jalons_deplacer_trier_date_ordre_conserve(self):
         self._enable(True)

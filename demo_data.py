@@ -25,7 +25,7 @@ import json
 import sqlite3
 from datetime import date, timedelta
 
-DEMO_SEED_VERSION = 7
+DEMO_SEED_VERSION = 8
 
 TABLES_TO_CLEAR = (
     "allocations", "transactions", "recurring", "month_balances",
@@ -39,6 +39,7 @@ TABLES_TO_CLEAR = (
     "fiscal_revenus", "fiscal_annees",
     "pension_piliers", "pension_dossiers",
     "milow_messages", "milow_settings",
+    "projets_jalons_journal",
     "projets_paiements", "projets_operations_extra", "projets_depenses",
     "projets_financements", "projets_souvenirs", "projets_jalons",
     "projets_projets",
@@ -1537,16 +1538,21 @@ def seed_demo(conn: sqlite3.Connection, today: date | None = None) -> dict:
             force_balance=0, archived_at="", edited=1, core_project_id=cuisine)
 
         def jalon(label, due_date, state, amount, quote_state, validated,
-                  closed, position, note=""):
+                  closed, position, note="", closed_at="", closed_by=""):
             return _insert(
                 conn, "projets_jalons", household_id="demo",
                 projet_id=cuisine_plugin, label=label, due_date=due_date,
                 member_id=None, member_name="", state=state, amount=amount,
                 quote_state=quote_state, validated=validated, closed=closed,
+                closed_at=closed_at, closed_by=closed_by,
                 note=note, position=position, edited=1)
 
+        # Fait + payé en totalité : « Clôturé définitivement » en démo,
+        # lecture seule, avec sa trace de clôture fictive.
         jalon_devis = jalon("Devis cuisiniste", "2026-03-15", "fait", 2500,
-                            "valide", 1, 1, 1, "Devis signé et payé (fictif).")
+                            "valide", 1, 1, 1, "Devis signé et payé (fictif).",
+                            closed_at="2026-03-16T10:00:00",
+                            closed_by="Gestionnaire du foyer")
         jalon_commande = jalon("Commande de la cuisine", "2026-05-20", "fait",
                                12000, "valide", 1, 0, 2, "Acompte de 30 % versé.")
         jalon("Travaux de plomberie", "2026-11-10", "en_cours", 3500,
@@ -1565,6 +1571,15 @@ def seed_demo(conn: sqlite3.Connection, today: date | None = None) -> dict:
                 source="compte", label="Acompte commande cuisine",
                 date="2026-05-21", amount=3600,
                 note="Acompte de 30 % (fictif).")
+        try:
+            _insert(conn, "projets_jalons_journal", household_id="demo",
+                    projet_id=cuisine_plugin, jalon_id=jalon_devis,
+                    action="cloture", actor="Gestionnaire du foyer",
+                    note="Paiement en totalité (fictif) : jalon clôturé "
+                         "définitivement.",
+                    created_at="2026-03-16T10:00:00")
+        except Exception:
+            pass
         _insert(conn, "projets_operations_extra", household_id="demo",
                 projet_id=cuisine_plugin, source="visa",
                 label="Robinetterie — achat carte Visa", date="2026-06-12",

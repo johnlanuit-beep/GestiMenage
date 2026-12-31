@@ -139,6 +139,36 @@ def main() -> int:
                           "sidebar_options": settings.get("sidebar_options")}
     response = client.get("/")
     result["root_after_login"] = {"status": response.status_code, "len": len(response.get_data())}
+    # Option Projets en démo : un jalon « Clôturé définitivement »
+    # (fait + payé en totalité) et un acompte non verrouillé, fictifs.
+    response = client.get("/api/modules/projets/projects")
+    projets = (response.get_json() or {}).get("projects") or []
+    jalons = [m for projet in projets for m in projet.get("milestones") or []]
+    result["projets_jalons"] = {
+        "status": response.status_code,
+        "closed": [
+            {"label": m["label"], "closed_label": m.get("closed_label"),
+             "paid_amount": m.get("paid_amount"), "amount": m.get("amount"),
+             "history": len(m.get("closure_history") or [])}
+            for m in jalons if m.get("closed")],
+        "acompte": [
+            {"label": m["label"], "quote_state": m.get("quote_state")}
+            for m in jalons if m.get("quote_state") == "paye_acompte"
+            and not m.get("closed")],
+    }
+    closed_jalon = next((m for m in jalons if m.get("closed")), None)
+    closed_projet = next(
+        (p for p in projets
+         if any(m.get("closed") for m in p.get("milestones") or [])), None)
+    if closed_jalon and closed_projet:
+        response = client.post(
+            f"/api/modules/projets/projects/{closed_projet['id']}"
+            f"/jalons/{closed_jalon['id']}/rouvrir",
+            json={"confirm": True, "note": "Sonde démo"})
+        result["projets_jalons"]["reopen_write"] = {
+            "status": response.status_code,
+            "demo_readonly": (response.get_json() or {}).get("demo_readonly"),
+        }
 
     # 6. Aucune écriture n'est possible : 403 avec le message du mode démo.
     writes = {

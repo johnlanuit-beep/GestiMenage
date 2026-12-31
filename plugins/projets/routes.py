@@ -17,10 +17,30 @@ module n'est plus écrasée par la resynchronisation.
 Chaque jalon porte deux statuts : la tâche (à faire, en cours,
 fait) et le montant (devis proposé, devis validé, payé en acompte
 ou en totalité, ces deux derniers déduits des paiements encodés).
-Le statut « fait » découle de la tâche complètement réalisée ou du
-paiement de la totalité ; ce paiement clôture le jalon
-définitivement. Les devis validés alimentent la tuile « Budget sur
-base des devis », distincte du budget estimé d'origine.
+Les devis validés alimentent la tuile « Budget sur base des
+devis », distincte du budget estimé d'origine.
+
+Clôture définitive : tâche « Fait » ET devis payé en totalité
+(payé >= devis, devis > 0) = jalon « Clôturé définitivement »,
+verrouillé côté interface et serveur (modification, suppression,
+déplacement, validation, nouveau paiement et retrait de paiement
+refusés avec un message clair). Le bouton Payer, à la totalité,
+passe la tâche à « Fait » puis clôture ; un paiement total constaté
+autrement (migration douce, devis ajusté au montant payé) ne
+clôture que si la tâche est « Fait ». Un acompte ne verrouille
+rien. Le verrou est dérivé des conditions autant que du drapeau
+``closed`` persisté : un jalon fait et payé en totalité est bloqué
+même si le drapeau n'a pas encore été posé.
+
+Réouverture : réservée au gestionnaire, explicite et confirmée,
+note facultative, trace qui/quand journalisée
+(``projets_jalons_journal``) et visible sur la fiche. Après
+réouverture le jalon redevient modifiable et le reste tant que les
+conditions demeurent vraies (``closure_reopened`` suspend le
+verrou) ; le gestionnaire peut le reclôturer explicitement, ou il
+se reclôture automatiquement si les conditions cessent d'être
+vraies (paiement retiré, tâche repassée en cours, devis relevé)
+puis redeviennent vraies.
 """
 
 from __future__ import annotations
@@ -93,6 +113,17 @@ PERIOD_LABELS = {
     "upcoming": "À venir",
     "current": "En cours",
     "past": "Passé",
+}
+CLOSED_LABEL = "Clôturé définitivement"
+CLOSED_MESSAGE = (
+    "Jalon clôturé définitivement (tâche faite et devis payé en "
+    "totalité) : modification, suppression et retrait du paiement "
+    "sont bloqués. Seule une réouverture explicite du gestionnaire "
+    "peut le déverrouiller."
+)
+JOURNAL_ACTION_LABELS = {
+    "cloture": "Clôture définitive",
+    "reouverture": "Réouverture par le gestionnaire",
 }
 
 
@@ -284,24 +315,141 @@ def create_blueprint(context):
         except Exception:
             return []
 
-    def _milestone_view(item, paid):
+    def _actor() -> str:
+        """Qui agit, pour la trace de clôture / réouverture.
+
+        Compte connecté quand il est connu, sinon le gestionnaire du
+        foyer (connexion par mot de passe du foyer, sans e-mail).
+        Aucun secret n'est journalisé.
+        """
+        try:
+            user = context.current_user() or {}
+        except Exception:
+            user = {}
+        email = str(user.get("email") or "").strip()
+        if email and not user.get("demo"):
+            return email
+        return "Gestionnaire du foyer"
+
+    def _now() -> str:
+        return datetime.now().isoformat(timespec="seconds")
+
+    def _paid_total(db, jalon_id, household) -> float:
+        row = db.execute(
+            "SELECT COALESCE(SUM(amount), 0) AS total FROM projets_paiements "
+            "WHERE jalon_id = ? AND household_id = ?",
+            (jalon_id, household),
+        ).fetchone()
+        return _money(row["total"])
+
+    def _closure_conditions(amount, paid, task_state) -> bool:
+        """Clôture définitive : tâche faite ET payé >= devis > 0."""
+        return bool(
+            task_state == "fait" and _money(amount) > 0
+            and _money(paid) >= _money(amount))
+
+    def _is_locked(item, paid) -> bool:
+        """Verrou effectif : drapeau posé ou conditions remplies,
+        sauf réouverture explicite du gestionnaire en cours."""
+        if item.get("closure_reopened"):
+            return False
+        return bool(item.get("closed")) or _closure_conditions(
+            item.get("amount"), paid, item.get("state") or "a_faire")
+
+    def _journal(db, projet_id, jalon_id, household, action, actor, note=""):
+        db.execute(
+            "INSERT INTO projets_jalons_journal("
+            "household_id, projet_id, jalon_id, action, actor, note, created_at) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?)",
+            (household, projet_id, jalon_id, action, actor,
+             context.clean_text(note, 600), _now()),
+        )
+
+    def _apply_closure(db, projet_id, jalon_id, household, actor, note=""):
+        """Pose le verrou définitif et journalise la clôture."""
+        db.execute(
+            "UPDATE projets_jalons SET closed = 1, closure_reopened = 0, "
+            "closed_at = ?, closed_by = ?, edited = 1, "
+            "updated_at = CURRENT_TIMESTAMP "
+            "WHERE id = ? AND projet_id = ? AND household_id = ?",
+            (_now(), actor, jalon_id, projet_id, household),
+        )
+        _journal(db, projet_id, jalon_id, household, "cloture", actor,
+                 note or "Jalon fait et payé en totalité : "
+                         "clôturé définitivement.")
+
+    def _refresh_closure(db, projet_id, jalon_id, household, actor):
+        """Après une modification d'un jalon non verrouillé.
+
+        Conditions devenues vraies et pas de réouverture en cours :
+        clôture automatique journalisée. Réouverture en cours et
+        conditions devenues fausses : la suspension est levée, la
+        prochaine fois que les conditions redeviendront vraies le
+        jalon se reclôturera automatiquement. Retourne True si le
+        jalon vient d'être clôturé.
+        """
+        row = db.execute(
+            "SELECT * FROM projets_jalons "
+            "WHERE id = ? AND projet_id = ? AND household_id = ?",
+            (jalon_id, projet_id, household),
+        ).fetchone()
+        if row is None:
+            return False
+        item = dict(row)
+        paid = _paid_total(db, jalon_id, household)
+        conditions = _closure_conditions(
+            item.get("amount"), paid, item.get("state") or "a_faire")
+        if conditions and not item.get("closure_reopened") \
+                and not item.get("closed"):
+            _apply_closure(db, projet_id, jalon_id, household, actor)
+            return True
+        if not conditions and item.get("closure_reopened"):
+            db.execute(
+                "UPDATE projets_jalons SET closure_reopened = 0, "
+                "updated_at = CURRENT_TIMESTAMP "
+                "WHERE id = ? AND projet_id = ? AND household_id = ?",
+                (jalon_id, projet_id, household),
+            )
+        return False
+
+    def _locked_response():
+        return jsonify(error=CLOSED_MESSAGE, closed=True,
+                       closed_label=CLOSED_LABEL), 409
+
+    def _milestone_view(item, paid, history=None):
         """Vue complète d'un jalon : tâche, montant, reste, clôture.
 
-        Le statut du montant « payé » et le « fait » par paiement sont
-        déduits des paiements encodés ; seuls le devis proposé ou
-        validé et l'état de la tâche sont saisis.
+        Le statut du montant « payé » est déduit des paiements
+        encodés ; seuls le devis proposé ou validé et l'état de la
+        tâche sont saisis. Le verrou « Clôturé définitivement » est
+        dérivé des conditions (fait + payé en totalité) autant que
+        du drapeau persisté, sauf réouverture explicite en cours.
         """
         item["amount"] = _money(item.get("amount"))
         item["paid_amount"] = _money(paid)
         item["remaining_amount"] = _money(
             max(item["amount"] - item["paid_amount"], 0))
         item["validated"] = bool(item.get("validated"))
-        item["closed"] = bool(item.get("closed"))
         item["task_state"] = item.get("state") or "a_faire"
         paid_in_full = item["amount"] > 0 and item["paid_amount"] >= item["amount"]
         item["paid_in_full"] = bool(paid_in_full)
-        # « Fait » découle de la tâche réalisée ou du paiement total.
-        item["state"] = "fait" if paid_in_full else item["task_state"]
+        item["closure_conditions"] = _closure_conditions(
+            item["amount"], item["paid_amount"], item["task_state"])
+        item["reopened"] = bool(item.get("closure_reopened"))
+        item["closure_reopened"] = item["reopened"]
+        locked = _is_locked(item, item["paid_amount"])
+        item["closed"] = locked
+        item["locked"] = locked
+        item["closed_label"] = CLOSED_LABEL if locked else ""
+        item["can_reopen"] = locked
+        item["can_reclose"] = bool(item["reopened"] and item["closure_conditions"])
+        for key in ("closed_at", "closed_by", "reopened_at",
+                    "reopened_by", "reopen_note"):
+            item[key] = str(item.get(key) or "")
+        item["closure_history"] = history or []
+        # L'état affiché est celui de la tâche ; le bouton Payer à la
+        # totalité passe lui-même la tâche à « Fait » avant de clôturer.
+        item["state"] = item["task_state"]
         item["state_label"] = MILESTONE_STATES.get(item["state"], "À faire")
         base_quote = item.get("quote_state") or "propose"
         if paid_in_full:
@@ -338,10 +486,26 @@ def create_blueprint(context):
                 (projet_id, household),
             ).fetchall()
         }
+        history_by_jalon = {}
+        try:
+            journal_rows = db.execute(
+                "SELECT * FROM projets_jalons_journal "
+                "WHERE projet_id = ? AND household_id = ? ORDER BY id",
+                (projet_id, household),
+            ).fetchall()
+        except Exception:
+            journal_rows = []
+        for journal_row in journal_rows:
+            entry = dict(journal_row)
+            entry["action_label"] = JOURNAL_ACTION_LABELS.get(
+                entry.get("action"), entry.get("action") or "")
+            history_by_jalon.setdefault(int(entry["jalon_id"]), []).append(entry)
         today = date.today().isoformat()
         result = []
         for row in rows:
-            item = _milestone_view(dict(row), paid_by_jalon.get(int(row["id"]), 0))
+            item = _milestone_view(
+                dict(row), paid_by_jalon.get(int(row["id"]), 0),
+                history_by_jalon.get(int(row["id"]), []))
             item["member_label"] = item.get("member_name") or "Non attribué"
             item["overdue"] = bool(
                 item.get("state") != "fait" and item.get("due_date")
@@ -461,6 +625,7 @@ def create_blueprint(context):
         item["milestones"] = milestones
         item["milestones_total"] = len(milestones)
         item["milestones_done"] = sum(1 for m in milestones if m["state"] == "fait")
+        item["milestones_closed"] = sum(1 for m in milestones if m.get("closed"))
         item["milestones_overdue"] = sum(1 for m in milestones if m["overdue"])
         upcoming = [m for m in milestones if m["state"] != "fait" and m.get("due_date")]
         item["next_milestone"] = upcoming[0] if upcoming else None
@@ -685,6 +850,10 @@ def create_blueprint(context):
             state = "fait" if step.get("done") else "a_faire"
             if core_step_id in by_core:
                 row = by_core[core_step_id]
+                # Un jalon clôturé définitivement n'est jamais écrasé
+                # par la resynchronisation historique.
+                if _is_locked(dict(row), _paid_total(db, row["id"], household)):
+                    continue
                 if not row["edited"]:
                     db.execute(
                         "UPDATE projets_jalons SET label = ?, due_date = ?, "
@@ -815,6 +984,11 @@ def create_blueprint(context):
                 "quote_state": "propose",
                 "quote_state_label": QUOTE_STATES["propose"],
                 "quote_counted": False, "validated": False, "closed": False,
+                "locked": False, "closed_label": "", "can_reopen": False,
+                "can_reclose": False, "reopened": False,
+                "closure_reopened": False, "closure_conditions": False,
+                "closed_at": "", "closed_by": "", "reopened_at": "",
+                "reopened_by": "", "reopen_note": "", "closure_history": [],
                 "paid_amount": 0, "remaining_amount": _money(step.get("amount")),
                 "paid_in_full": False, "can_validate": False, "can_pay": False,
                 "position": int(step.get("position") or 0),
@@ -860,6 +1034,7 @@ def create_blueprint(context):
             "milestones": milestones,
             "milestones_total": len(milestones),
             "milestones_done": sum(1 for m in milestones if m["state"] == "fait"),
+            "milestones_closed": 0,
             "milestones_overdue": sum(1 for m in milestones if m["overdue"]),
         }
         upcoming = [m for m in milestones if m["state"] != "fait" and m.get("due_date")]
@@ -1029,9 +1204,13 @@ def create_blueprint(context):
                 entry["amount"] = _money(entry["amount"])
                 extra_operations.append(entry)
             payments = []
+            locked_by_jalon = {
+                int(m["id"]): bool(m.get("closed"))
+                for m in project["milestones"]
+            }
             for item in db.execute(
                 """
-                SELECT p.*, j.label AS jalon_label, j.closed AS jalon_closed
+                SELECT p.*, j.label AS jalon_label
                 FROM projets_paiements p
                 JOIN projets_jalons j ON j.id = p.jalon_id
                 WHERE p.projet_id = ? AND p.household_id = ?
@@ -1043,7 +1222,12 @@ def create_blueprint(context):
                 entry["source_label"] = PAYMENT_SOURCES.get(
                     entry["source"], entry["source"])
                 entry["amount"] = _money(entry["amount"])
-                entry["jalon_closed"] = bool(entry["jalon_closed"])
+                # Verrou dérivé (fait + payé en totalité), pas le seul
+                # drapeau persisté : le retrait est bloqué pareil.
+                entry["jalon_closed"] = locked_by_jalon.get(
+                    int(entry["jalon_id"]), False)
+                entry["jalon_closed_label"] = (
+                    CLOSED_LABEL if entry["jalon_closed"] else "")
                 payments.append(entry)
             return jsonify({
                 "project": project,
@@ -1133,7 +1317,19 @@ def create_blueprint(context):
             if _get(db, projet_id) is None:
                 return jsonify(error="Projet introuvable."), 404
             household = context.household_id()
-            for table in ("projets_depenses", "projets_operations_extra",
+            # Supprimer le projet ne doit pas contourner le verrou
+            # d'un jalon clôturé définitivement.
+            locked = [m for m in _milestones(db, projet_id, household)
+                      if m.get("closed")]
+            if locked:
+                return jsonify(
+                    error="Ce projet contient un jalon clôturé "
+                          "définitivement (« " + locked[0]["label"] + " ») : "
+                          "rouvrez-le explicitement avant de supprimer "
+                          "le projet.",
+                    closed=True, closed_label=CLOSED_LABEL), 409
+            for table in ("projets_jalons_journal", "projets_depenses",
+                          "projets_operations_extra",
                           "projets_paiements", "projets_financements",
                           "projets_souvenirs", "projets_jalons"):
                 db.execute(
@@ -1278,11 +1474,18 @@ def create_blueprint(context):
                 return jsonify(
                     error="L'ordre doit reprendre tous les jalons du projet, "
                           "une seule fois chacun."), 400
+            current = _milestones(db, projet_id, context.household_id())
+            current_order = [int(m["id"]) for m in current]
+            locked_ids = {int(m["id"]) for m in current if m.get("closed")}
+            if any(order.index(jalon_id) != current_order.index(jalon_id)
+                   for jalon_id in locked_ids):
+                return _locked_response()
             for position, jalon_id in enumerate(order, 1):
                 db.execute(
                     "UPDATE projets_jalons SET position = ?, edited = 1, "
-                    "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                    (position, jalon_id),
+                    "updated_at = CURRENT_TIMESTAMP "
+                    "WHERE id = ? AND projet_id = ? AND household_id = ?",
+                    (position, jalon_id, projet_id, context.household_id()),
                 )
             return jsonify({"project": _payload(db, _get(db, projet_id))})
 
@@ -1300,11 +1503,19 @@ def create_blueprint(context):
                 "ORDER BY due_date = '', due_date, position, id",
                 (projet_id, context.household_id()),
             ).fetchall()
+            new_order = [int(row["id"]) for row in rows]
+            current = _milestones(db, projet_id, context.household_id())
+            current_order = [int(m["id"]) for m in current]
+            locked_ids = {int(m["id"]) for m in current if m.get("closed")}
+            if any(new_order.index(jalon_id) != current_order.index(jalon_id)
+                   for jalon_id in locked_ids):
+                return _locked_response()
             for position, row in enumerate(rows, 1):
                 db.execute(
                     "UPDATE projets_jalons SET position = ?, edited = 1, "
-                    "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                    (position, row["id"]),
+                    "updated_at = CURRENT_TIMESTAMP "
+                    "WHERE id = ? AND projet_id = ? AND household_id = ?",
+                    (position, row["id"], projet_id, context.household_id()),
                 )
             return jsonify({"project": _payload(db, _get(db, projet_id))})
 
@@ -1321,13 +1532,12 @@ def create_blueprint(context):
                 (m for m in _milestones(db, projet_id, context.household_id())
                  if int(m["id"]) == child_id), None)
             if view["closed"]:
-                return jsonify(error="Jalon clôturé définitivement."), 409
+                return _locked_response()
             if view["validated"] or view["quote_counted"]:
                 return jsonify({"project": _payload(db, _get(db, projet_id))})
             if view["state"] != "fait":
                 return jsonify(
-                    error="Le jalon se valide quand son statut est « Fait » "
-                          "(tâche réalisée ou paiement total)."), 400
+                    error="Le jalon se valide quand sa tâche est « Fait »."), 400
             if view["amount"] <= 0:
                 return jsonify(
                     error="Indiquez d'abord le montant du devis du jalon."), 400
@@ -1352,9 +1562,12 @@ def create_blueprint(context):
             view = next(
                 (m for m in _milestones(db, projet_id, context.household_id())
                  if int(m["id"]) == child_id), None)
-            if view["closed"] or view["paid_in_full"]:
+            if view["closed"]:
+                return _locked_response()
+            if view["paid_in_full"]:
                 return jsonify(
-                    error="Jalon déjà payé en totalité et clôturé définitivement."), 409
+                    error="Jalon déjà payé en totalité : relevez le devis "
+                          "ou retirez un paiement avant d'en ajouter un."), 409
             try:
                 fields = _money_entry_fields(data, label_required=False)
             except (TypeError, ValueError) as exc:
@@ -1390,15 +1603,26 @@ def create_blueprint(context):
                 # Sans devis encodé, le paiement définit le montant.
                 quote_amount = paid_total
             closed = paid_total >= quote_amount
+            # Payer la totalité passe la tâche à « Fait » : les deux
+            # conditions de clôture sont alors remplies ensemble.
             db.execute(
                 "UPDATE projets_jalons SET amount = ?, quote_state = 'valide', "
                 "validated = 1, state = CASE WHEN ? THEN 'fait' ELSE state END, "
-                "closed = ?, edited = 1, updated_at = CURRENT_TIMESTAMP "
+                "edited = 1, updated_at = CURRENT_TIMESTAMP "
                 "WHERE id = ? AND projet_id = ? AND household_id = ?",
-                (quote_amount, 1 if closed else 0, 1 if closed else 0,
+                (quote_amount, 1 if closed else 0,
                  child_id, projet_id, context.household_id()),
             )
+            if closed:
+                _apply_closure(
+                    db, projet_id, child_id, context.household_id(), _actor(),
+                    "Paiement en totalité : tâche passée à « Fait » et "
+                    "jalon clôturé définitivement.")
+            else:
+                _refresh_closure(db, projet_id, child_id,
+                                 context.household_id(), _actor())
             return jsonify({"id": cursor.lastrowid, "closed": closed,
+                            "closed_label": CLOSED_LABEL if closed else "",
                             "project": _payload(db, _get(db, projet_id))}), 201
 
     @blueprint.delete("/api/modules/projets/projects/<int:projet_id>/paiements/<int:child_id>")
@@ -1411,16 +1635,110 @@ def create_blueprint(context):
             if current is None:
                 return jsonify(error="Paiement introuvable."), 404
             jalon = _child(db, "projets_jalons", projet_id, current["jalon_id"])
-            if jalon is not None and jalon["closed"]:
-                return jsonify(
-                    error="Jalon clôturé définitivement : son paiement "
-                          "ne peut plus être retiré."), 409
+            if jalon is not None and _is_locked(
+                    dict(jalon),
+                    _paid_total(db, jalon["id"], context.household_id())):
+                return _locked_response()
             db.execute(
                 "DELETE FROM projets_paiements "
                 "WHERE id = ? AND projet_id = ? AND household_id = ?",
                 (child_id, projet_id, context.household_id()),
             )
+            if jalon is not None:
+                # Conditions devenues fausses après réouverture : la
+                # suspension tombe, la reclôture redevient automatique.
+                _refresh_closure(db, projet_id, jalon["id"],
+                                 context.household_id(), _actor())
             return jsonify({"project": _payload(db, _get(db, projet_id))})
+
+    def _confirmed(data) -> bool:
+        return data.get("confirm") in (1, True, "1", "true", "on")
+
+    @blueprint.post("/api/modules/projets/projects/<int:projet_id>/jalons/<int:child_id>/rouvrir")
+    def reopen_milestone(projet_id, child_id):
+        """Réouverture explicite, réservée au gestionnaire.
+
+        Confirmation obligatoire, note facultative, trace qui/quand
+        journalisée et visible sur la fiche. Le jalon redevient
+        modifiable ; il se reclôture explicitement, ou
+        automatiquement si les conditions cessent puis redeviennent
+        vraies.
+        """
+        data = request.get_json(silent=True) or {}
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            if context.demo_mode():
+                return jsonify(
+                    error="Mode démo — lecture seule : la réouverture "
+                          "d'un jalon clôturé est réservée au gestionnaire "
+                          "du foyer réel."), 403
+            current = _child(db, "projets_jalons", projet_id, child_id)
+            if current is None:
+                return jsonify(error="Jalon introuvable."), 404
+            view = next(
+                (m for m in _milestones(db, projet_id, context.household_id())
+                 if int(m["id"]) == child_id), None)
+            if not view["closed"]:
+                return jsonify(
+                    error="Ce jalon n'est pas clôturé définitivement : "
+                          "il est déjà modifiable."), 409
+            if not _confirmed(data):
+                return jsonify(
+                    error="Confirmez explicitement la réouverture de ce "
+                          "jalon clôturé définitivement."), 400
+            note = context.clean_text(data.get("note"), 600)
+            actor = _actor()
+            db.execute(
+                "UPDATE projets_jalons SET closed = 0, closure_reopened = 1, "
+                "reopened_at = ?, reopened_by = ?, reopen_note = ?, "
+                "edited = 1, updated_at = CURRENT_TIMESTAMP "
+                "WHERE id = ? AND projet_id = ? AND household_id = ?",
+                (_now(), actor, note, child_id, projet_id,
+                 context.household_id()),
+            )
+            _journal(db, projet_id, child_id, context.household_id(),
+                     "reouverture", actor, note)
+            return jsonify({"reopened": True,
+                            "project": _payload(db, _get(db, projet_id))})
+
+    @blueprint.post("/api/modules/projets/projects/<int:projet_id>/jalons/<int:child_id>/recloturer")
+    def reclose_milestone(projet_id, child_id):
+        """Reclôture explicite d'un jalon rouvert, conditions remplies."""
+        data = request.get_json(silent=True) or {}
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            if context.demo_mode():
+                return jsonify(
+                    error="Mode démo — lecture seule : la reclôture "
+                          "d'un jalon est réservée au gestionnaire du "
+                          "foyer réel."), 403
+            current = _child(db, "projets_jalons", projet_id, child_id)
+            if current is None:
+                return jsonify(error="Jalon introuvable."), 404
+            view = next(
+                (m for m in _milestones(db, projet_id, context.household_id())
+                 if int(m["id"]) == child_id), None)
+            if view["closed"]:
+                return _locked_response()
+            if not view["can_reclose"]:
+                return jsonify(
+                    error="Ce jalon ne peut pas être reclôturé : il faut "
+                          "une tâche « Fait » et un devis payé en "
+                          "totalité, après une réouverture."), 409
+            if not _confirmed(data):
+                return jsonify(
+                    error="Confirmez explicitement la reclôture "
+                          "définitive de ce jalon."), 400
+            _apply_closure(
+                db, projet_id, child_id, context.household_id(), _actor(),
+                context.clean_text(data.get("note"), 600)
+                or "Reclôture explicite après réouverture.")
+            return jsonify({"closed": True, "closed_label": CLOSED_LABEL,
+                            "project": _payload(db, _get(db, projet_id))})
 
     def _child(db, table, projet_id, child_id):
         return db.execute(
@@ -1467,9 +1785,9 @@ def create_blueprint(context):
             current = _child(db, "projets_jalons", projet_id, child_id)
             if current is None:
                 return jsonify(error="Jalon introuvable."), 404
-            if current["closed"]:
-                return jsonify(
-                    error="Jalon clôturé définitivement après paiement total."), 409
+            if _is_locked(dict(current), _paid_total(
+                    db, child_id, context.household_id())):
+                return _locked_response()
             try:
                 fields = _milestone_fields(db, data, current)
             except (TypeError, ValueError) as exc:
@@ -1490,7 +1808,13 @@ def create_blueprint(context):
                 "WHERE id = ? AND projet_id = ? AND household_id = ?",
                 (*fields.values(), child_id, projet_id, context.household_id()),
             )
-            return jsonify({"project": _payload(db, _get(db, projet_id))})
+            # Devis ajusté au montant payé avec tâche « Fait » : les
+            # conditions deviennent vraies, clôture automatique.
+            closed_now = _refresh_closure(
+                db, projet_id, child_id, context.household_id(), _actor())
+            return jsonify({"closed": closed_now,
+                            "closed_label": CLOSED_LABEL if closed_now else "",
+                            "project": _payload(db, _get(db, projet_id))})
 
     @blueprint.patch("/api/modules/projets/projects/<int:projet_id>/jalons/<int:child_id>")
     def patch_milestone(projet_id, child_id):
@@ -1504,9 +1828,9 @@ def create_blueprint(context):
             current = _child(db, "projets_jalons", projet_id, child_id)
             if current is None:
                 return jsonify(error="Jalon introuvable."), 404
-            if current["closed"]:
-                return jsonify(
-                    error="Jalon clôturé définitivement après paiement total."), 409
+            if _is_locked(dict(current), _paid_total(
+                    db, child_id, context.household_id())):
+                return _locked_response()
             try:
                 fields = _milestone_fields(db, {"state": data["state"]}, current)
             except (TypeError, ValueError) as exc:
@@ -1517,7 +1841,13 @@ def create_blueprint(context):
                 "WHERE id = ? AND projet_id = ? AND household_id = ?",
                 (fields["state"], child_id, projet_id, context.household_id()),
             )
-            return jsonify({"project": _payload(db, _get(db, projet_id))})
+            # Tâche passée à « Fait » alors que le devis est déjà
+            # payé en totalité : clôture définitive automatique.
+            closed_now = _refresh_closure(
+                db, projet_id, child_id, context.household_id(), _actor())
+            return jsonify({"closed": closed_now,
+                            "closed_label": CLOSED_LABEL if closed_now else "",
+                            "project": _payload(db, _get(db, projet_id))})
 
     @blueprint.delete("/api/modules/projets/projects/<int:projet_id>/jalons/<int:child_id>")
     def delete_milestone(projet_id, child_id):
@@ -1528,9 +1858,9 @@ def create_blueprint(context):
             current = _child(db, "projets_jalons", projet_id, child_id)
             if current is None:
                 return jsonify(error="Jalon introuvable."), 404
-            if current["closed"]:
-                return jsonify(
-                    error="Jalon clôturé définitivement après paiement total."), 409
+            if _is_locked(dict(current), _paid_total(
+                    db, child_id, context.household_id())):
+                return _locked_response()
             payments = db.execute(
                 "SELECT COUNT(*) AS total FROM projets_paiements "
                 "WHERE jalon_id = ? AND household_id = ?",
@@ -1540,6 +1870,11 @@ def create_blueprint(context):
                 return jsonify(
                     error="Retirez d'abord les paiements de ce jalon : "
                           "ils alimentent les dépenses réelles."), 409
+            db.execute(
+                "DELETE FROM projets_jalons_journal "
+                "WHERE jalon_id = ? AND projet_id = ? AND household_id = ?",
+                (child_id, projet_id, context.household_id()),
+            )
             cursor = db.execute(
                 "DELETE FROM projets_jalons "
                 "WHERE id = ? AND projet_id = ? AND household_id = ?",
