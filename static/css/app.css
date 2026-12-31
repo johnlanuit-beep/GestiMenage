@@ -2490,3 +2490,61 @@ html[data-theme="dark"] .month-metric.forecast.watch strong{color:#e8c268}
 .milow-discovery-toggle{display:inline-flex;align-items:flex-start;gap:8px;font-size:12.5px;color:var(--muted,#43584b);max-width:420px;cursor:pointer}
 .milow-discovery-toggle input{margin-top:2px;width:18px;height:18px;flex:0 0 auto}
 @media (max-width:640px){.milow-floating{right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));width:calc(100vw - 24px)}.milow-fab-label{display:none}.milow-panel{height:min(640px,calc(var(--milow-viewport-height,100dvh) - 104px));max-height:calc(var(--milow-viewport-height,100dvh) - 104px)}}
+
+/* Pointage des opérations et rapprochement des comptes (Lot 1) */
+.pointage-batch{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 18px;border-bottom:1px solid var(--l-eef2ef);background:var(--l-f4faf5);font-size:11px;font-weight:600}
+.pointage-batch .button{min-height:44px}
+.tx-select{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;margin:-8px 0;flex:0 0 44px;cursor:pointer}
+.tx-select input{width:20px;height:20px;cursor:pointer}
+.pointage-cell{display:inline-flex;align-items:center;gap:6px}
+.pointage-badge{display:inline-flex;align-items:center;padding:4px 8px;border-radius:999px;font-size:9px;font-weight:700;white-space:nowrap;background:#eef1f0;color:#6b7a72}
+.pointage-badge.pointee{background:#e3f0fb;color:#2f6395}
+.pointage-badge.rapprochee{background:#e9f5ee;color:#236b4f}
+.pointage-toggle{min-width:44px;min-height:44px;border:1px solid var(--l-e1e9e3);border-radius:10px;background:#fff;color:#2f6395;font-size:16px;cursor:pointer}
+.pointage-toggle:hover{background:#eef6fd}
+.pointage-toggle:disabled{opacity:.5;cursor:wait}
+.tx-pointage-box{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px;padding:12px;border:1px solid var(--l-e1e9e3);border-radius:10px;background:var(--l-fafcfb);font-size:11px}
+.tx-pointage-box span{flex:1 1 220px;color:#6b7a72}
+.tx-pointage-box .button{min-height:44px}
+.account-controls{margin:12px 18px 0;padding:12px 14px;border:1px solid #f0dfc2;border-radius:10px;background:#fdf7ea;font-size:11px;color:#6d5a33}
+.account-controls ul{margin:8px 0 0;padding-left:18px}
+.account-controls li{display:flex;align-items:center;gap:6px;margin:0}
+.account-controls .text-action{min-height:44px;font-weight:700}
+.savings-reconciliation{margin:5px 0 0;color:#5b7a6a;font-size:9px;font-weight:600}
+.savings-reconcile{min-height:44px;white-space:nowrap}
+.reconciliation-panel{margin-top:15px;padding-bottom:18px}
+.reconciliation-panel .savings-hint{padding:0 18px}
+.reconciliation-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;padding:6px 18px 12px}
+.reconciliation-tile{display:flex;flex-direction:column;gap:5px;align-items:flex-start;text-align:left;padding:14px;border:1px solid var(--l-e1e9e3);border-radius:12px;background:#fff;font:inherit}
+.reconciliation-tile span{font-size:8px;font-weight:800;letter-spacing:.6px;color:#8d9992}
+.reconciliation-tile strong{font-family:Manrope,sans-serif;font-size:17px;color:#2f4b3e;font-variant-numeric:tabular-nums}
+.reconciliation-tile small{font-size:9px;color:#8d9992}
+button.reconciliation-tile{cursor:pointer;min-height:44px}
+button.reconciliation-tile:hover{border-color:#9fc7ae}
+.reconciliation-tile.gap.negative strong{color:#c25e4a}
+.reconciliation-tile.gap.positive strong{color:#23795a}
+.reconciliation-explain{margin:0 18px 14px;padding:14px;border:1px solid var(--l-e1e9e3);border-radius:12px;background:var(--l-fafcfb);font-size:11px}
+.reconciliation-inputs{width:100%;border-collapse:collapse;margin:10px 0}
+.reconciliation-inputs th,.reconciliation-inputs td{padding:7px 8px;border-bottom:1px solid var(--l-eef2ef);text-align:left;font-variant-numeric:tabular-nums}
+.reconciliation-panel h3{margin:16px 18px 8px;font-size:12px;color:#33493f}
+.milestone-list,.reconciliation-ops{list-style:none;margin:0;padding:0 18px}
+.milestone-item,.reconciliation-ops li{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--l-eff3f0);font-size:11px}
+.milestone-item>span:first-child{flex:1 1 240px}
+.milestone-item small{display:block;color:#8d9992;margin-top:2px}
+.milestone-actions{display:inline-flex;flex-wrap:wrap;gap:6px}
+.milestone-actions .button{min-height:44px}
+.reconciliation-ops li>span{flex:1 1 240px}
+.reconciliation-ops.old li{color:#8a5a2b}
+.milestone-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:18px;padding:16px;border:1px solid var(--l-e1e9e3);border-radius:12px;background:var(--l-fafcfb)}
+.milestone-form h3{grid-column:1/-1;margin:0}
+.milestone-form .field input,.milestone-form .field select{min-height:44px}
+.milestone-form-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end}
+.milestone-form-actions .button{min-height:44px}
+@media(max-width:760px){
+  .pointage-batch{padding:10px 14px}
+  .reconciliation-tiles{grid-template-columns:1fr 1fr;padding:6px 14px 12px}
+  .reconciliation-explain{margin:0 14px 14px;overflow-x:auto}
+  .milestone-list,.reconciliation-ops{padding:0 14px}
+  .milestone-form{margin:14px;grid-template-columns:1fr}
+  .account-controls{margin:12px 14px 0}
+}

@@ -1,6 +1,6 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-const state = { year: new Date().getFullYear(), overviewPeriod: 'month', aide: null, aideSearch: '', aideSection: null, nouveautes: null, support: null, supportMeta: null, supportTicket: null, supportTicketId: null, supportNew: false, overviewMonth: new Date().getMonth() + 1, overviewQuarter: Math.floor(new Date().getMonth() / 3) + 1, overviewSemester: new Date().getMonth() < 6 ? 1 : 2, categories: {}, years: [], members: [], savingsAccounts: [], savingsOwner: 'common', savingsType: 'all', editingMemberId: null, editingSavingsId: null, properties: [], propertyMember: 'all', editingPropertyId: null, propertyMarket: null, propertyMarketStale: false, months: [], dashboard: null, monthSummary: null, summaryMonth: new Date().getMonth() + 1, summaryRequest: 0, transactions: [], txView: 'list', txGroupOpen: new Set(), recurring: [], editingRecurring: null, importFile: null, importSheets: [], selectedSheet: '', autoRunKey: null, monthKey: null, preparedPeriod: null, editingTransaction: null, openingPromptedFor: null, openingContext: null, rentalPropertyId: null, rental: null, rentalTab: 'current', rentalCreating: false, settings: null, settingsLoaded: false, pivotDay: 1, rentals: [], rentalSearch: '', rentalPayment: null, rentalLetter: null, rentalArchive: null, letterTemplateKey: 'relance', letterTemplateDrafts: {}, letterTemplateDefaults: {}, letterTemplateMeta: [], letterTemplatePlaceholders: [], loans: [], loanMember: 'all', loanSearch: '', editingLoanId: null, loanPayment: null, projects: [], projectMember: 'all', projectSearch: '', editingProjectId: null, projectStep: null, projectStopId: null, projectAutomateId: null, trips: [], tripScope: 'all', tripSearch: '', editingTripId: null, readOnly: false, pets: [], editingPetId: null, petPhoto: '', memberPhoto: '', healthPractitioners: [], healthRecords: [], healthMember: 'all', healthKind: '', healthSearch: '', editingPractitionerId: null, editingHealthRecordId: null, familyTreeOpen: false, householdEvents: [], editingHouseholdEventId: null, departureMemberId: null, insuranceCompanies: [], insurancePolicies: [], insuranceOverview: null, insuranceSearch: '', insuranceScope: 'all', insuranceType: '', editingCompanyId: null, editingPolicyId: null, historyPolicyId: null, editingHistoryId: null, leisures: [], leisureOverview: null, leisureSearch: '', leisureScope: 'all', leisureCategory: '', editingLeisureId: null, historyLeisureId: null, editingLeisureHistoryId: null, alerts: [], alertsCounts: {}, modules: [], settingsTheme: 'visuel', settingsSearch: '' };
+const state = { year: new Date().getFullYear(), overviewPeriod: 'month', aide: null, aideSearch: '', aideSection: null, nouveautes: null, support: null, supportMeta: null, supportTicket: null, supportTicketId: null, supportNew: false, overviewMonth: new Date().getMonth() + 1, overviewQuarter: Math.floor(new Date().getMonth() / 3) + 1, overviewSemester: new Date().getMonth() < 6 ? 1 : 2, categories: {}, years: [], members: [], savingsAccounts: [], savingsOwner: 'common', savingsType: 'all', editingMemberId: null, editingSavingsId: null, properties: [], propertyMember: 'all', editingPropertyId: null, propertyMarket: null, propertyMarketStale: false, months: [], dashboard: null, monthSummary: null, summaryMonth: new Date().getMonth() + 1, summaryRequest: 0, transactions: [], txView: 'list', txGroupOpen: new Set(), txSelection: new Set(), reconciliationAccountId: null, reconciliationDetail: null, reconciliationSummaries: [], recurring: [], editingRecurring: null, importFile: null, importSheets: [], selectedSheet: '', autoRunKey: null, monthKey: null, preparedPeriod: null, editingTransaction: null, openingPromptedFor: null, openingContext: null, rentalPropertyId: null, rental: null, rentalTab: 'current', rentalCreating: false, settings: null, settingsLoaded: false, pivotDay: 1, rentals: [], rentalSearch: '', rentalPayment: null, rentalLetter: null, rentalArchive: null, letterTemplateKey: 'relance', letterTemplateDrafts: {}, letterTemplateDefaults: {}, letterTemplateMeta: [], letterTemplatePlaceholders: [], loans: [], loanMember: 'all', loanSearch: '', editingLoanId: null, loanPayment: null, projects: [], projectMember: 'all', projectSearch: '', editingProjectId: null, projectStep: null, projectStopId: null, projectAutomateId: null, trips: [], tripScope: 'all', tripSearch: '', editingTripId: null, readOnly: false, pets: [], editingPetId: null, petPhoto: '', memberPhoto: '', healthPractitioners: [], healthRecords: [], healthMember: 'all', healthKind: '', healthSearch: '', editingPractitionerId: null, editingHealthRecordId: null, familyTreeOpen: false, householdEvents: [], editingHouseholdEventId: null, departureMemberId: null, insuranceCompanies: [], insurancePolicies: [], insuranceOverview: null, insuranceSearch: '', insuranceScope: 'all', insuranceType: '', editingCompanyId: null, editingPolicyId: null, historyPolicyId: null, editingHistoryId: null, leisures: [], leisureOverview: null, leisureSearch: '', leisureScope: 'all', leisureCategory: '', editingLeisureId: null, historyLeisureId: null, editingLeisureHistoryId: null, alerts: [], alertsCounts: {}, modules: [], settingsTheme: 'visuel', settingsSearch: '' };
 const HOME_PROPERTY_TYPES = ['Maison', 'Villa', 'Appartement', 'Immeuble'];
 const HOUSEHOLD_LINKS = ['Conjoint(e)', 'Cohabitant(e)', 'Fils', 'Fille', 'Autre enfant', 'Parent', 'Autre'];
 const ESTIMATE_FIELDS = new Set(['property_type', 'state', 'surface_m2', 'facades', 'floor_number', 'land_status', 'land_length', 'land_width', 'land_depth', 'land_area_m2', 'occupancy', 'lease_type', 'rent_amount', 'purchase_value', 'purchase_year', 'current_value', 'standing', 'peb', 'equipped_kitchen', 'garage', 'garage_area_m2', 'cellar', 'cellar_area_m2', 'parking_area_m2', 'pool', 'pool_type', 'solar_panels', 'annexes', 'address', 'commune_name', 'nis_code', 'latitude', 'longitude']);
@@ -1143,6 +1143,16 @@ function bindEvents() {
   $('#transactionRows').addEventListener('click', deleteTransaction);
   $('#transactionRows').addEventListener('click', editTransaction);
   $('#transactionRows').addEventListener('click', validateTransaction);
+  $('#transactionRows').addEventListener('click', togglePointage);
+  $('#transactionRows').addEventListener('change', handlePointageSelect);
+  $$('[data-pointage-batch]').forEach(button => button.addEventListener('click', () => pointageBatch(button.dataset.pointageBatch)));
+  $('#pointageBatchClear')?.addEventListener('click', () => { state.txSelection.clear(); updatePointageBatchBar(); renderTransactions(); });
+  $('#transactionPointage')?.addEventListener('click', togglePointage);
+  $('#reconciliationPanel')?.addEventListener('click', handleMilestoneActions);
+  $('#accountControls')?.addEventListener('click', handleMilestoneActions);
+  $('#milestoneForm')?.addEventListener('submit', saveMilestone);
+  $('#milestoneCancelEdit')?.addEventListener('click', resetMilestoneForm);
+  $('#reconciliationClose')?.addEventListener('click', () => { $('#reconciliationPanel').hidden = true; });
   $('#transactionRows').addEventListener('click', convertTransactionToRecurring);
   $('#transactionRows').addEventListener('change', handleTransactionAccountChange);
   $$('[data-prepare-next-month]').forEach(button => button.addEventListener('click', prepareNextMonth));
@@ -1651,7 +1661,7 @@ function recentRow(transaction) {
     const amountClass = effect || 'transfer';
     const sign = effect === 'income' ? '+' : effect === 'expense' ? '−' : '';
     const note = effect === 'income' ? ' · compté en recette' : effect === 'expense' ? ' · compté en dépense' : '';
-    return `<tr class="tx-transfer-row"><td><span class="transaction-label"><i class="transaction-type-icon transfer">⇄</i>${escapeHtml(transaction.label)}<span class="tx-transfer-badge">Transfert interne${note}</span></span></td><td><span class="tx-transfer-route">${escapeHtml(transaction.account_name || '—')} → ${escapeHtml(transaction.transfer_account_name || '—')}</span></td><td>${fmtDate(transaction.date)}</td><td class="align-right"><span class="amount ${amountClass}">${sign}${money(Math.abs(transaction.amount))}</span></td></tr>`;
+    return `<tr class="tx-transfer-row"><td><span class="transaction-label"><i class="transaction-type-icon transfer">⇄</i>${escapeHtml(transaction.label)}<span class="tx-transfer-badge">Transfert interne${note}</span></span></td><td><span class="tx-transfer-route">${escapeHtml(transaction.account_name || '—')} → ${escapeHtml(transaction.transfer_account_name || '—')}</span></td><td>${fmtDate(transaction.date)}</td><td>${pointageCellHtml(transaction)}</td><td class="align-right"><span class="amount ${amountClass}">${sign}${money(Math.abs(transaction.amount))}</span></td></tr>`;
   }
   const kind=transaction.kind;
   const pendingBadge = transactionPending(transaction) ? '<span class="recurring-pending-badge">À valider</span>' : '';
@@ -1924,10 +1934,10 @@ function transactionRowHtml(item) {
     const amountClass = effect || 'transfer';
     const sign = effect === 'income' ? '+' : effect === 'expense' ? '−' : '';
     const transferNextMonthBadge = Number(item.next_month) === 1 ? '<span class="next-month-badge" title="À imputer au mois suivant">→ mois suivant</span>' : '';
-    return `<tr class="${pending ? 'tx-transfer-row tx-pending-row' : 'tx-transfer-row'}"><td><span class="transaction-label"><i class="transaction-type-icon transfer">⇄</i>${escapeHtml(item.label)}${item.member ? `<small class="muted-cell"> · ${escapeHtml(item.member)}</small>` : ''}<span class="tx-transfer-badge">Transfert interne</span>${transferNextMonthBadge}${pendingBadge}</span></td><td><span class="tx-transfer-note ${effect}">${transferNoteHtml(effect)}</span></td><td>${accountCellHtml(item)}</td><td>${fmtDate(item.date)}</td><td class="align-right"><span class="amount ${amountClass}">${sign}${money(Math.abs(item.amount))}</span></td><td><span class="row-actions">${validateButton}${editButton}<button class="row-delete" data-delete="${item.id}" aria-label="Supprimer ${escapeHtml(item.label)}" title="Supprimer">×</button></span></td></tr>`;
+    return `<tr class="${pending ? 'tx-transfer-row tx-pending-row' : 'tx-transfer-row'}"><td><span class="transaction-label">${pointageSelectHtml(item)}<i class="transaction-type-icon transfer">⇄</i>${escapeHtml(item.label)}${item.member ? `<small class="muted-cell"> · ${escapeHtml(item.member)}</small>` : ''}<span class="tx-transfer-badge">Transfert interne</span>${transferNextMonthBadge}${pendingBadge}</span></td><td><span class="tx-transfer-note ${effect}">${transferNoteHtml(effect)}</span></td><td>${accountCellHtml(item)}</td><td>${fmtDate(item.date)}</td><td>${pointageCellHtml(item)}</td><td class="align-right"><span class="amount ${amountClass}">${sign}${money(Math.abs(item.amount))}</span></td><td><span class="row-actions">${validateButton}${editButton}<button class="row-delete" data-delete="${item.id}" aria-label="Supprimer ${escapeHtml(item.label)}" title="Supprimer">×</button></span></td></tr>`;
   }
   const nextMonthBadge = Number(item.next_month) === 1 ? '<span class="next-month-badge" title="À imputer au mois suivant">→ mois suivant</span>' : '';
-  return `<tr${pending ? ' class="tx-pending-row"' : ''}><td><span class="transaction-label"><i class="transaction-type-icon ${item.kind}">${item.kind==='income'?'↗':'↘'}</i>${escapeHtml(item.label)}${item.member?`<small class="muted-cell"> · ${escapeHtml(item.member)}</small>`:''}${item.recurring_id ? '<span class="recurring-auto-badge" title="Opération issue d’une récurrence">↻ Récurrence</span>' : ''}${pendingBadge}${nextMonthBadge}</span></td><td><span class="category-tag">${escapeHtml(categoriesOf(item))}</span>${item.origin?`<span class="muted-cell"> · ${escapeHtml(item.origin)}</span>`:''}</td><td>${accountCellHtml(item)}</td><td>${fmtDate(item.date)}</td><td class="align-right"><span class="amount ${item.kind}">${item.kind==='income'?'+':'−'}${money(Math.abs(item.amount))}</span></td><td><span class="row-actions">${validateButton}${editButton}<button class="row-edit row-recurring" data-transaction-recurring="${item.id}" aria-label="Transformer en récurrence : ${escapeHtml(item.label)}" title="Transformer en récurrence mensuelle automatique">↻</button><button class="row-delete" data-delete="${item.id}" aria-label="Supprimer ${escapeHtml(item.label)}" title="Supprimer">×</button></span></td></tr>`;
+  return `<tr${pending ? ' class="tx-pending-row"' : ''}><td><span class="transaction-label">${pointageSelectHtml(item)}<i class="transaction-type-icon ${item.kind}">${item.kind==='income'?'↗':'↘'}</i>${escapeHtml(item.label)}${item.member?`<small class="muted-cell"> · ${escapeHtml(item.member)}</small>`:''}${item.recurring_id ? '<span class="recurring-auto-badge" title="Opération issue d’une récurrence">↻ Récurrence</span>' : ''}${pendingBadge}${nextMonthBadge}</span></td><td><span class="category-tag">${escapeHtml(categoriesOf(item))}</span>${item.origin?`<span class="muted-cell"> · ${escapeHtml(item.origin)}</span>`:''}</td><td>${accountCellHtml(item)}</td><td>${fmtDate(item.date)}</td><td>${pointageCellHtml(item)}</td><td class="align-right"><span class="amount ${item.kind}">${item.kind==='income'?'+':'−'}${money(Math.abs(item.amount))}</span></td><td><span class="row-actions">${validateButton}${editButton}<button class="row-edit row-recurring" data-transaction-recurring="${item.id}" aria-label="Transformer en récurrence : ${escapeHtml(item.label)}" title="Transformer en récurrence mensuelle automatique">↻</button><button class="row-delete" data-delete="${item.id}" aria-label="Supprimer ${escapeHtml(item.label)}" title="Supprimer">×</button></span></td></tr>`;
 }
 
 function groupedTransactions(rows) {
@@ -1969,11 +1979,11 @@ function renderGroupedTransactions(rows) {
     if (!kindGroups.length) return;
     const kindTotal = kindGroups.reduce((sum, group) => sum + group.total, 0);
     const kindCount = new Set(kindGroups.flatMap(group => group.items.map(entry => entry.transaction.id))).size;
-    html.push(`<tr class="tx-group-section ${kind}"><td colspan="6"><div class="tx-group-section-inner"><span class="tx-group-section-label">${kindLabels[kind]}</span><span class="tx-group-section-count">${kindCount} opération${kindCount === 1 ? '' : 's'} · ${kindGroups.length} nature${kindGroups.length === 1 ? '' : 's'}</span><strong class="amount ${kind}">${kind === 'income' ? '+' : '−'}${money(Math.abs(kindTotal))}</strong></div></td></tr>`);
+    html.push(`<tr class="tx-group-section ${kind}"><td colspan="7"><div class="tx-group-section-inner"><span class="tx-group-section-label">${kindLabels[kind]}</span><span class="tx-group-section-count">${kindCount} opération${kindCount === 1 ? '' : 's'} · ${kindGroups.length} nature${kindGroups.length === 1 ? '' : 's'}</span><strong class="amount ${kind}">${kind === 'income' ? '+' : '−'}${money(Math.abs(kindTotal))}</strong></div></td></tr>`);
     kindGroups.forEach(group => {
       const open = state.txGroupOpen.has(group.key);
       const share = kindTotal ? Math.round(Math.abs(group.total) / Math.abs(kindTotal) * 100) : 0;
-      html.push(`<tr class="tx-group-row ${open ? 'open' : ''}" data-group-toggle="${escapeHtml(group.key)}" tabindex="0" role="button" aria-expanded="${open}"><td colspan="2"><span class="tx-group-chevron">${open ? '▾' : '▸'}</span><strong>${escapeHtml(group.category)}</strong><span class="tx-group-count">${group.items.length} opération${group.items.length === 1 ? '' : 's'}</span></td><td><span class="muted-cell">${share} % des ${kind === 'income' ? 'recettes' : 'dépenses'}</span></td><td></td><td class="align-right"><span class="amount ${kind}">${kind === 'income' ? '+' : '−'}${money(Math.abs(group.total))}</span></td><td></td></tr>`);
+      html.push(`<tr class="tx-group-row ${open ? 'open' : ''}" data-group-toggle="${escapeHtml(group.key)}" tabindex="0" role="button" aria-expanded="${open}"><td colspan="2"><span class="tx-group-chevron">${open ? '▾' : '▸'}</span><strong>${escapeHtml(group.category)}</strong><span class="tx-group-count">${group.items.length} opération${group.items.length === 1 ? '' : 's'}</span></td><td><span class="muted-cell">${share} % des ${kind === 'income' ? 'recettes' : 'dépenses'}</span></td><td></td><td></td><td class="align-right"><span class="amount ${kind}">${kind === 'income' ? '+' : '−'}${money(Math.abs(group.total))}</span></td><td></td></tr>`);
       if (open) {
         group.items.forEach(({ transaction, amount }) => {
           const split = transaction.allocations?.length > 1;
@@ -1992,16 +2002,16 @@ function renderGroupedTransactions(rows) {
   const transfers = activeRows.filter(item => isTransferTransaction(item) && !transferEffect(item));
   if (transfers.length) {
     const transferTotal = transfers.reduce((sum, item) => sum + Number(item.amount || 0), 0);
-    html.push(`<tr class="tx-group-section transfer"><td colspan="6"><div class="tx-group-section-inner"><span class="tx-group-section-label">TRANSFERTS INTERNES</span><span class="tx-group-section-count">${transfers.length} transfert${transfers.length === 1 ? '' : 's'} entre comptes courants · exclus des totaux</span><strong class="amount transfer">${money(transferTotal)}</strong></div></td></tr>`);
+    html.push(`<tr class="tx-group-section transfer"><td colspan="7"><div class="tx-group-section-inner"><span class="tx-group-section-label">TRANSFERTS INTERNES</span><span class="tx-group-section-count">${transfers.length} transfert${transfers.length === 1 ? '' : 's'} entre comptes courants · exclus des totaux</span><strong class="amount transfer">${money(transferTotal)}</strong></div></td></tr>`);
     transfers.forEach(item => {
-      html.push(`<tr class="tx-group-detail tx-transfer-row"><td><span class="transaction-label"><i class="transaction-type-icon transfer">⇄</i>${escapeHtml(item.label)}${item.member ? `<small class="muted-cell"> · ${escapeHtml(item.member)}</small>` : ''}</span></td><td><span class="tx-transfer-note">Hors recettes &amp; dépenses</span></td><td>${accountCellHtml(item)}</td><td>${fmtDate(item.date)}</td><td class="align-right"><span class="amount transfer">${money(Math.abs(item.amount))}</span></td><td><span class="row-actions"><button class="row-edit" data-transaction-edit="${item.id}" aria-label="Modifier ${escapeHtml(item.label)}" title="Modifier l’opération">✎</button><button class="row-delete" data-delete="${item.id}" aria-label="Supprimer ${escapeHtml(item.label)}" title="Supprimer">×</button></span></td></tr>`);
+      html.push(`<tr class="tx-group-detail tx-transfer-row"><td><span class="transaction-label"><i class="transaction-type-icon transfer">⇄</i>${escapeHtml(item.label)}${item.member ? `<small class="muted-cell"> · ${escapeHtml(item.member)}</small>` : ''}</span></td><td><span class="tx-transfer-note">Hors recettes &amp; dépenses</span></td><td>${accountCellHtml(item)}</td><td>${fmtDate(item.date)}</td><td>${pointageCellHtml(item)}</td><td class="align-right"><span class="amount transfer">${money(Math.abs(item.amount))}</span></td><td><span class="row-actions"><button class="row-edit" data-transaction-edit="${item.id}" aria-label="Modifier ${escapeHtml(item.label)}" title="Modifier l’opération">✎</button><button class="row-delete" data-delete="${item.id}" aria-label="Supprimer ${escapeHtml(item.label)}" title="Supprimer">×</button></span></td></tr>`);
     });
   }
   // Opérations en attente : occurrences récurrentes non validées ou opérations imputées
   // à un mois à venir — affichées à part, jamais comptées dans les totaux.
   if (pendingRows.length) {
     const pendingTotal = pendingRows.reduce((sum, item) => sum + Math.abs(Number(item.amount || 0)), 0);
-    html.push(`<tr class="tx-group-section pending"><td colspan="6"><div class="tx-group-section-inner"><span class="tx-group-section-label">À VALIDER</span><span class="tx-group-section-count">${pendingRows.length} opération${pendingRows.length === 1 ? '' : 's'} non comptée${pendingRows.length === 1 ? '' : 's'} dans les totaux</span><strong class="amount">${money(pendingTotal)}</strong></div></td></tr>`);
+    html.push(`<tr class="tx-group-section pending"><td colspan="7"><div class="tx-group-section-inner"><span class="tx-group-section-label">À VALIDER</span><span class="tx-group-section-count">${pendingRows.length} opération${pendingRows.length === 1 ? '' : 's'} non comptée${pendingRows.length === 1 ? '' : 's'} dans les totaux</span><strong class="amount">${money(pendingTotal)}</strong></div></td></tr>`);
     pendingRows.forEach(item => {
       const transferRow = isTransferTransaction(item);
       const effect = transferRow ? transferEffect(item) : '';
@@ -2009,11 +2019,318 @@ function renderGroupedTransactions(rows) {
       const rowIcon = transferRow ? '<i class="transaction-type-icon transfer">⇄</i>' : `<i class="transaction-type-icon ${kind}">${kind === 'income' ? '↗' : '↘'}</i>`;
       const sign = transferRow ? (effect === 'income' ? '+' : effect === 'expense' ? '−' : '') : (kind === 'income' ? '+' : '−');
       const nextMonthBadge = Number(item.next_month) === 1 ? '<span class="next-month-badge" title="À imputer au mois suivant">→ mois suivant</span>' : '';
-      html.push(`<tr class="tx-group-detail tx-pending-row"><td><span class="transaction-label">${rowIcon}${escapeHtml(item.label)}${item.member ? `<small class="muted-cell"> · ${escapeHtml(item.member)}</small>` : ''}${transferRow ? '<span class="tx-transfer-badge">Transfert interne</span>' : ''}${nextMonthBadge}<span class="recurring-pending-badge" title="Non validée : exclue des totaux">À valider</span></span></td><td><span class="category-tag">${escapeHtml(categoriesOf(item))}</span>${item.origin ? `<span class="muted-cell"> · ${escapeHtml(item.origin)}</span>` : ''}</td><td>${accountCellHtml(item)}</td><td>${fmtDate(item.date)}</td><td class="align-right"><span class="amount ${kind}">${sign}${money(Math.abs(item.amount))}</span></td><td><span class="row-actions"><button class="row-validate" data-transaction-validate="${item.id}" aria-label="Valider ${escapeHtml(item.label)}" title="Valider l’opération (la compter dans les totaux)">✓</button><button class="row-edit" data-transaction-edit="${item.id}" aria-label="Modifier ${escapeHtml(item.label)}" title="Modifier l’opération">✎</button><button class="row-delete" data-delete="${item.id}" aria-label="Supprimer ${escapeHtml(item.label)}" title="Supprimer">×</button></span></td></tr>`);
+      html.push(`<tr class="tx-group-detail tx-pending-row"><td><span class="transaction-label">${rowIcon}${escapeHtml(item.label)}${item.member ? `<small class="muted-cell"> · ${escapeHtml(item.member)}</small>` : ''}${transferRow ? '<span class="tx-transfer-badge">Transfert interne</span>' : ''}${nextMonthBadge}<span class="recurring-pending-badge" title="Non validée : exclue des totaux">À valider</span></span></td><td><span class="category-tag">${escapeHtml(categoriesOf(item))}</span>${item.origin ? `<span class="muted-cell"> · ${escapeHtml(item.origin)}</span>` : ''}</td><td>${accountCellHtml(item)}</td><td>${fmtDate(item.date)}</td><td>${pointageCellHtml(item)}</td><td class="align-right"><span class="amount ${kind}">${sign}${money(Math.abs(item.amount))}</span></td><td><span class="row-actions"><button class="row-validate" data-transaction-validate="${item.id}" aria-label="Valider ${escapeHtml(item.label)}" title="Valider l’opération (la compter dans les totaux)">✓</button><button class="row-edit" data-transaction-edit="${item.id}" aria-label="Modifier ${escapeHtml(item.label)}" title="Modifier l’opération">✎</button><button class="row-delete" data-delete="${item.id}" aria-label="Supprimer ${escapeHtml(item.label)}" title="Supprimer">×</button></span></td></tr>`);
     });
   }
   $('#transactionRows').innerHTML = html.join('');
 }
+
+// ---------------------------------------------------------------------------
+// Pointage des opérations et rapprochement des comptes (Lot 1)
+// État distinct de la validation budgétaire : saisie → pointée → rapprochée.
+// ---------------------------------------------------------------------------
+const POINTAGE_LABELS = { saisie: 'Saisie', pointee: 'Pointée', rapprochee: 'Rapprochée' };
+
+function pointageStatus(item) {
+  return POINTAGE_LABELS[item?.pointage_status] ? item.pointage_status : 'saisie';
+}
+
+function pointageSelectHtml(item) {
+  const checked = state.txSelection.has(Number(item.id)) ? 'checked' : '';
+  return `<label class="tx-select" title="Sélectionner pour pointer en lot"><input type="checkbox" data-pointage-select="${item.id}" ${checked} aria-label="Sélectionner ${escapeHtml(item.label)} pour le pointage en lot"></label>`;
+}
+
+function pointageCellHtml(item) {
+  const status = pointageStatus(item);
+  const label = POINTAGE_LABELS[status];
+  if (status === 'rapprochee') {
+    return `<span class="pointage-badge rapprochee" title="Incluse dans un jalon de solde bancaire confirmé. Rouvrez ce jalon (Comptes → Rapprochement) pour la dépointer.">🔒 ${label}</span>`;
+  }
+  const action = status === 'pointee' ? 'depointer' : 'pointer';
+  const actionLabel = status === 'pointee' ? 'Dépointer' : 'Pointer';
+  const title = status === 'pointee'
+    ? 'Vue sur extrait bancaire. Cliquez pour dépointer.'
+    : 'Pas encore vue sur extrait. Cliquez pour pointer.';
+  return `<span class="pointage-cell"><span class="pointage-badge ${status}" title="${title}">${label}</span><button type="button" class="pointage-toggle" data-pointage-toggle="${item.id}" data-pointage-action="${action}" aria-label="${actionLabel} ${escapeHtml(item.label)}" title="${actionLabel} (vue sur extrait bancaire)">${status === 'pointee' ? '↩' : '◎'}</button></span>`;
+}
+
+function updatePointageBatchBar() {
+  const bar = $('#pointageBatch');
+  if (!bar) return;
+  const count = state.txSelection.size;
+  bar.hidden = count === 0;
+  const label = $('#pointageBatchCount');
+  if (label) label.textContent = `${count} opération${count === 1 ? '' : 's'} sélectionnée${count === 1 ? '' : 's'}`;
+}
+
+async function togglePointage(event) {
+  const button = event.target.closest('[data-pointage-toggle]');
+  if (!button) return;
+  const transactionId = Number(button.dataset.pointageToggle);
+  const action = button.dataset.pointageAction;
+  button.disabled = true;
+  try {
+    const updated = await api(`/api/transactions/${transactionId}/pointage`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action }),
+    });
+    state.transactions = state.transactions.map(item => item.id === transactionId ? updated : item);
+    showToast(action === 'pointer'
+      ? `« ${updated.label} » pointée (vue sur extrait). Totaux et prévisionnel inchangés.`
+      : `« ${updated.label} » dépointée : retour en saisie.`);
+    renderTransactions();
+    renderTransactionPointageBox(updated);
+  } catch (error) {
+    button.disabled = false;
+    showToast(error.message, true);
+  }
+}
+
+function handlePointageSelect(event) {
+  const checkbox = event.target.closest('[data-pointage-select]');
+  if (!checkbox) return;
+  const id = Number(checkbox.dataset.pointageSelect);
+  if (checkbox.checked) state.txSelection.add(id);
+  else state.txSelection.delete(id);
+  updatePointageBatchBar();
+}
+
+async function pointageBatch(action) {
+  const ids = [...state.txSelection];
+  if (!ids.length) return;
+  try {
+    const result = await api('/api/transactions/pointage/batch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids, action }),
+    });
+    const byId = new Map((result.updated || []).map(item => [Number(item.id), item]));
+    state.transactions = state.transactions.map(item => byId.get(Number(item.id)) || item);
+    state.txSelection.clear();
+    updatePointageBatchBar();
+    renderTransactions();
+    const skipped = (result.skipped || []).length;
+    showToast(`${result.updated_count} opération(s) ${action === 'pointer' ? 'pointée(s)' : 'dépointée(s)'}`
+      + (skipped ? ` · ${skipped} ignorée(s) (rapprochée ou sans compte)` : '')
+      + '. Totaux et prévisionnel inchangés.', skipped > 0);
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
+function renderTransactionPointageBox(item) {
+  const box = $('#transactionPointage');
+  if (!box) return;
+  if (!item || !item.id) { box.hidden = true; box.innerHTML = ''; return; }
+  const status = pointageStatus(item);
+  box.hidden = false;
+  box.innerHTML = `<strong>Pointage bancaire : ${POINTAGE_LABELS[status]}</strong>`
+    + `<span>${status === 'rapprochee'
+      ? 'Incluse dans un jalon de solde confirmé : rouvrez ce jalon (Comptes → Rapprochement) pour la dépointer ou la modifier.'
+      : status === 'pointee'
+        ? 'Vue sur extrait bancaire. Distinct de la validation budgétaire.'
+        : 'Pas encore vue sur extrait bancaire. Distinct de la validation budgétaire.'}</span>`
+    + (status === 'rapprochee' ? '' : `<button type="button" class="button button-quiet" data-pointage-toggle="${item.id}" data-pointage-action="${status === 'pointee' ? 'depointer' : 'pointer'}">${status === 'pointee' ? 'Dépointer' : 'Pointer (vue sur extrait)'}</button>`);
+}
+
+// ---- Rapprochement par compte + contrôles v1 ------------------------------
+async function loadAccountControls() {
+  const box = $('#accountControls');
+  if (!box) return;
+  try {
+    const data = await api('/api/accounts/reconciliation');
+    state.reconciliationSummaries = data.accounts || [];
+    const controls = data.controls || [];
+    box.hidden = controls.length === 0;
+    box.innerHTML = controls.length
+      ? `<strong>Contrôles des comptes</strong><ul>${controls.map(control =>
+          `<li>${control.account_name ? `<button type="button" class="text-action" data-reconciliation-open="${control.account_id}">${escapeHtml(control.account_name)}</button> — ` : ''}${escapeHtml(control.message)}</li>`).join('')}</ul>`
+      : '';
+  } catch (error) {
+    box.hidden = true;
+  }
+}
+
+function reconciliationSummaryFor(accountId) {
+  return (state.reconciliationSummaries || []).find(
+    summary => Number(summary.account_id) === Number(accountId)) || null;
+}
+
+async function openReconciliation(accountId) {
+  const panel = $('#reconciliationPanel');
+  if (!panel) return;
+  state.reconciliationAccountId = Number(accountId);
+  panel.hidden = false;
+  $('#reconciliationBody').innerHTML = '<p class="savings-hint">Chargement du rapprochement…</p>';
+  try {
+    const data = await api(`/api/savings/${accountId}/reconciliation`);
+    state.reconciliationDetail = data;
+    renderReconciliation(data);
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (error) {
+    $('#reconciliationBody').innerHTML = `<p class="form-error">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+function renderReconciliation(data) {
+  $('#reconciliationTitle').textContent = `Rapprochement — ${data.account_name}`;
+  const reference = data.reference_milestone;
+  const gap = data.gap;
+  const gapClass = gap === null || gap === undefined ? 'neutral' : (Math.abs(gap) < 0.005 ? 'positive' : 'negative');
+  const inputs = (data.explanation?.inputs || []).map(input =>
+    `<tr><td>${escapeHtml(input.label)}</td><td>${input.value === null || input.value === undefined ? '—' : money(input.value)}</td><td>${escapeHtml(input.date || '—')}</td><td>${escapeHtml(input.source || '—')}</td></tr>`).join('');
+  const milestones = (data.milestones || []).map(milestone => `
+    <li class="milestone-item">
+      <span><strong>${fmtDate(milestone.date)}</strong> · ${money(milestone.bank_balance)}
+      <small>${escapeHtml(milestone.source_label)}${milestone.note ? ` · ${escapeHtml(milestone.note)}` : ''}</small></span>
+      <span class="pointage-badge ${milestone.confirmed ? 'rapprochee' : 'saisie'}">${milestone.confirmed ? '🔒 Confirmé' : 'Non confirmé'}</span>
+      <span class="milestone-actions">
+        ${milestone.confirmed
+          ? `<button type="button" class="button button-quiet" data-milestone-reopen="${milestone.id}">Rouvrir…</button>`
+          : `<button type="button" class="button button-quiet" data-milestone-confirm="${milestone.id}">Confirmer</button>
+             <button type="button" class="button button-quiet" data-milestone-edit="${milestone.id}">Modifier</button>
+             <button type="button" class="button button-quiet" data-milestone-delete="${milestone.id}">Supprimer</button>`}
+      </span>
+    </li>`).join('');
+  const pointed = (data.pointed_since || []).map(item =>
+    `<li><span>${fmtDate(item.date)} · ${escapeHtml(item.label)}</span><strong>${signedMoney(item.signed_amount)}</strong></li>`).join('');
+  const oldUnpointed = (data.old_unpointed || []).map(item =>
+    `<li><span>⚠ ${fmtDate(item.date)} · ${escapeHtml(item.label)} — non pointée depuis plus de 30 jours</span><strong>${signedMoney(item.signed_amount)}</strong></li>`).join('');
+  $('#reconciliationBody').innerHTML = `
+    <div class="reconciliation-tiles">
+      <div class="reconciliation-tile"><span>SOLDE BANCAIRE AU DERNIER JALON CONFIRMÉ</span><strong>${reference ? money(reference.bank_balance) : 'Aucun jalon'}</strong><small>${reference ? `${fmtDate(reference.date)} · ${escapeHtml(reference.source_label)}` : 'Ajoutez un jalon ci-dessous'}</small></div>
+      <div class="reconciliation-tile"><span>OPÉRATIONS POINTÉES DEPUIS</span><strong>${signedMoney(data.pointed_since_total)}</strong><small>${data.pointed_since_count} opération(s) · ${data.counts.rapprochee} rapprochée(s), ${data.counts.pointee} pointée(s), ${data.counts.saisie} en saisie</small></div>
+      <div class="reconciliation-tile"><span>SOLDE BANCAIRE THÉORIQUE</span><strong>${data.theoretical_balance === null ? '—' : money(data.theoretical_balance)}</strong><small>Jalon confirmé + pointées signées</small></div>
+      <button type="button" class="reconciliation-tile gap ${gapClass}" id="reconciliationGap" aria-expanded="false" title="Cliquer pour le détail du calcul">
+        <span>ÉCART RESTANT — CLIQUER POUR EXPLIQUER</span><strong>${gap === null || gap === undefined ? 'Non calculable' : signedMoney(gap)}</strong>
+        <small>${data.gap_target ? `${escapeHtml(data.gap_target.label)} : ${money(data.gap_target.balance)}` : 'Sans jalon confirmé, pas d’écart calculable'}</small>
+      </button>
+    </div>
+    <div class="reconciliation-explain" id="reconciliationExplain" hidden>
+      <p><strong>Formule :</strong> ${escapeHtml(data.explanation?.formula || '')}</p>
+      <table class="reconciliation-inputs"><thead><tr><th>Entrée</th><th>Valeur</th><th>Date</th><th>Source</th></tr></thead><tbody>${inputs}</tbody></table>
+      <p class="savings-hint">${escapeHtml(data.explanation?.note || '')}</p>
+    </div>
+    ${data.warnings?.length ? `<div class="account-controls"><strong>À regarder</strong><ul>${data.warnings.map(w => `<li>${escapeHtml(w.message)}</li>`).join('')}</ul></div>` : ''}
+    <h3>Jalons de solde</h3>
+    <ul class="milestone-list">${milestones || '<li class="savings-hint">Aucun jalon pour ce compte.</li>'}</ul>
+    <h3>Opérations pointées depuis le dernier jalon confirmé</h3>
+    <ul class="reconciliation-ops">${pointed || '<li class="savings-hint">Aucune opération pointée depuis le jalon.</li>'}</ul>
+    ${oldUnpointed ? `<h3>Opérations anciennes non pointées</h3><ul class="reconciliation-ops old">${oldUnpointed}</ul>` : ''}`;
+  const gapButton = $('#reconciliationGap');
+  if (gapButton) gapButton.addEventListener('click', () => {
+    const explain = $('#reconciliationExplain');
+    explain.hidden = !explain.hidden;
+    gapButton.setAttribute('aria-expanded', explain.hidden ? 'false' : 'true');
+  });
+  resetMilestoneForm();
+}
+
+function resetMilestoneForm() {
+  const form = $('#milestoneForm');
+  if (!form) return;
+  form.reset();
+  form.elements.milestone_id.value = '';
+  form.elements.date.value = new Date().toISOString().slice(0, 10);
+  $('#milestoneFormTitle').textContent = 'Ajouter un jalon de solde';
+  $('#milestoneSubmit').textContent = 'Ajouter le jalon';
+  $('#milestoneCancelEdit').hidden = true;
+  $('#milestoneError').textContent = '';
+}
+
+async function saveMilestone(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const accountId = state.reconciliationAccountId;
+  if (!accountId) return;
+  const milestoneId = form.elements.milestone_id.value;
+  const payload = {
+    date: form.elements.date.value,
+    bank_balance: Number(form.elements.bank_balance.value),
+    source: form.elements.source.value,
+    note: form.elements.note.value,
+    confirmed: Boolean(form.elements.confirmed.checked),
+  };
+  try {
+    if (milestoneId) {
+      await api(`/api/milestones/${milestoneId}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (payload.confirmed) {
+        const confirmed = await api(`/api/milestones/${milestoneId}/confirm`, { method: 'POST' });
+        showToast(`Jalon confirmé : ${confirmed.reconciled_count} opération(s) rapprochée(s).`);
+      } else {
+        showToast('Jalon de solde modifié.');
+      }
+    } else {
+      const created = await api(`/api/savings/${accountId}/milestones`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      showToast(created.confirmed
+        ? `Jalon confirmé : ${created.reconciled_count} opération(s) rapprochée(s).`
+        : 'Jalon de solde ajouté (non confirmé).');
+    }
+    await loadAccountControls();
+    renderSavings();
+    await openReconciliation(accountId);
+    await loadTransactions().catch(() => {});
+  } catch (error) {
+    $('#milestoneError').textContent = error.message;
+  }
+}
+
+async function handleMilestoneActions(event) {
+  const openButton = event.target.closest('[data-reconciliation-open]');
+  if (openButton) { openReconciliation(openButton.dataset.reconciliationOpen); return; }
+  const confirmButton = event.target.closest('[data-milestone-confirm]');
+  const reopenButton = event.target.closest('[data-milestone-reopen]');
+  const editButton = event.target.closest('[data-milestone-edit]');
+  const deleteButton = event.target.closest('[data-milestone-delete]');
+  const accountId = state.reconciliationAccountId;
+  try {
+    if (confirmButton) {
+      const result = await api(`/api/milestones/${confirmButton.dataset.milestoneConfirm}/confirm`, { method: 'POST' });
+      showToast(`Jalon confirmé : ${result.reconciled_count} opération(s) pointée(s) devenue(s) rapprochée(s).`);
+    } else if (reopenButton) {
+      if (!confirm('Rouvrir ce jalon confirmé ? Les opérations rapprochées par ce jalon repasseront « pointées » et redeviendront modifiables.')) return;
+      const result = await api(`/api/milestones/${reopenButton.dataset.milestoneReopen}/reopen`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: true }),
+      });
+      showToast(`Jalon rouvert : ${result.released_count} opération(s) repassée(s) pointée(s).`);
+    } else if (editButton) {
+      const milestone = (state.reconciliationDetail?.milestones || [])
+        .find(item => Number(item.id) === Number(editButton.dataset.milestoneEdit));
+      if (!milestone) return;
+      const form = $('#milestoneForm');
+      form.elements.milestone_id.value = milestone.id;
+      form.elements.date.value = milestone.date;
+      form.elements.bank_balance.value = milestone.bank_balance;
+      form.elements.source.value = milestone.source;
+      form.elements.note.value = milestone.note || '';
+      form.elements.confirmed.checked = false;
+      $('#milestoneFormTitle').textContent = 'Modifier le jalon de solde';
+      $('#milestoneSubmit').textContent = 'Enregistrer le jalon';
+      $('#milestoneCancelEdit').hidden = false;
+      form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    } else if (deleteButton) {
+      if (!confirm('Supprimer ce jalon de solde non confirmé ?')) return;
+      await api(`/api/milestones/${deleteButton.dataset.milestoneDelete}`, { method: 'DELETE' });
+      showToast('Jalon de solde supprimé.');
+    } else {
+      return;
+    }
+    await loadAccountControls();
+    renderSavings();
+    if (accountId) await openReconciliation(accountId);
+    await loadTransactions().catch(() => {});
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
 
 function renderTransactions() {
   const search=$('#searchTransactions').value.trim().toLocaleLowerCase('fr');
@@ -2046,6 +2363,7 @@ function renderTransactions() {
   $('#txExpandAll').textContent = state.txGroupOpen.size ? 'Tout replier' : 'Tout déplier';
   $$('[data-tx-view]').forEach(button => button.classList.toggle('active', button.dataset.txView === state.txView));
   updateFilterResetVisibility();
+  updatePointageBatchBar();
 }
 
 function setTransactionView(view) {
@@ -2365,6 +2683,7 @@ function openTransaction(item = null) {
   } else {
     addAllocationRow();
   }
+  renderTransactionPointageBox(editing ? item : null);
   $('#transactionModal').showModal();
 }
 
@@ -2754,6 +3073,7 @@ async function loadMembers() {
   await loadHouseholdEvents();
   renderMembers();
   renderSavings();
+  loadAccountControls().then(() => renderSavings());
   $('#transactionForm [name="member"]').innerHTML = memberOptions();
   $('#recurringForm [name="member"]').innerHTML = memberOptions();
 }
@@ -2766,6 +3086,7 @@ async function loadAccountsView() {
   }
   await refreshSavingsAccounts();
   renderSavings();
+  loadAccountControls().then(() => renderSavings());
 }
 
 // Les soldes des comptes changent après un transfert (débit/crédit) : on recharge
@@ -3936,9 +4257,11 @@ function renderSavings() {
         ${progress !== null ? `<div class="savings-progress"><span class="savings-progress-track"><i style="width:${progress}%"></i></span><span>${Math.round(progress)} % de l’objectif (${money(target)})</span></div>` : ''}
         ${performance}
         ${account.notes ? `<p class="savings-notes">${escapeHtml(account.notes)}</p>` : ''}
+        ${(() => { const summary = reconciliationSummaryFor(account.id); return summary ? `<p class="savings-reconciliation">${summary.reference_milestone ? `Jalon confirmé ${fmtDate(summary.reference_milestone.date)} · écart ${summary.gap === null ? '—' : signedMoney(summary.gap)}` : 'Aucun jalon de solde'} · ${summary.counts.pointee} pointée(s), ${summary.counts.rapprochee} rapprochée(s)</p>` : ''; })()}
       </div>
       <div class="savings-item-amount"><strong>${money(balance)}</strong><span>${type === 'Épargne' || type === CURRENT_ACCOUNT_TYPE ? 'SOLDE' : 'VALEUR'}</span></div>
       <div class="member-actions">
+        <button type="button" class="button button-quiet savings-reconcile" data-reconciliation-open="${account.id}" aria-label="Rapprochement de ${name}" title="Pointage, jalons de solde et écart de ce compte">Rapprochement</button>
         ${syncButton}
         <button type="button" class="row-move" data-savings-up="${account.id}" aria-label="Monter ${name}" title="Monter" ${index === 0 ? 'disabled' : ''}>▲</button>
         <button type="button" class="row-move" data-savings-down="${account.id}" aria-label="Descendre ${name}" title="Descendre" ${index === accounts.length - 1 ? 'disabled' : ''}>▼</button>
@@ -4301,6 +4624,8 @@ async function saveSavings(event) {
 }
 
 function handleSavingsActions(event) {
+  const reconciliationButton = event.target.closest('[data-reconciliation-open]');
+  if (reconciliationButton) { openReconciliation(reconciliationButton.dataset.reconciliationOpen); return; }
   const syncButton = event.target.closest('[data-savings-sync]');
   if (syncButton) { syncSavingsBalance(syncButton.dataset.savingsSync); return; }
   const upButton = event.target.closest('[data-savings-up]');

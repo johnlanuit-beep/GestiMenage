@@ -89,7 +89,7 @@ class DemoModeTests(unittest.TestCase):
         self.assertGreaterEqual(counts["leisure_activities"], 7)
         self.assertGreaterEqual(counts["leisure_history"], 5)
         self.assertGreaterEqual(counts["household_events"], 8)
-        self.assertEqual(self.data["seed_version"], 8)
+        self.assertEqual(self.data["seed_version"], 9)
         # Le mois budgétaire en cours ne doit pas être vide : c'est le premier écran vu.
         self.assertGreater(self.data["months_with_operations"], 18)
         self.assertGreater(self.data["current_period_ops"], 0,
@@ -173,6 +173,16 @@ class DemoModeTests(unittest.TestCase):
         self.assertTrue(jalons["acompte"])
         self.assertEqual(jalons["reopen_write"]["status"], 403)
         self.assertTrue(jalons["reopen_write"]["demo_readonly"])
+        # Pointage en démo : jalon confirmé, rapprochées + pointées, écart
+        # de 37,42 € construit, réouverture refusée (lecture seule).
+        pointage = self.data["pointage"]
+        self.assertEqual(pointage["status"], 200)
+        self.assertGreaterEqual(pointage["accounts_with_confirmed_milestone"], 1)
+        self.assertEqual(pointage["gap"], 37.42)
+        self.assertGreater(pointage["counts"]["rapprochee"], 0)
+        self.assertGreater(pointage["counts"]["pointee"], 0)
+        self.assertEqual(pointage["reopen_write"]["status"], 403)
+        self.assertTrue(pointage["reopen_write"]["demo_readonly"])
 
     def test_aucune_ecriture_n_est_possible(self):
         for name, outcome in self.data["writes"].items():

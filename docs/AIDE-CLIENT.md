@@ -52,6 +52,7 @@ L’écran **Opérations** liste les recettes, dépenses et transferts d’un mo
 - **Ventilation** : répartissez une opération en plusieurs natures (« Courses » 60 €, « Famille » 40 €). La somme doit égaler le montant total.
 - **À valider** : une opération imputée au mois suivant ou à un mois futur porte le badge « À valider » ; cliquez sur **✓** pour la confirmer. Tant qu’elle n’est pas confirmée, elle n’entre pas dans les totaux.
 - **Modifier** une opération avec le bouton ✎ ; la **supprimer** avec ×.
+- **Pointage** : quand vous voyez une opération sur votre extrait bancaire, cliquez sur **◎** dans la colonne **POINTAGE** pour la marquer « Pointée » (↩ pour dépointer). Vous pouvez aussi cocher plusieurs opérations et les pointer en lot. Le pointage ne change ni les totaux ni le prévisionnel : c'est un contrôle, distinct du « À valider ».
 - **Filtres** : type, nature, origine.
 
 ### Récurrences
@@ -70,6 +71,7 @@ L’écran **Comptes** liste les comptes du foyer et de chaque membre : comptes 
 - **Opérations du ménage** : cochez le ou les comptes courants qui servent au quotidien. Ce sont eux que la Vue d’ensemble suit.
 - **Synchroniser le solde** (bouton ⟳ sur un compte courant) remplace son solde par le solde calculé par l’application.
 - Les **transferts internes** déplacent l’argent d’un compte à l’autre sans compter en recette ni en dépense.
+- **Rapprochement** : le bouton **Rapprochement** d’un compte compare le solde de votre extrait bancaire (un **jalon de solde** daté, à confirmer) avec vos opérations pointées, et affiche l’**écart restant** — cliquez dessus pour voir le calcul entrée par entrée. Confirmer un jalon marque les opérations pointées jusqu’à sa date comme « Rapprochées » (verrouillées ; rouvrez le jalon pour les libérer). Des contrôles discrets signalent un compte sans jalon depuis 60 jours, un écart non nul, une opération sans compte ou une épargne négative.
 
 ## Le foyer et le patrimoine
 

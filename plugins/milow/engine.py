@@ -490,6 +490,47 @@ class LocalDeterministicProvider:
                          "Ventilation d'après les catégories des opérations."],
             )
 
+        if any(w in q for w in ("pointage", "pointee", "pointees", "rapproche",
+                                 "rapprochement", "jalon", "ecart")):
+            summaries = (data or {}).get("reconciliation") or []
+            counts = {"saisie": 0, "pointee": 0, "rapprochee": 0}
+            for tx in tools.transactions:
+                status = tx.get("pointage_status") or "saisie"
+                if status in counts:
+                    counts[status] += 1
+            rows = []
+            for summary in summaries:
+                gap = summary.get("gap")
+                reference = summary.get("reference_milestone") or {}
+                rows.append([
+                    summary.get("account_name") or "",
+                    (f"{money(reference.get('bank_balance'))} le {reference.get('date')}"
+                     if reference else "aucun jalon confirmé"),
+                    money(summary.get("pointed_since_total")),
+                    money(gap) if gap is not None else "non calculable",
+                ])
+            gaps = [s for s in summaries if s.get("gap") is not None
+                    and abs(float(s["gap"])) >= 0.005]
+            text = (f"Pointage : {counts['rapprochee']} opération(s) rapprochée(s), "
+                    f"{counts['pointee']} pointée(s), {counts['saisie']} en saisie. ")
+            if gaps:
+                text += "Écart(s) à expliquer : " + ", ".join(
+                    f"{s.get('account_name')} {money(s.get('gap'))}" for s in gaps) + "."
+            elif summaries:
+                text += "Aucun écart de rapprochement non nul sur les comptes avec jalon confirmé."
+            else:
+                text += "Aucun jalon de solde confirmé pour l'instant."
+            return _answer(
+                "pointage", text,
+                table={"columns": ["Compte", "Dernier jalon confirmé",
+                                   "Pointées depuis", "Écart"],
+                       "rows": rows} if rows else None,
+                links=[{"label": "Ouvrir les comptes", "href": "#comptes"}],
+                sources=["Écart = solde cible − (dernier jalon confirmé + "
+                         "opérations pointées signées depuis ce jalon). "
+                         "Lecture seule : Milow ne pointe rien."],
+            )
+
         if any(w in q for w in ("solde", "compte", "epargne", "combien avons",
                                  "combien a t on", "argent")) \
                 and "depense" not in q and "recette" not in q:
