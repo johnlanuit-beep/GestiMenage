@@ -1,9 +1,23 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.16.1",
+  "version_actuelle": "1.17.0",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.17.0",
+      "date": "2026-12-31",
+      "type": "evolution",
+      "titre": "Pointage des opérations et jalons de solde des comptes",
+      "resume": "Première livraison du Lot 1 « Confiance dans les chiffres » : pointer les opérations vues sur extrait, poser des jalons de solde bancaire par compte et voir l'écart restant, explicable au clic.",
+      "nouveautes": [
+        "Pointage en un clic (liste et fiche) ou en lot : saisie → pointée → rapprochée, distinct de la validation budgétaire.",
+        "Jalons de solde par compte (date, solde bancaire, source extrait/import/manuelle) : confirmer rapproche les pointées jusqu'à sa date, rouvrir les libère avec confirmation.",
+        "Écran Comptes → Rapprochement : dernier jalon, pointées depuis, écart restant détaillé entrée par entrée, anciennes non pointées signalées.",
+        "Contrôles discrets : compte sans jalon depuis 60 jours, écart non nul, opération sans compte, épargne négative.",
+        "Solde budgétaire au pivot et prévisionnel fin de mois inchangés par le seul pointage ; Milow répond sur le pointage et les écarts."
+      ]
+    },
     {
       "version": "1.16.1",
       "date": "2026-12-30",

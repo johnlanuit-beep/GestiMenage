@@ -867,7 +867,22 @@ def init_db() -> None:
                 validated INTEGER NOT NULL DEFAULT 1,
                 imputation_month TEXT NOT NULL DEFAULT '',
                 next_month INTEGER NOT NULL DEFAULT 0,
+                pointage_status TEXT NOT NULL DEFAULT 'saisie',
+                pointage_milestone_id INTEGER,
+                pointed_at TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS account_balance_milestones (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id INTEGER NOT NULL REFERENCES savings_accounts(id) ON DELETE CASCADE,
+                date TEXT NOT NULL,
+                bank_balance REAL NOT NULL DEFAULT 0,
+                source TEXT NOT NULL DEFAULT 'manuel',
+                note TEXT NOT NULL DEFAULT '',
+                confirmed INTEGER NOT NULL DEFAULT 0,
+                confirmed_at TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS allocations (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1363,6 +1378,28 @@ def init_db() -> None:
         ensure_column(db, "transactions", "next_month", "INTEGER NOT NULL DEFAULT 0")
         # Migration : accepte le type « transfert » dans la table transactions.
         _migrate_transactions_transfer_kind(db)
+        # Pointage bancaire (Lot 1) : état distinct de la validation budgétaire.
+        # Migration douce : les opérations existantes restent en « saisie »,
+        # aucun jalon n'est inventé et aucun solde n'est modifié.
+        ensure_column(db, "transactions", "pointage_status", "TEXT NOT NULL DEFAULT 'saisie'")
+        ensure_column(db, "transactions", "pointage_milestone_id", "INTEGER")
+        ensure_column(db, "transactions", "pointed_at", "TEXT NOT NULL DEFAULT ''")
+        db.execute("""CREATE TABLE IF NOT EXISTS account_balance_milestones (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id INTEGER NOT NULL REFERENCES savings_accounts(id) ON DELETE CASCADE,
+                date TEXT NOT NULL,
+                bank_balance REAL NOT NULL DEFAULT 0,
+                source TEXT NOT NULL DEFAULT 'manuel',
+                note TEXT NOT NULL DEFAULT '',
+                confirmed INTEGER NOT NULL DEFAULT 0,
+                confirmed_at TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""")
+        db.execute("CREATE INDEX IF NOT EXISTS ix_milestones_account_date "
+                   "ON account_balance_milestones(account_id, date, id)")
+        db.execute("CREATE INDEX IF NOT EXISTS ix_transactions_pointage "
+                   "ON transactions(pointage_status, account_id, date)")
         ensure_column(db, "transactions", "validated", "INTEGER NOT NULL DEFAULT 1")
         ensure_column(db, "transactions", "imputation_month", "TEXT NOT NULL DEFAULT ''")
         ensure_column(db, "transactions", "next_month", "INTEGER NOT NULL DEFAULT 0")
@@ -1693,6 +1730,8 @@ def serialize_transaction(db: sqlite3.Connection, row: sqlite3.Row, accounts: di
     data["transfer_account_name"] = transfer_account["name"] if transfer_account else ""
     ids = operations_account_ids if operations_account_ids is not None else _operations_account_ids(db)
     data["transfer_effect"] = _transfer_effect(data, ids)
+    data["pointage_status"] = data.get("pointage_status") or "saisie"
+    data["pointage_label"] = POINTAGE_LABELS.get(data["pointage_status"], "Saisie")
     data["allocations"] = [dict(item) for item in allocations]
     return data
 
@@ -3076,6 +3115,8 @@ def update_transaction_account(transaction_id: int):
         row = db.execute("SELECT * FROM transactions WHERE id=?", (transaction_id,)).fetchone()
         if row is None:
             return jsonify(error="Opération introuvable."), 404
+        if _pointage_status(row) == "rapprochee":
+            return jsonify(error="Opération rapprochée : rouvrez d’abord le jalon de solde confirmé (Comptes → Rapprochement) pour changer son compte."), 409
         if row["kind"] == "transfer":
             return jsonify(error="Le compte d’un transfert ne peut pas être modifié directement."), 400
         if data.get("account_id") in (None, ""):
@@ -3108,6 +3149,8 @@ def update_transaction(transaction_id: int):
         existing = db.execute("SELECT * FROM transactions WHERE id=?", (transaction_id,)).fetchone()
         if existing is None:
             return jsonify(error="Opération introuvable."), 404
+        if _pointage_status(existing) == "rapprochee":
+            return jsonify(error="Opération rapprochée : elle est incluse dans un jalon de solde confirmé. Rouvrez d’abord ce jalon (Comptes → Rapprochement) pour la modifier."), 409
         next_month = _flag(data.get("next_month")) if "next_month" in data else int(existing["next_month"] or 0)
         imputation_month = _imputation_month(date_value, _pivot_day(db), bool(next_month))
         is_transfer = kind == "transfer" or (kind in ("income", "expense") and data.get("transfer_account_id") not in (None, ""))
@@ -3193,9 +3236,11 @@ def validate_transaction(transaction_id: int):
 def delete_transaction(transaction_id: int):
     with connect_db() as db:
         row = db.execute(
-            "SELECT kind, account_id, transfer_account_id, amount, validated FROM transactions WHERE id=?",
+            "SELECT kind, account_id, transfer_account_id, amount, validated, pointage_status FROM transactions WHERE id=?",
             (transaction_id,),
         ).fetchone()
+        if row is not None and _pointage_status(row) == "rapprochee":
+            return jsonify(error="Opération rapprochée : elle est incluse dans un jalon de solde confirmé. Rouvrez d’abord ce jalon (Comptes → Rapprochement) pour la supprimer."), 409
         if row is not None and row["kind"] == "transfer" and int(row["validated"] or 0) == 1:
             # Supprimer un transfert rend le montant au compte source et le retire au destinataire.
             _apply_transfer_balances(db, row["account_id"], row["transfer_account_id"], row["amount"], sign=-1)
@@ -6634,6 +6679,498 @@ def sync_savings_balance(savings_id: int):
         "expense": expense,
         "closing_balance": closing,
     })
+
+
+# ---------------------------------------------------------------------------
+# Pointage des opérations et jalons de solde des comptes (Lot 1, §6.1/§6.4)
+# ---------------------------------------------------------------------------
+# État de pointage, distinct de la validation budgétaire (`validated`) :
+#   saisie     -> encodée, pas encore vue sur un extrait bancaire
+#   pointee    -> vue sur extrait (pointée)
+#   rapprochee -> incluse dans un jalon de solde bancaire confirmé
+# Le solde budgétaire global au pivot (`month_balances`) reste inchangé :
+# les deux lectures coexistent, étiquetées, et ne s'additionnent jamais.
+# Pointer/dépointer ne touche ni aux totaux ni au prévisionnel fin de mois.
+
+POINTAGE_STATUSES = ("saisie", "pointee", "rapprochee")
+POINTAGE_LABELS = {"saisie": "Saisie", "pointee": "Pointée", "rapprochee": "Rapprochée"}
+MILESTONE_SOURCES = {"extrait": "Extrait bancaire", "import": "Import",
+                     "manuel": "Saisie manuelle"}
+# Une opération validée restée en « saisie » depuis plus de 30 jours est
+# signalée comme ancienne dans l'écran de rapprochement.
+POINTAGE_OLD_DAYS = 30
+# Contrôle v1 : compte sans jalon de solde depuis plus de 60 jours.
+MILESTONE_STALE_DAYS = 60
+
+
+def _pointage_status(row) -> str:
+    try:
+        value = row["pointage_status"]
+    except (KeyError, IndexError, TypeError):
+        value = None
+    return value if value in POINTAGE_STATUSES else "saisie"
+
+
+def _signed_amount_for_account(row, account_id: int) -> float:
+    """Effet signé d'une opération sur le solde bancaire d'un compte.
+
+    Recette : +, dépense : −, transfert : − sur le compte source,
+    + sur le compte destinataire, 0 pour tout autre compte.
+    """
+    amount = round(abs(float(row["amount"] or 0)), 2)
+    if row["kind"] == "income":
+        return amount if row["account_id"] == account_id else 0.0
+    if row["kind"] == "expense":
+        return -amount if row["account_id"] == account_id else 0.0
+    if row["kind"] == "transfer":
+        if row["account_id"] == account_id:
+            return -amount
+        if row["transfer_account_id"] == account_id:
+            return amount
+    return 0.0
+
+
+def _serialize_milestone(row) -> dict:
+    item = dict(row)
+    item["bank_balance"] = round(float(item.get("bank_balance") or 0), 2)
+    item["confirmed"] = int(item.get("confirmed") or 0)
+    item["source_label"] = MILESTONE_SOURCES.get(item.get("source"), "Saisie manuelle")
+    return item
+
+
+def _account_milestones(db: sqlite3.Connection, account_id: int) -> list[dict]:
+    rows = db.execute(
+        "SELECT * FROM account_balance_milestones WHERE account_id=? "
+        "ORDER BY date DESC, id DESC", (account_id,),
+    ).fetchall()
+    return [_serialize_milestone(row) for row in rows]
+
+
+def _reconciliation(db: sqlite3.Connection, account: dict, *, today: date | None = None,
+                    detail: bool = False) -> dict:
+    """Rapprochement d'un compte : dernier jalon confirmé, pointées depuis, écart.
+
+    Formule (explicable au clic, entrées et dates fournies) :
+      solde bancaire théorique = solde du dernier jalon confirmé
+                                 + Σ effets signés des opérations pointées
+                                   postérieures à la date du jalon
+      écart = solde cible − solde bancaire théorique
+    Le solde cible est le prochain jalon non confirmé (solde d'extrait à
+    prouver) s'il existe après le jalon de référence, sinon le solde du
+    compte encodé dans l'application. Sans jalon confirmé, il n'y a pas
+    d'écart calculable : le contrôle « sans jalon » prend le relais.
+    """
+    today = today or date.today()
+    account_id = int(account["id"])
+    milestones = _account_milestones(db, account_id)
+    confirmed = [m for m in milestones if m["confirmed"]]
+    reference = confirmed[0] if confirmed else None
+    pending = None
+    for milestone in milestones:
+        if milestone["confirmed"]:
+            continue
+        if reference and milestone["date"] <= reference["date"]:
+            continue
+        pending = milestone  # le plus récent non confirmé après la référence
+        break
+    rows = db.execute(
+        "SELECT * FROM transactions WHERE account_id=? OR transfer_account_id=? "
+        "ORDER BY date, id", (account_id, account_id),
+    ).fetchall()
+    counts = {"saisie": 0, "pointee": 0, "rapprochee": 0}
+    pointed_since: list[dict] = []
+    pointed_total = 0.0
+    old_unpointed: list[dict] = []
+    old_limit = (today - timedelta(days=POINTAGE_OLD_DAYS)).isoformat()
+    for row in rows:
+        status = _pointage_status(row)
+        counts[status] += 1
+        signed = _signed_amount_for_account(row, account_id)
+        if status == "pointee" and (reference is None or row["date"] > reference["date"]):
+            pointed_total = round(pointed_total + signed, 2)
+            if detail:
+                pointed_since.append({
+                    "id": row["id"], "date": row["date"], "label": row["label"],
+                    "kind": row["kind"], "amount": round(float(row["amount"] or 0), 2),
+                    "signed_amount": signed, "pointage_status": status,
+                })
+        if (status == "saisie" and int(row["validated"] or 0) == 1
+                and row["date"] <= old_limit):
+            if detail:
+                old_unpointed.append({
+                    "id": row["id"], "date": row["date"], "label": row["label"],
+                    "kind": row["kind"], "amount": round(float(row["amount"] or 0), 2),
+                    "signed_amount": signed,
+                })
+    old_unpointed_count = sum(
+        1 for row in rows
+        if _pointage_status(row) == "saisie" and int(row["validated"] or 0) == 1
+        and row["date"] <= old_limit)
+    app_balance = round(float(account.get("balance") or 0), 2)
+    theoretical = None
+    gap = None
+    gap_target = None
+    if reference is not None:
+        theoretical = round(reference["bank_balance"] + pointed_total, 2)
+        if pending is not None:
+            # Écart à prouver avant de confirmer le jalon d'extrait : seules
+            # les pointées jusqu'à sa date comptent dans le théorique visé.
+            pointed_until = round(sum(
+                _signed_amount_for_account(row, account_id) for row in rows
+                if _pointage_status(row) == "pointee"
+                and reference["date"] < row["date"] <= pending["date"]), 2)
+            theoretical = round(reference["bank_balance"] + pointed_until, 2)
+            pointed_total = pointed_until
+            gap_target = {"kind": "jalon_non_confirme", "date": pending["date"],
+                          "balance": pending["bank_balance"],
+                          "label": "Solde bancaire du jalon non confirmé"}
+        else:
+            gap_target = {"kind": "solde_compte", "date": today.isoformat(),
+                          "balance": app_balance,
+                          "label": "Solde du compte encodé dans l'application"}
+        gap = round(gap_target["balance"] - theoretical, 2)
+    last_milestone_date = milestones[0]["date"] if milestones else None
+    days_since_milestone = None
+    if last_milestone_date:
+        try:
+            days_since_milestone = (today - date.fromisoformat(last_milestone_date)).days
+        except ValueError:
+            days_since_milestone = None
+    warnings: list[dict] = []
+    if days_since_milestone is None or days_since_milestone > MILESTONE_STALE_DAYS:
+        warnings.append({
+            "code": "sans_jalon_60_jours",
+            "message": ("Aucun jalon de solde pour ce compte."
+                        if days_since_milestone is None else
+                        f"Dernier jalon de solde il y a {days_since_milestone} jours "
+                        f"(plus de {MILESTONE_STALE_DAYS} jours)."),
+        })
+    if gap is not None and abs(gap) >= 0.005:
+        warnings.append({
+            "code": "ecart_non_nul",
+            "message": f"Écart de rapprochement de {gap:.2f} € à expliquer.".replace(".", ","),
+        })
+    if account.get("account_type") == "Épargne" and app_balance < 0:
+        warnings.append({
+            "code": "solde_negatif_epargne",
+            "message": "Solde négatif sur un compte d'épargne.",
+        })
+    if old_unpointed_count:
+        warnings.append({
+            "code": "operations_anciennes_non_pointees",
+            "message": (f"{old_unpointed_count} opération(s) validée(s) non pointée(s) "
+                        f"depuis plus de {POINTAGE_OLD_DAYS} jours."),
+        })
+    result = {
+        "account_id": account_id,
+        "account_name": account.get("name") or "",
+        "account_type": account.get("account_type") or "",
+        "app_balance": app_balance,
+        "counts": counts,
+        "reference_milestone": reference,
+        "pending_milestone": pending,
+        "milestones": milestones if detail else milestones[:5],
+        "pointed_since_total": pointed_total,
+        "pointed_since_count": sum(
+            1 for row in rows if _pointage_status(row) == "pointee"
+            and (reference is None or row["date"] > reference["date"])
+            and (pending is None or reference is None or row["date"] <= pending["date"])),
+        "theoretical_balance": theoretical,
+        "gap": gap,
+        "gap_target": gap_target,
+        "old_unpointed_count": old_unpointed_count,
+        "last_milestone_date": last_milestone_date,
+        "days_since_milestone": days_since_milestone,
+        "warnings": warnings,
+        "explanation": {
+            "formula": ("Écart = solde cible − (solde bancaire du dernier jalon "
+                        "confirmé + Σ effets signés des opérations pointées depuis "
+                        "ce jalon). Recette +, dépense −, transfert −/+ selon le compte."),
+            "inputs": [
+                {"label": "Dernier jalon confirmé",
+                 "value": reference["bank_balance"] if reference else None,
+                 "date": reference["date"] if reference else None,
+                 "source": reference["source_label"] if reference else None},
+                {"label": "Opérations pointées depuis le jalon (total signé)",
+                 "value": pointed_total,
+                 "date": (f"après le {reference['date']}" if reference else "toutes dates"),
+                 "source": "Pointage des opérations du compte"},
+                {"label": "Solde bancaire théorique", "value": theoretical,
+                 "date": gap_target["date"] if gap_target else None,
+                 "source": "Calculé, jamais encodé"},
+                {"label": gap_target["label"] if gap_target else "Solde cible",
+                 "value": gap_target["balance"] if gap_target else None,
+                 "date": gap_target["date"] if gap_target else None,
+                 "source": ("Jalon non confirmé" if gap_target and gap_target["kind"] == "jalon_non_confirme"
+                            else "Solde encodé du compte")},
+                {"label": "Écart restant", "value": gap,
+                 "date": today.isoformat(), "source": "À expliquer ou à pointer"},
+            ],
+            "note": ("Le solde budgétaire global au pivot (montant sur compte du "
+                     "bilan mensuel) est une autre lecture : il n'est ni remplacé "
+                     "ni additionné à ce rapprochement par compte."),
+        },
+    }
+    if detail:
+        result["pointed_since"] = pointed_since
+        result["old_unpointed"] = old_unpointed
+    return result
+
+
+def _reconciliation_controls(db: sqlite3.Connection, summaries: list[dict]) -> list[dict]:
+    """Contrôles v1 affichés sobrement dans l'écran Comptes / rapprochement."""
+    controls: list[dict] = []
+    for summary in summaries:
+        for warning in summary["warnings"]:
+            if warning["code"] == "operations_anciennes_non_pointees":
+                continue  # signalé dans le détail du compte, pas en contrôle global
+            controls.append({**warning, "account_id": summary["account_id"],
+                             "account_name": summary["account_name"]})
+    without_account = db.execute(
+        "SELECT COUNT(*) FROM transactions WHERE account_id IS NULL").fetchone()[0]
+    if without_account:
+        controls.append({
+            "code": "operation_sans_compte", "account_id": None, "account_name": "",
+            "message": f"{without_account} opération(s) sans compte : impossible à pointer.",
+        })
+    return controls
+
+
+def _apply_pointage(db: sqlite3.Connection, row, action: str) -> tuple[str | None, str | None]:
+    """Transition de pointage. Retourne (nouvel état, erreur éventuelle)."""
+    status = _pointage_status(row)
+    if action == "pointer":
+        if status == "rapprochee":
+            return status, None  # déjà incluse dans un solde confirmé
+        if row["account_id"] is None and row["transfer_account_id"] is None:
+            return None, "Cette opération n'a pas de compte : attribuez-lui un compte avant de la pointer."
+        db.execute(
+            "UPDATE transactions SET pointage_status='pointee', pointed_at=CURRENT_TIMESTAMP "
+            "WHERE id=?", (row["id"],))
+        return "pointee", None
+    if action == "depointer":
+        if status == "rapprochee":
+            return None, ("Opération rapprochée : elle est incluse dans un jalon de solde "
+                          "confirmé. Rouvrez d'abord ce jalon (écran Comptes → "
+                          "Rapprochement) pour la dépointer.")
+        db.execute(
+            "UPDATE transactions SET pointage_status='saisie', pointed_at='' WHERE id=?",
+            (row["id"],))
+        return "saisie", None
+    return None, "Action de pointage inconnue."
+
+
+@app.post("/api/transactions/<int:transaction_id>/pointage")
+def transaction_pointage(transaction_id: int):
+    """Pointer / dépointer une opération en un clic (liste et fiche)."""
+    data = request.get_json(silent=True) or {}
+    action = clean_text(data.get("action"), 20).lower()
+    if action not in ("pointer", "depointer", "toggle"):
+        return jsonify(error="Choisissez « pointer » ou « dépointer »."), 400
+    with connect_db() as db:
+        row = db.execute("SELECT * FROM transactions WHERE id=?", (transaction_id,)).fetchone()
+        if row is None:
+            return jsonify(error="Opération introuvable."), 404
+        if action == "toggle":
+            action = "depointer" if _pointage_status(row) == "pointee" else "pointer"
+        _new_status, error = _apply_pointage(db, row, action)
+        if error:
+            return jsonify(error=error), 409
+        saved = db.execute("SELECT * FROM transactions WHERE id=?", (transaction_id,)).fetchone()
+        result = serialize_transaction(db, saved)
+    return jsonify(result)
+
+
+@app.post("/api/transactions/pointage/batch")
+def transactions_pointage_batch():
+    """Pointage / dépointage en lot d'une sélection d'opérations."""
+    data = request.get_json(silent=True) or {}
+    action = clean_text(data.get("action"), 20).lower()
+    raw_ids = data.get("ids")
+    if action not in ("pointer", "depointer") or not isinstance(raw_ids, list) or not raw_ids:
+        return jsonify(error="Sélectionnez au moins une opération à pointer ou dépointer."), 400
+    ids: list[int] = []
+    for item in raw_ids[:500]:
+        try:
+            value = int(item)
+        except (TypeError, ValueError):
+            continue
+        if value not in ids:
+            ids.append(value)
+    updated: list[dict] = []
+    skipped: list[dict] = []
+    with connect_db() as db:
+        for transaction_id in ids:
+            row = db.execute("SELECT * FROM transactions WHERE id=?", (transaction_id,)).fetchone()
+            if row is None:
+                skipped.append({"id": transaction_id, "reason": "Opération introuvable."})
+                continue
+            _new_status, error = _apply_pointage(db, row, action)
+            if error:
+                skipped.append({"id": transaction_id, "label": row["label"], "reason": error})
+                continue
+            saved = db.execute("SELECT * FROM transactions WHERE id=?", (transaction_id,)).fetchone()
+            updated.append(serialize_transaction(db, saved))
+    return jsonify({"ok": True, "action": action, "updated": updated,
+                    "updated_count": len(updated), "skipped": skipped})
+
+
+def _milestone_payload(data: dict) -> dict:
+    date_value = clean_text(data.get("date"), 10)
+    try:
+        parsed = datetime.strptime(date_value, "%Y-%m-%d").date()
+        balance = round(float(data.get("bank_balance")), 2)
+    except (TypeError, ValueError):
+        raise ValueError("Indiquez la date et le solde bancaire du jalon.")
+    if not 1900 <= parsed.year <= 2200 or abs(balance) >= 100000000:
+        raise ValueError("La date ou le solde bancaire du jalon n'est pas valide.")
+    source = clean_text(data.get("source"), 20).lower() or "manuel"
+    if source not in MILESTONE_SOURCES:
+        raise ValueError("Choisissez la source du jalon : extrait, import ou saisie manuelle.")
+    return {"date": date_value, "bank_balance": balance, "source": source,
+            "note": clean_text(data.get("note"), 500)}
+
+
+def _confirm_milestone(db: sqlite3.Connection, milestone) -> int:
+    """Confirme un jalon : les pointées du compte jusqu'à sa date deviennent rapprochées."""
+    db.execute(
+        "UPDATE account_balance_milestones SET confirmed=1, "
+        "confirmed_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        (milestone["id"],))
+    cursor = db.execute(
+        "UPDATE transactions SET pointage_status='rapprochee', pointage_milestone_id=? "
+        "WHERE pointage_status='pointee' AND date<=? "
+        "AND (account_id=? OR transfer_account_id=?)",
+        (milestone["id"], milestone["date"], milestone["account_id"], milestone["account_id"]))
+    return cursor.rowcount or 0
+
+
+@app.get("/api/accounts/reconciliation")
+def accounts_reconciliation():
+    """Résumé de rapprochement de tous les comptes actifs + contrôles v1."""
+    with connect_db() as db:
+        accounts = _active_savings_accounts(db)
+        summaries = [_reconciliation(db, account) for account in accounts]
+        controls = _reconciliation_controls(db, summaries)
+    return jsonify({"accounts": summaries, "controls": controls})
+
+
+@app.get("/api/savings/<int:savings_id>/reconciliation")
+def savings_reconciliation(savings_id: int):
+    with connect_db() as db:
+        account = db.execute(
+            "SELECT * FROM savings_accounts WHERE id=? AND active=1", (savings_id,)).fetchone()
+        if account is None:
+            return jsonify(error="Compte introuvable."), 404
+        result = _reconciliation(db, dict(account), detail=True)
+    return jsonify(result)
+
+
+@app.post("/api/savings/<int:savings_id>/milestones")
+def create_milestone(savings_id: int):
+    data = request.get_json(silent=True) or {}
+    try:
+        fields = _milestone_payload(data)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    with connect_db() as db:
+        account = db.execute(
+            "SELECT id FROM savings_accounts WHERE id=? AND active=1", (savings_id,)).fetchone()
+        if account is None:
+            return jsonify(error="Compte introuvable."), 404
+        cursor = db.execute(
+            "INSERT INTO account_balance_milestones(account_id, date, bank_balance, source, note) "
+            "VALUES(?, ?, ?, ?, ?)",
+            (savings_id, fields["date"], fields["bank_balance"], fields["source"], fields["note"]))
+        milestone = db.execute(
+            "SELECT * FROM account_balance_milestones WHERE id=?", (cursor.lastrowid,)).fetchone()
+        reconciled = 0
+        if data.get("confirmed") in (True, 1, "1", "true", "on"):
+            reconciled = _confirm_milestone(db, milestone)
+            milestone = db.execute(
+                "SELECT * FROM account_balance_milestones WHERE id=?", (cursor.lastrowid,)).fetchone()
+        result = _serialize_milestone(milestone)
+    return jsonify({**result, "reconciled_count": reconciled}), 201
+
+
+@app.put("/api/milestones/<int:milestone_id>")
+def update_milestone(milestone_id: int):
+    data = request.get_json(silent=True) or {}
+    try:
+        fields = _milestone_payload(data)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    with connect_db() as db:
+        milestone = db.execute(
+            "SELECT * FROM account_balance_milestones WHERE id=?", (milestone_id,)).fetchone()
+        if milestone is None:
+            return jsonify(error="Jalon de solde introuvable."), 404
+        if int(milestone["confirmed"] or 0) == 1:
+            return jsonify(error="Jalon confirmé : rouvrez-le d'abord pour le modifier "
+                                 "(les opérations rapprochées repasseront pointées)."), 409
+        db.execute(
+            "UPDATE account_balance_milestones SET date=?, bank_balance=?, source=?, note=?, "
+            "updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            (fields["date"], fields["bank_balance"], fields["source"], fields["note"], milestone_id))
+        saved = db.execute(
+            "SELECT * FROM account_balance_milestones WHERE id=?", (milestone_id,)).fetchone()
+        result = _serialize_milestone(saved)
+    return jsonify(result)
+
+
+@app.delete("/api/milestones/<int:milestone_id>")
+def delete_milestone(milestone_id: int):
+    with connect_db() as db:
+        milestone = db.execute(
+            "SELECT * FROM account_balance_milestones WHERE id=?", (milestone_id,)).fetchone()
+        if milestone is None:
+            return jsonify(error="Jalon de solde introuvable."), 404
+        if int(milestone["confirmed"] or 0) == 1:
+            return jsonify(error="Jalon confirmé : rouvrez-le d'abord pour le supprimer "
+                                 "(les opérations rapprochées repasseront pointées)."), 409
+        db.execute("DELETE FROM account_balance_milestones WHERE id=?", (milestone_id,))
+    return jsonify(ok=True)
+
+
+@app.post("/api/milestones/<int:milestone_id>/confirm")
+def confirm_milestone(milestone_id: int):
+    with connect_db() as db:
+        milestone = db.execute(
+            "SELECT * FROM account_balance_milestones WHERE id=?", (milestone_id,)).fetchone()
+        if milestone is None:
+            return jsonify(error="Jalon de solde introuvable."), 404
+        reconciled = _confirm_milestone(db, milestone)
+        saved = db.execute(
+            "SELECT * FROM account_balance_milestones WHERE id=?", (milestone_id,)).fetchone()
+        result = _serialize_milestone(saved)
+    return jsonify({**result, "reconciled_count": reconciled})
+
+
+@app.post("/api/milestones/<int:milestone_id>/reopen")
+def reopen_milestone(milestone_id: int):
+    """Réouverture d'un jalon confirmé, confirmation explicite exigée."""
+    data = request.get_json(silent=True) or {}
+    if data.get("confirm") not in (True, 1, "1", "true", "on"):
+        return jsonify({
+            "error": "Rouvrir ce jalon confirmé ? Les opérations rapprochées par ce "
+                     "jalon repasseront « pointées ».",
+            "requires_confirmation": True}), 409
+    with connect_db() as db:
+        milestone = db.execute(
+            "SELECT * FROM account_balance_milestones WHERE id=?", (milestone_id,)).fetchone()
+        if milestone is None:
+            return jsonify(error="Jalon de solde introuvable."), 404
+        cursor = db.execute(
+            "UPDATE transactions SET pointage_status='pointee', pointage_milestone_id=NULL "
+            "WHERE pointage_milestone_id=? AND pointage_status='rapprochee'", (milestone_id,))
+        released = cursor.rowcount or 0
+        db.execute(
+            "UPDATE account_balance_milestones SET confirmed=0, confirmed_at='', "
+            "updated_at=CURRENT_TIMESTAMP WHERE id=?", (milestone_id,))
+        saved = db.execute(
+            "SELECT * FROM account_balance_milestones WHERE id=?", (milestone_id,)).fetchone()
+        result = _serialize_milestone(saved)
+    return jsonify({**result, "released_count": released})
 
 
 def _property_number(value, label: str, maximum: float | None = None, allow_zero: bool = False) -> float | None:
@@ -14130,7 +14667,8 @@ def _module_assistant_context(db: sqlite3.Connection) -> dict:
     transactions = []
     for row in db.execute(
         "SELECT id, date, kind, label, origin, member, amount, validated, "
-        "imputation_month FROM transactions "
+        "imputation_month, account_id, transfer_account_id, pointage_status "
+        "FROM transactions "
         "WHERE date >= date('now', '-36 months') "
         "ORDER BY date DESC, id DESC LIMIT 5000"
     ).fetchall():
@@ -14173,9 +14711,15 @@ def _module_assistant_context(db: sqlite3.Connection) -> dict:
         })
     pivot = _pivot_day(db)
     year, month = _budget_current_period(pivot_day=pivot)
+    reconciliation = []
+    try:
+        reconciliation = [_reconciliation(db, account) for account in accounts]
+    except Exception:
+        reconciliation = []
     return {
         "members": members,
         "accounts": accounts,
+        "reconciliation": reconciliation,
         "transactions": transactions,
         "loans": loans,
         "pivot_day": pivot,

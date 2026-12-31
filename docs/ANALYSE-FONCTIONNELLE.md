@@ -71,9 +71,9 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Indicateur | Valeur |
 | --- | --- |
 | Écrans de l’application | 18 |
-| Routes HTTP / API | 181 |
-| Tables SQL | 30 |
-| Colonnes SQL | 407 |
+| Routes HTTP / API | 190 |
+| Tables SQL | 31 |
+| Colonnes SQL | 420 |
 | Natures par défaut | 27 (9 recettes, 18 dépenses) |
 | Modèles de courriers de location | 4 |
 | Variables de courriers | 20 |
@@ -82,7 +82,7 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Ligne de paiement proposée avant l’échéance | 3 jours ouvrables |
 | Base par défaut de l’indice santé | 2013 |
 | Durée maximale d’un renting | 60 mois |
-| Lignes de code | `app.py` : 14224 · `static/js/app.js` : 12990 · `templates/index.html` : 2017 · `static/css/app.css` : 2492 · `tests/` : 8504 |
+| Lignes de code | `app.py` : 14768 · `static/js/app.js` : 13315 · `templates/index.html` : 2034 · `static/css/app.css` : 2550 · `tests/` : 8514 |
 <!-- AUTO:CONSTATS:END -->
 
 ## 2. Glossaire
@@ -429,6 +429,18 @@ Les transferts apparaissent avec une icône ⇄, un badge « Transfert interne �
 - L’opération d’origine devient la **première occurrence** (lien `recurring_id`) et n’est pas dupliquée pour son mois.
 - **Anti-doublon** : l’application détecte une récurrence déjà liée, identique (même type, libellé et montant) ou proche (même libellé, même origine, ou même montant le même jour). Elle répond `409` avec la liste des conflits et n’enregistre rien sans confirmation (`force`).
 - La prochaine occurrence est calculée pour le mois suivant.
+
+#### 5.2.9 Pointage des opérations et jalons de solde des comptes
+
+Première livraison du Lot 1 « Confiance dans les chiffres » (audit expert du 31/12/2026, §6.1 et §6.4) : prouver les soldes des comptes, sans connexion bancaire automatique.
+
+- **État de pointage par opération** (`transactions.pointage_status`), distinct de la validation budgétaire (`validated`) : **saisie** (encodée, pas encore vue sur extrait) → **pointée** (vue sur extrait bancaire) → **rapprochée** (incluse dans un jalon de solde confirmé). Pointer/dépointer se fait en un clic depuis la liste des opérations (colonne POINTAGE, ◎/↩) et depuis la fiche de l'opération, ou **en lot** sur une sélection (cases à cocher + barre de pointage). Une opération sans compte ne peut pas être pointée.
+- **Jalons de solde par compte** (`account_balance_milestones`) : date, solde bancaire, source (**extrait**, **import**, **saisie manuelle**), note, confirmé ou non. CRUD complet ; un jalon confirmé ne se modifie ni ne se supprime sans réouverture.
+- **Confirmer un jalon** passe les opérations **pointées** du compte jusqu'à sa date en **rapprochées** (transfert : effet signé des deux côtés, l'état vaut pour l'opération entière). Dépointer, modifier ou supprimer une rapprochée est bloqué (409, message clair) : il faut d'abord **rouvrir le jalon**, avec confirmation explicite, ce qui repasse ses rapprochées en pointées.
+- **Écran de rapprochement par compte** (Comptes → bouton **Rapprochement**, intégré au shell) : solde bancaire au dernier jalon confirmé, opérations pointées depuis, solde bancaire théorique et **écart restant explicable au clic** (formule, chaque entrée, dates et sources). Formule : `écart = solde cible − (solde du dernier jalon confirmé + Σ effets signés des pointées depuis ce jalon)` (recette +, dépense −, transfert −/+ selon le compte). Le solde cible est le prochain jalon non confirmé (extrait à prouver) s'il existe, sinon le solde du compte encodé dans l'application. Les opérations validées non pointées depuis plus de 30 jours sont signalées.
+- **Deux lectures qui coexistent** : le solde budgétaire global au pivot (montant sur compte du bilan mensuel, §5.2.7) reste inchangé et n'est jamais additionné au rapprochement par compte. Pointer ne change ni les totaux ni le **prévisionnel fin de mois** (invariant testé).
+- **Contrôles v1** affichés sobrement dans l'écran Comptes : compte sans jalon depuis plus de 60 jours, écart de rapprochement non nul, opération sans compte, solde négatif sur un compte d'épargne.
+- **Migration douce** : les opérations existantes arrivent en « saisie », aucun jalon n'est inventé, aucun solde n'est modifié. Démo lecture seule : seed fictif avec opérations pointées/rapprochées, un jalon confirmé et un écart de 37,42 €. Milow répond en lecture sur l'état de pointage et l'écart d'un compte.
 
 ### 5.3 Récurrences
 
@@ -1277,7 +1289,8 @@ La base SQLite est créée et migrée automatiquement au démarrage (`init_db`) 
 | `property_owners` | Copropriétaires d’un bien (N—N membres / biens) | `id`, `property_id`, `member_id` | property_id → properties; member_id → members; id : clé primaire; unicité (property_id, member_id) |
 | `property_tenancies` | Baux et locataires (actuels et historique) | `id`, `property_id`, `status`, `first_name`, `last_name`, `birth_date`, `marital_status`, `household_json`, `start_date`, `confidence`, `comment`, `manager_type`, `agency_name`, `agency_contact`, `agency_phone`, `agency_email`, `agency_address`, `tenant_email`, `tenant_phone`, `rent_due_day`, `rent_payable`, `rent_base`, `index_base`, `index_current`, `index_month`, `auto_index`, `deposit_amount`, `deposit_type`, `deposit_date`, `end_date`, `end_reason`, `end_comment`, `created_at`, `updated_at` | property_id → properties; id : clé primaire |
 | `recurring` | Modèles de récurrences (mensuelles ou ponctuelles) | `id`, `kind`, `label`, `category`, `origin`, `member`, `amount`, `cadence`, `day`, `auto`, `account_id`, `active`, `created_at`, `notes`, `allocations_json`, `source_transaction_id`, `once_date` | id : clé primaire |
-| `transactions` | Opérations (recettes, dépenses, transferts internes) | `id`, `date`, `kind`, `label`, `origin`, `member`, `amount`, `notes`, `recurring_id`, `source_key`, `account_id`, `transfer_account_id`, `validated`, `imputation_month`, `next_month`, `created_at` | recurring_id → recurring; id : clé primaire; source_key unique |
+| `transactions` | Opérations (recettes, dépenses, transferts internes) | `id`, `date`, `kind`, `label`, `origin`, `member`, `amount`, `notes`, `recurring_id`, `source_key`, `account_id`, `transfer_account_id`, `validated`, `imputation_month`, `next_month`, `pointage_status`, `pointage_milestone_id`, `pointed_at`, `created_at` | recurring_id → recurring; id : clé primaire; source_key unique |
+| `account_balance_milestones` | Table du modèle (à documenter) | `id`, `account_id`, `date`, `bank_balance`, `source`, `note`, `confirmed`, `confirmed_at`, `created_at`, `updated_at` | account_id → savings_accounts; id : clé primaire |
 | `allocations` | Ventilation des opérations par nature | `id`, `transaction_id`, `category`, `amount` | transaction_id → transactions; id : clé primaire |
 | `month_balances` | Montant sur compte au 1er de chaque mois | `id`, `year`, `month`, `opening_balance`, `updated_at` | id : clé primaire; unicité (year, month) |
 | `app_settings` | Réglages clé/valeur de l’application | `key`, `value`, `updated_at` | key : clé primaire |
@@ -1375,6 +1388,8 @@ Toutes les routes renvoient du JSON, sauf `/` et `/login` (HTML) et les redirect
 | `POST` | `/api/transactions/<int:transaction_id>/validate` | `validate_transaction` | Valide une opération récurrente en attente : elle est dès lors comptée dans les totaux. |
 | `DELETE` | `/api/transactions/<int:transaction_id>` | `delete_transaction` | Supprime une opération et sa ventilation |
 | `POST` | `/api/transactions/<int:transaction_id>/to-recurring` | `transaction_to_recurring` | Transforme une opération enregistrée en récurrence mensuelle automatique. |
+| `POST` | `/api/transactions/<int:transaction_id>/pointage` | `transaction_pointage` | Pointer / dépointer une opération en un clic (liste et fiche). |
+| `POST` | `/api/transactions/pointage/batch` | `transactions_pointage_batch` | Pointage / dépointage en lot d'une sélection d'opérations. |
 
 #### Récurrences
 
@@ -1419,6 +1434,8 @@ Toutes les routes renvoient du JSON, sauf `/` et `/login` (HTML) et les redirect
 | `PUT` | `/api/savings/<int:savings_id>` | `update_savings` | Modifie un compte |
 | `DELETE` | `/api/savings/<int:savings_id>` | `delete_savings` | Archive un compte |
 | `POST` | `/api/savings/<int:savings_id>/sync-balance` | `sync_savings_balance` | Synchronise, à la demande, le solde d’un compte courant des opérations. |
+| `GET` | `/api/savings/<int:savings_id>/reconciliation` | `savings_reconciliation` | Point d’entrée API |
+| `POST` | `/api/savings/<int:savings_id>/milestones` | `create_milestone` | Crée un élément |
 
 #### Locations et rentes
 
@@ -1628,6 +1645,16 @@ Toutes les routes renvoient du JSON, sauf `/` et `/login` (HTML) et les redirect
 | `GET` | `/api/admin/tickets/<int:ticket_id>` | `admin_ticket_detail` | Détail d’un ticket, avec le contexte technique et les notes internes |
 | `POST` | `/api/admin/tickets/<int:ticket_id>/messages` | `admin_ticket_message` | Répond au client ou ajoute une note interne (invisible du client) |
 | `POST` | `/api/admin/tickets/<int:ticket_id>/statut` | `admin_ticket_statut` | Fait évoluer le ticket selon les transitions du support |
+
+#### Autres routes
+
+| Méthode | Chemin | Fonction | Rôle |
+| --- | --- | --- | --- |
+| `GET` | `/api/accounts/reconciliation` | `accounts_reconciliation` | Résumé de rapprochement de tous les comptes actifs + contrôles v1. |
+| `PUT` | `/api/milestones/<int:milestone_id>` | `update_milestone` | Met à jour un élément |
+| `DELETE` | `/api/milestones/<int:milestone_id>` | `delete_milestone` | Supprime un élément |
+| `POST` | `/api/milestones/<int:milestone_id>/confirm` | `confirm_milestone` | Point d’entrée API |
+| `POST` | `/api/milestones/<int:milestone_id>/reopen` | `reopen_milestone` | Réouverture d'un jalon confirmé, confirmation explicite exigée. |
 <!-- AUTO:ROUTES:END -->
 
 ### 8.2 Conventions de réponse

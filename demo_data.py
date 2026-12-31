@@ -25,10 +25,10 @@ import json
 import sqlite3
 from datetime import date, timedelta
 
-DEMO_SEED_VERSION = 8
+DEMO_SEED_VERSION = 9
 
 TABLES_TO_CLEAR = (
-    "allocations", "transactions", "recurring", "month_balances",
+    "allocations", "transactions", "account_balance_milestones", "recurring", "month_balances",
     "rent_payments", "rent_year_archives", "property_tenancies", "property_owners", "properties",
     "loan_payments", "loans", "project_links", "project_events", "project_steps",
     "household_projects", "trips", "health_records", "health_practitioners", "household_pets",
@@ -819,6 +819,40 @@ def seed_demo(conn: sqlite3.Connection, today: date | None = None) -> dict:
         opening = round(opening + bucket["income"] - bucket["expense"] - bucket["transfer_out"], 2)
     # Le solde du compte des opérations reflète le solde du mois en cours.
     conn.execute("UPDATE savings_accounts SET balance=? WHERE id=?", (round(opening, 2), operations))
+
+    # ---- Pointage et jalon de solde (démonstration) ---------------------
+    # Jalon confirmé il y a 40 jours sur le compte des opérations : les
+    # opérations validées jusqu'à cette date sont « rapprochées », celles
+    # des semaines suivantes « pointées », les plus récentes restent en
+    # « saisie ». Le solde bancaire du jalon est construit pour laisser un
+    # écart de rapprochement de 37,42 € à expliquer dans l'écran Comptes.
+    milestone_date = today - timedelta(days=40)
+    pointed_limit = today - timedelta(days=7)
+    pointed_total = 0.0
+    for entry in transactions:
+        entry_date = date.fromisoformat(entry["date"])
+        if not entry["validated"] or entry_date > pointed_limit:
+            continue
+        signed = entry["amount"] if entry["kind"] == "income" else -entry["amount"]
+        if milestone_date < entry_date <= pointed_limit:
+            pointed_total = round(pointed_total + signed, 2)
+    bank_balance = round(opening - pointed_total - 37.42, 2)
+    milestone_id = _insert(
+        conn, "account_balance_milestones", account_id=operations,
+        date=milestone_date.isoformat(), bank_balance=bank_balance,
+        source="extrait", note="Extrait bancaire fictif de démonstration.",
+        confirmed=1, confirmed_at=milestone_date.isoformat())
+    conn.execute(
+        "UPDATE transactions SET pointage_status='rapprochee', "
+        "pointage_milestone_id=?, pointed_at=? "
+        "WHERE account_id=? AND validated=1 AND date<=?",
+        (milestone_id, milestone_date.isoformat(), operations,
+         milestone_date.isoformat()))
+    conn.execute(
+        "UPDATE transactions SET pointage_status='pointee', pointed_at=? "
+        "WHERE account_id=? AND validated=1 AND date>? AND date<=?",
+        (pointed_limit.isoformat(), operations, milestone_date.isoformat(),
+         pointed_limit.isoformat()))
 
     # Récurrences (modèles) : elles ne sont pas générées, elles servent de bibliothèque.
     for kind, label, category, origin, member, amount, day_number, auto, notes in (

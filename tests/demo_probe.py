@@ -170,6 +170,30 @@ def main() -> int:
             "demo_readonly": (response.get_json() or {}).get("demo_readonly"),
         }
 
+    # Pointage en démo : jalon confirmé, rapprochées/pointées, écart construit.
+    response = client.get("/api/accounts/reconciliation")
+    summaries = (response.get_json() or {}).get("accounts") or []
+    with_milestone = [item for item in summaries if item.get("reference_milestone")]
+    result["pointage"] = {
+        "status": response.status_code,
+        "accounts_with_confirmed_milestone": len(with_milestone),
+        "gap": with_milestone[0].get("gap") if with_milestone else None,
+        "counts": with_milestone[0].get("counts") if with_milestone else None,
+    }
+    if with_milestone:
+        account_id = with_milestone[0]["account_id"]
+        milestone_id = with_milestone[0]["reference_milestone"]["id"]
+        write = client.post(f"/api/milestones/{milestone_id}/reopen",
+                            json={"confirm": True})
+        result["pointage"]["reopen_write"] = {
+            "status": write.status_code,
+            "demo_readonly": (write.get_json() or {}).get("demo_readonly"),
+        }
+        detail = client.get(f"/api/savings/{account_id}/reconciliation")
+        result["pointage"]["detail_status"] = detail.status_code
+        result["pointage"]["pointed_since"] = len(
+            (detail.get_json() or {}).get("pointed_since") or [])
+
     # 6. Aucune écriture n'est possible : 403 avec le message du mode démo.
     writes = {
         "POST /api/transactions": client.post("/api/transactions", json={
