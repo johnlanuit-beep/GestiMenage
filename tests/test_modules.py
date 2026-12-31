@@ -2249,7 +2249,7 @@ class ParametresThemesTests(unittest.TestCase):
                     page,
                     rf'id="{panel_id}" data-settings-theme="{theme}"')
         # Dix tuiles au total, cinq thèmes, recherche présente.
-        self.assertEqual(len(re.findall(r'data-settings-theme="', page)), 10)
+        self.assertEqual(len(re.findall(r'data-settings-theme="', page)), 11)
         self.assertIn('id="settingsSearch"', page)
         self.assertIn('id="settingsNoResults"', page)
         for label in ("Visuel", "Produit et budget", "Plugins",

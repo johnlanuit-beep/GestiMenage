@@ -362,6 +362,22 @@
               <div class="milestone-form-actions"><button type="button" class="button button-quiet" id="milestoneCancelEdit" hidden>Annuler la modification</button><button type="submit" class="button button-primary" id="milestoneSubmit">Ajouter le jalon</button></div>
             </form>
           </section>
+          <section class="panel bank-import-panel" id="bankImportPanel">
+            <div class="panel-heading"><div><div class="section-kicker">IMPORT BANCAIRE CSV</div><h2>Importer un extrait CSV</h2></div><span class="panel-badge">APERÇU D'ABORD</span></div>
+            <p class="savings-hint">Exportez vos opérations en CSV depuis votre banque (Fortis, KBC/CBC, Belfius, ING, Argenta…), choisissez le compte, puis déposez le fichier. Rien n'est écrit avant votre validation ligne par ligne : nouvelles opérations, doublons, transferts internes et récurrences en attente sont proposés avec leur explication. Les opérations importées arrivent pointées. Chaque lot est journalisé et annulable en bloc.</p>
+            <div class="form-grid bank-import-form">
+              <label class="field"><span>Compte de l'extrait</span><select id="bankImportAccount" aria-label="Compte de l'extrait CSV"></select></label>
+              <label class="field"><span>Fichier CSV de la banque</span><input type="file" id="bankImportFile" accept=".csv,.txt,text/csv"></label>
+            </div>
+            <div class="settings-actions">
+              <button type="button" class="button button-primary" id="bankImportPreviewButton">Afficher l'aperçu</button>
+              <span class="settings-status" id="bankImportStatus" role="status"></span>
+            </div>
+            <p class="form-error" id="bankImportError" role="alert"></p>
+            <div id="bankImportPreview" hidden></div>
+            <h3>Journal des imports</h3>
+            <div id="bankImportJournal"><p class="savings-hint">Chargement du journal…</p></div>
+          </section>
         </section>
 
         <section class="view" id="view-patrimoine">
@@ -617,7 +633,7 @@
             <div><p class="eyebrow">RÉGLAGES DE L’APPLICATION</p><h1>Paramètres</h1><p class="page-subtitle">Les réglages sont rangés par thèmes : visuel, produit et budget, plugins, connexion et mail, données et base. Aucune tuile n’a disparu.</p></div>
           </div>
           <section class="panel settings-themes-panel" aria-label="Thèmes des paramètres">
-            <div class="panel-heading"><div><div class="section-kicker">NAVIGATION PAR THÈMES</div><h2>Choisir un thème</h2></div><span class="panel-badge">5 THÈMES · 10 TUILES</span></div>
+            <div class="panel-heading"><div><div class="section-kicker">NAVIGATION PAR THÈMES</div><h2>Choisir un thème</h2></div><span class="panel-badge">5 THÈMES · 11 TUILES</span></div>
             <label class="field settings-search-field"><span>Rechercher un réglage</span><input type="search" id="settingsSearch" placeholder="Ex. pivot, palette, SMTP, sauvegarde, plugin…" autocomplete="off"></label>
             <p class="settings-status" id="settingsSearchStatus" role="status"></p>
             <div class="settings-theme-cards" role="group" aria-label="Thèmes des paramètres">
@@ -728,7 +744,7 @@
           <section class="settings-theme-section" id="settings-theme-produit" data-settings-theme-section="produit" aria-labelledby="settings-theme-produit-title" hidden>
             <div class="settings-theme-head">
               <div><div class="section-kicker">PARAMÈTRES · PRODUIT ET BUDGET</div><h2 id="settings-theme-produit-title">Produit et budget</h2><p>Règles du budget et documents du foyer.</p></div>
-              <span class="panel-badge">3 TUILES</span>
+              <span class="panel-badge">4 TUILES</span>
             </div>
             <div class="settings-grid">
               <section class="panel settings-panel" id="settingsPivotPanel" data-settings-theme="produit" data-settings-keywords="pivot début mois budgétaire salaire imputation">
@@ -755,6 +771,28 @@
                   <span class="settings-status" id="categoryStatus" role="status"></span>
                 </div>
                 <div class="category-manager" id="categoriesManager" aria-live="polite"></div>
+              </section>
+              <section class="panel settings-panel settings-panel-wide" id="settingsRulesPanel" data-settings-theme="produit" data-settings-keywords="règles catégorisation import csv banque nature automatique">
+                <div class="panel-heading"><div><div class="section-kicker">IMPORT BANCAIRE</div><h2>Règles de catégorisation</h2></div><span class="panel-badge" id="rulesBadge">RÈGLES</span></div>
+                <p class="settings-text">Règles explicites et inspectables, jamais de boîte noire : si la contrepartie, le libellé ou la communication contient le texte choisi, l'aperçu d'import propose la nature, le membre et l'origine ci-dessous. Une règle ne s'applique jamais rétroactivement sans aperçu ; désactivez-la ou supprimez-la à tout moment. Le compteur indique combien de lignes importées elle a classées.</p>
+                <form id="ruleForm" class="form-grid">
+                  <input type="hidden" name="rule_id">
+                  <label class="field"><span>Texte à reconnaître</span><input name="pattern" maxlength="160" placeholder="Ex. Luminus" required></label>
+                  <label class="field"><span>Chercher dans</span><select name="field"><option value="any">Partout</option><option value="counterparty">Contrepartie</option><option value="label">Libellé</option><option value="communication">Communication</option></select></label>
+                  <label class="field"><span>Type</span><select name="kind" id="ruleKind"><option value="expense">Dépense</option><option value="income">Recette</option><option value="any">Les deux</option></select></label>
+                  <label class="field"><span>Nature proposée</span><select name="category" id="ruleCategory"></select></label>
+                  <label class="field"><span>Membre proposé (facultatif)</span><input name="member" maxlength="120" placeholder="Ex. John"></label>
+                  <label class="field"><span>Origine proposée (facultatif)</span><input name="origin" maxlength="120" placeholder="Ex. Luminus"></label>
+                  <label class="field"><span>Montant minimum € (facultatif)</span><input name="amount_min" type="number" step="0.01" min="0"></label>
+                  <label class="field"><span>Montant maximum € (facultatif)</span><input name="amount_max" type="number" step="0.01" min="0"></label>
+                  <label class="field checkbox-field"><span>État</span><span class="switch-row"><input name="active" type="checkbox" checked><span class="switch" aria-hidden="true"></span><em>Règle active</em></span></label>
+                  <div class="settings-actions">
+                    <button type="submit" class="button button-primary" id="ruleSubmit">Ajouter la règle</button>
+                    <button type="button" class="button button-quiet" id="ruleCancelEdit" hidden>Annuler la modification</button>
+                    <span class="settings-status" id="ruleStatus" role="status"></span>
+                  </div>
+                </form>
+                <div id="rulesList" aria-live="polite"><p class="savings-hint">Chargement des règles…</p></div>
               </section>
             <section class="panel settings-letters-panel settings-panel-wide" id="settingsLettersPanel" data-settings-theme="produit" data-settings-keywords="lettres documents location courriers locataire modèles">
               <div class="panel-heading"><div><div class="section-kicker">LOCATIONS &amp; RENTES</div><h2>Gestion des lettres et documents location</h2></div><span class="panel-badge" id="letterTemplateBadge">MODÈLE</span></div>

@@ -29,6 +29,7 @@ from flask import Flask, g, jsonify, render_template, request, redirect, send_fi
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import bank_import
 import marche
 import aide
 import courrier_pdf
@@ -870,6 +871,7 @@ def init_db() -> None:
                 pointage_status TEXT NOT NULL DEFAULT 'saisie',
                 pointage_milestone_id INTEGER,
                 pointed_at TEXT NOT NULL DEFAULT '',
+                import_batch_id INTEGER,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS account_balance_milestones (
@@ -881,6 +883,56 @@ def init_db() -> None:
                 note TEXT NOT NULL DEFAULT '',
                 confirmed INTEGER NOT NULL DEFAULT 0,
                 confirmed_at TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS bank_import_batches (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id INTEGER NOT NULL REFERENCES savings_accounts(id) ON DELETE CASCADE,
+                filename TEXT NOT NULL DEFAULT '',
+                fingerprint TEXT NOT NULL DEFAULT '',
+                delimiter TEXT NOT NULL DEFAULT ';',
+                mapping_json TEXT NOT NULL DEFAULT '{}',
+                status TEXT NOT NULL DEFAULT 'applied',
+                lines_total INTEGER NOT NULL DEFAULT 0,
+                created_count INTEGER NOT NULL DEFAULT 0,
+                ignored_count INTEGER NOT NULL DEFAULT 0,
+                merged_count INTEGER NOT NULL DEFAULT 0,
+                transfer_count INTEGER NOT NULL DEFAULT 0,
+                recurrence_count INTEGER NOT NULL DEFAULT 0,
+                milestone_id INTEGER,
+                note TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                cancelled_at TEXT NOT NULL DEFAULT ''
+            );
+            CREATE TABLE IF NOT EXISTS bank_import_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                batch_id INTEGER NOT NULL REFERENCES bank_import_batches(id) ON DELETE CASCADE,
+                transaction_id INTEGER,
+                action TEXT NOT NULL DEFAULT 'created',
+                previous_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS bank_import_mappings (
+                account_id INTEGER PRIMARY KEY REFERENCES savings_accounts(id) ON DELETE CASCADE,
+                mapping_json TEXT NOT NULL DEFAULT '{}',
+                delimiter TEXT NOT NULL DEFAULT ';',
+                date_format TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS categorization_rules (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                pattern TEXT NOT NULL,
+                field TEXT NOT NULL DEFAULT 'any',
+                kind TEXT NOT NULL DEFAULT 'any',
+                category TEXT NOT NULL DEFAULT '',
+                member TEXT NOT NULL DEFAULT '',
+                origin TEXT NOT NULL DEFAULT '',
+                account_id INTEGER,
+                amount_min REAL,
+                amount_max REAL,
+                active INTEGER NOT NULL DEFAULT 1,
+                hits INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
@@ -1398,8 +1450,46 @@ def init_db() -> None:
             )""")
         db.execute("CREATE INDEX IF NOT EXISTS ix_milestones_account_date "
                    "ON account_balance_milestones(account_id, date, id)")
-        db.execute("CREATE INDEX IF NOT EXISTS ix_transactions_pointage "
+        db.execute("CREATE INDEX IF NOT EXISTS ix_transactions_pointage "
                    "ON transactions(pointage_status, account_id, date)")
+        # Import bancaire CSV (Lot 1, §6.2/§6.3/§8.5) : lots annulables,
+        # mapping mémorisé par compte, règles de catégorisation inspectables.
+        ensure_column(db, "transactions", "import_batch_id", "INTEGER")
+        db.executescript("""
+            CREATE TABLE IF NOT EXISTS bank_import_batches (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id INTEGER NOT NULL REFERENCES savings_accounts(id) ON DELETE CASCADE,
+                filename TEXT NOT NULL DEFAULT '', fingerprint TEXT NOT NULL DEFAULT '',
+                delimiter TEXT NOT NULL DEFAULT ';', mapping_json TEXT NOT NULL DEFAULT '{}',
+                status TEXT NOT NULL DEFAULT 'applied', lines_total INTEGER NOT NULL DEFAULT 0,
+                created_count INTEGER NOT NULL DEFAULT 0, ignored_count INTEGER NOT NULL DEFAULT 0,
+                merged_count INTEGER NOT NULL DEFAULT 0, transfer_count INTEGER NOT NULL DEFAULT 0,
+                recurrence_count INTEGER NOT NULL DEFAULT 0, milestone_id INTEGER,
+                note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                cancelled_at TEXT NOT NULL DEFAULT '');
+            CREATE TABLE IF NOT EXISTS bank_import_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                batch_id INTEGER NOT NULL REFERENCES bank_import_batches(id) ON DELETE CASCADE,
+                transaction_id INTEGER, action TEXT NOT NULL DEFAULT 'created',
+                previous_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS bank_import_mappings (
+                account_id INTEGER PRIMARY KEY REFERENCES savings_accounts(id) ON DELETE CASCADE,
+                mapping_json TEXT NOT NULL DEFAULT '{}', delimiter TEXT NOT NULL DEFAULT ';',
+                date_format TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS categorization_rules (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, pattern TEXT NOT NULL,
+                field TEXT NOT NULL DEFAULT 'any', kind TEXT NOT NULL DEFAULT 'any',
+                category TEXT NOT NULL DEFAULT '', member TEXT NOT NULL DEFAULT '',
+                origin TEXT NOT NULL DEFAULT '', account_id INTEGER,
+                amount_min REAL, amount_max REAL, active INTEGER NOT NULL DEFAULT 1,
+                hits INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        """)
+        db.execute("CREATE INDEX IF NOT EXISTS ix_bank_import_items_batch "
+                   "ON bank_import_items(batch_id)")
         ensure_column(db, "transactions", "validated", "INTEGER NOT NULL DEFAULT 1")
         ensure_column(db, "transactions", "imputation_month", "TEXT NOT NULL DEFAULT ''")
         ensure_column(db, "transactions", "next_month", "INTEGER NOT NULL DEFAULT 0")
@@ -7171,6 +7261,706 @@ def reopen_milestone(milestone_id: int):
             "SELECT * FROM account_balance_milestones WHERE id=?", (milestone_id,)).fetchone()
         result = _serialize_milestone(saved)
     return jsonify({**result, "released_count": released})
+
+
+# ---------------------------------------------------------------------------
+# Import bancaire CSV, file d'imports et règles de catégorisation
+# (Lot 1, §6.2/§6.3/§8.5)
+# ---------------------------------------------------------------------------
+# Patron d'import : dépôt du fichier -> aperçu ligne par ligne avec
+# propositions explicables -> validation humaine (ligne par ligne ou lot des
+# propositions sûres) -> écriture en un lot annulable, journalisé.
+# Aucune ligne n'entre sans validation. Les opérations importées arrivent
+# pointées (vues sur extrait), date réelle du relevé, pivot d'imputation
+# respecté. Le solde final du CSV ne propose qu'un jalon à confirmer,
+# jamais créé en silence. Règles de catégorisation explicites et
+# inspectables, jamais rétroactives sans aperçu.
+
+BANK_IMPORT_ACTIONS = ("create", "ignore", "merge", "transfer", "recurrence")
+RULE_FIELDS = ("any", "counterparty", "label", "communication")
+RULE_KINDS = ("any", "income", "expense")
+
+
+def _serialize_rule(row) -> dict:
+    item = dict(row)
+    item["active"] = int(item.get("active") or 0)
+    item["hits"] = int(item.get("hits") or 0)
+    return item
+
+
+def _rule_payload(db: sqlite3.Connection, data: dict) -> dict:
+    pattern = clean_text(data.get("pattern"), 160)
+    if len(pattern) < 2:
+        raise ValueError("Indiquez le texte à reconnaître (au moins 2 caractères), "
+                         "par exemple « Luminus ».")
+    field = clean_text(data.get("field"), 20).lower() or "any"
+    if field not in RULE_FIELDS:
+        raise ValueError("Choisissez où chercher le texte : contrepartie, libellé, "
+                         "communication ou partout.")
+    kind = clean_text(data.get("kind"), 20).lower() or "any"
+    if kind not in RULE_KINDS:
+        raise ValueError("Choisissez le type concerné : recette, dépense ou les deux.")
+    category = clean_text(data.get("category"), CATEGORY_NAME_MAX)
+    if category and kind in CATEGORY_KINDS:
+        known = _operation_categories(db)[kind]
+        match = next((name for name in known
+                      if _category_key(name) == _category_key(category)), None)
+        if match is None:
+            raise ValueError(f"Nature inconnue pour ce type : « {category} ». "
+                             "Créez-la d'abord dans Paramètres → Natures d'opération.")
+        category = match
+    account_id = _parse_account_id(data.get("account_id"), "Le compte de la règle n'est pas valide.")
+    if account_id is not None and not db.execute(
+            "SELECT 1 FROM savings_accounts WHERE id=? AND active=1", (account_id,)).fetchone():
+        raise ValueError("Le compte choisi pour la règle est introuvable.")
+    amounts = {}
+    for key in ("amount_min", "amount_max"):
+        raw = data.get(key)
+        if raw in (None, ""):
+            amounts[key] = None
+            continue
+        try:
+            amounts[key] = round(abs(float(raw)), 2)
+        except (TypeError, ValueError):
+            raise ValueError("La fourchette de montant de la règle n'est pas valide.")
+    if (amounts["amount_min"] is not None and amounts["amount_max"] is not None
+            and amounts["amount_min"] > amounts["amount_max"]):
+        raise ValueError("La fourchette de montant est inversée (minimum supérieur au maximum).")
+    if not category and not clean_text(data.get("member")) and not clean_text(data.get("origin")):
+        raise ValueError("La règle doit proposer au moins une nature, un membre ou une origine.")
+    return {
+        "pattern": pattern, "field": field, "kind": kind, "category": category,
+        "member": clean_text(data.get("member")), "origin": clean_text(data.get("origin")),
+        "account_id": account_id, "amount_min": amounts["amount_min"],
+        "amount_max": amounts["amount_max"],
+        "active": _flag(data.get("active", 1)),
+    }
+
+
+def _matching_rule(db: sqlite3.Connection, line: dict, kind: str, account_id: int):
+    """Première règle active qui reconnaît la ligne (ordre de création)."""
+    haystacks = {
+        "counterparty": bank_import.normalize_text(line.get("counterparty")),
+        "label": bank_import.normalize_text(line.get("label")),
+        "communication": bank_import.normalize_text(line.get("communication")),
+    }
+    haystacks["any"] = " ".join(haystacks.values())
+    amount = abs(float(line["amount"]))
+    for row in db.execute(
+            "SELECT * FROM categorization_rules WHERE active=1 ORDER BY id").fetchall():
+        if row["kind"] not in ("any", kind):
+            continue
+        if row["account_id"] is not None and int(row["account_id"]) != int(account_id):
+            continue
+        if row["amount_min"] is not None and amount < float(row["amount_min"]):
+            continue
+        if row["amount_max"] is not None and amount > float(row["amount_max"]):
+            continue
+        pattern = bank_import.normalize_text(row["pattern"])
+        if pattern and pattern in haystacks.get(row["field"], haystacks["any"]):
+            return row
+    return None
+
+
+@app.get("/api/categorization-rules")
+def list_categorization_rules():
+    with connect_db() as db:
+        rows = db.execute("SELECT * FROM categorization_rules ORDER BY id").fetchall()
+        accounts = _savings_account_map(db)
+    rules = []
+    for row in rows:
+        item = _serialize_rule(row)
+        account = accounts.get(item.get("account_id"))
+        item["account_name"] = account["name"] if account else ""
+        rules.append(item)
+    with connect_db() as db:
+        categories = _operation_categories(db)
+    return jsonify({"rules": rules, "categories": categories})
+
+
+@app.post("/api/categorization-rules")
+def create_categorization_rule():
+    data = request.get_json(silent=True) or {}
+    with connect_db() as db:
+        try:
+            fields = _rule_payload(db, data)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        cursor = db.execute(
+            "INSERT INTO categorization_rules(pattern, field, kind, category, member, origin, "
+            "account_id, amount_min, amount_max, active) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (fields["pattern"], fields["field"], fields["kind"], fields["category"],
+             fields["member"], fields["origin"], fields["account_id"],
+             fields["amount_min"], fields["amount_max"], fields["active"]))
+        saved = db.execute("SELECT * FROM categorization_rules WHERE id=?",
+                           (cursor.lastrowid,)).fetchone()
+        result = _serialize_rule(saved)
+    return jsonify(result), 201
+
+
+@app.put("/api/categorization-rules/<int:rule_id>")
+def update_categorization_rule(rule_id: int):
+    data = request.get_json(silent=True) or {}
+    with connect_db() as db:
+        existing = db.execute("SELECT * FROM categorization_rules WHERE id=?",
+                              (rule_id,)).fetchone()
+        if existing is None:
+            return jsonify(error="Règle de catégorisation introuvable."), 404
+        merged = {**dict(existing), **data}
+        try:
+            fields = _rule_payload(db, merged)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        db.execute(
+            "UPDATE categorization_rules SET pattern=?, field=?, kind=?, category=?, member=?, "
+            "origin=?, account_id=?, amount_min=?, amount_max=?, active=?, "
+            "updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            (fields["pattern"], fields["field"], fields["kind"], fields["category"],
+             fields["member"], fields["origin"], fields["account_id"],
+             fields["amount_min"], fields["amount_max"], fields["active"], rule_id))
+        saved = db.execute("SELECT * FROM categorization_rules WHERE id=?", (rule_id,)).fetchone()
+        result = _serialize_rule(saved)
+    return jsonify(result)
+
+
+@app.delete("/api/categorization-rules/<int:rule_id>")
+def delete_categorization_rule(rule_id: int):
+    with connect_db() as db:
+        cursor = db.execute("DELETE FROM categorization_rules WHERE id=?", (rule_id,))
+    if not cursor.rowcount:
+        return jsonify(error="Règle de catégorisation introuvable."), 404
+    return jsonify(ok=True)
+
+
+def _bank_import_account(db: sqlite3.Connection, raw_account_id) -> dict:
+    account_id = _parse_account_id(raw_account_id, "Choisissez le compte de cet import.")
+    if account_id is None:
+        raise ValueError("Choisissez le compte de cet import.")
+    row = db.execute(
+        "SELECT s.*, m.name AS member_name FROM savings_accounts s "
+        "LEFT JOIN members m ON m.id = s.member_id WHERE s.id=? AND s.active=1",
+        (account_id,)).fetchone()
+    if row is None:
+        raise ValueError("Le compte choisi pour l'import est introuvable.")
+    return dict(row)
+
+
+def _uploaded_csv():
+    file = request.files.get("file")
+    if not file or not file.filename:
+        raise ValueError("Sélectionnez le fichier CSV exporté par votre banque.")
+    if not file.filename.lower().endswith((".csv", ".txt")):
+        raise ValueError("Sélectionnez un fichier .csv (export de votre banque).")
+    content = file.read()
+    if not content:
+        raise ValueError("Le fichier CSV est vide.")
+    return file.filename, content
+
+
+def _bank_import_request(db: sqlite3.Connection):
+    """Lit fichier + compte + mapping de la requête (aperçu et écriture)."""
+    filename, content = _uploaded_csv()
+    account = _bank_import_account(db, request.form.get("account_id"))
+    mapping = None
+    raw_mapping = request.form.get("mapping")
+    if raw_mapping:
+        try:
+            mapping = json.loads(raw_mapping)
+        except ValueError:
+            raise ValueError("Le mapping des colonnes n'est pas lisible.")
+    delimiter = clean_text(request.form.get("delimiter"), 2)
+    if delimiter == "tab":
+        delimiter = "\t"
+    date_format = clean_text(request.form.get("date_format"), 20)
+    remembered = None
+    if mapping is None:
+        row = db.execute(
+            "SELECT * FROM bank_import_mappings WHERE account_id=?",
+            (account["id"],)).fetchone()
+        if row is not None:
+            try:
+                remembered = json.loads(row["mapping_json"] or "{}")
+            except ValueError:
+                remembered = None
+            if remembered:
+                mapping = remembered
+                delimiter = delimiter or row["delimiter"]
+                date_format = date_format or row["date_format"]
+    parsed = bank_import.parse_csv(content, delimiter=delimiter, mapping=mapping,
+                                   date_format=date_format)
+    parsed["filename"] = filename
+    parsed["mapping_remembered"] = bool(remembered)
+    return account, parsed
+
+
+def _duplicate_candidates(db: sqlite3.Connection, account_id: int, line: dict,
+                          kind: str, fingerprint: str) -> list[dict]:
+    """Doublons probables : même compte, montant exact, date ±3 jours, libellé proche."""
+    exact = db.execute("SELECT * FROM transactions WHERE source_key=?",
+                       (fingerprint,)).fetchone()
+    candidates = []
+    if exact is not None:
+        candidates.append({"transaction": exact, "exact": True,
+                           "reason": "Même empreinte d'import déjà présente "
+                                     "(compte, date, montant et libellé identiques)."})
+        return candidates
+    day = date.fromisoformat(line["date"])
+    rows = db.execute(
+        "SELECT * FROM transactions WHERE (account_id=? OR transfer_account_id=?) "
+        "AND ABS(amount)=? AND date BETWEEN ? AND ? ORDER BY date, id",
+        (account_id, account_id, abs(line["amount"]),
+         (day - timedelta(days=3)).isoformat(),
+         (day + timedelta(days=3)).isoformat())).fetchall()
+    line_text = bank_import.normalize_text(
+        f"{line.get('label') or ''} {line.get('counterparty') or ''}")
+    for row in rows:
+        if row["kind"] == "transfer":
+            signed = _signed_amount_for_account(row, account_id)
+            if round(signed, 2) != round(line["amount"], 2):
+                continue
+        elif row["kind"] != kind:
+            continue
+        row_text = bank_import.normalize_text(f"{row['label']} {row['origin']}")
+        shared = set(line_text.split()) & set(row_text.split())
+        meaningful = {token for token in shared if len(token) >= 4}
+        if meaningful or row["date"] == line["date"]:
+            candidates.append({
+                "transaction": row, "exact": False,
+                "reason": (f"Même montant sur ce compte à "
+                           f"{abs((date.fromisoformat(row['date']) - day).days)} jour(s) "
+                           "d'écart, libellé proche."),
+            })
+    return candidates
+
+
+def _recurrence_candidate(db: sqlite3.Connection, account_id: int, line: dict,
+                          kind: str):
+    """Occurrence récurrente en attente qui correspond à la ligne bancaire."""
+    rows = db.execute(
+        "SELECT * FROM transactions WHERE validated=0 AND recurring_id IS NOT NULL "
+        "AND account_id=? AND kind=? AND ABS(amount)=? ORDER BY date, id",
+        (account_id, kind, abs(line["amount"]))).fetchall()
+    line_text = bank_import.normalize_text(
+        f"{line.get('label') or ''} {line.get('counterparty') or ''}")
+    day = date.fromisoformat(line["date"])
+    for row in rows:
+        if abs((date.fromisoformat(row["date"]) - day).days) > 31:
+            continue
+        row_text = bank_import.normalize_text(f"{row['label']} {row['origin']}")
+        shared = {token for token in set(line_text.split()) & set(row_text.split())
+                  if len(token) >= 4}
+        if shared:
+            return row
+    return None
+
+
+def _transfer_candidate(db: sqlite3.Connection, account: dict, line: dict):
+    """Autre compte du foyer reconnu par l'IBAN de la contrepartie."""
+    iban = re.sub(r"\s+", "", line.get("counterparty_account") or "").upper()
+    if not iban:
+        return None
+    for row in db.execute(
+            "SELECT * FROM savings_accounts WHERE active=1 AND id<>? "
+            "AND trim(account_number)<>''", (account["id"],)).fetchall():
+        if re.sub(r"\s+", "", row["account_number"] or "").upper() == iban:
+            return dict(row)
+    return None
+
+
+def _bank_import_proposals(db: sqlite3.Connection, account: dict, parsed: dict) -> list[dict]:
+    proposals = []
+    categories = _operation_categories(db)
+    for line in parsed["lines"]:
+        kind = "income" if line["amount"] > 0 else "expense"
+        fingerprint = bank_import.line_fingerprint(account["id"], line)
+        rule = _matching_rule(db, line, kind, account["id"])
+        label = (line["counterparty"] or line["label"] or "Opération bancaire")[:160]
+        origin = line["counterparty"] or ""
+        category = "À classer"
+        member = account.get("member_name") or ""
+        rule_info = None
+        if rule is not None:
+            if rule["category"]:
+                category = rule["category"]
+            if rule["member"]:
+                member = rule["member"]
+            if rule["origin"]:
+                origin = rule["origin"]
+            rule_info = {"id": rule["id"], "pattern": rule["pattern"],
+                         "category": rule["category"], "member": rule["member"],
+                         "origin": rule["origin"], "hits": int(rule["hits"] or 0)}
+        duplicates = _duplicate_candidates(db, account["id"], line, kind, fingerprint)
+        transfer = _transfer_candidate(db, account, line)
+        recurrence = None if duplicates and duplicates[0]["exact"] else \
+            _recurrence_candidate(db, account["id"], line, kind)
+        if duplicates and duplicates[0]["exact"]:
+            action, explanation = "ignore", duplicates[0]["reason"]
+        elif transfer is not None:
+            action = "transfer"
+            explanation = (f"IBAN de la contrepartie reconnu : compte du foyer "
+                           f"« {transfer['name']} ». Transfert interne proposé, "
+                           "hors recettes et dépenses du ménage.")
+        elif recurrence is not None:
+            action = "recurrence"
+            explanation = (f"Occurrence récurrente en attente « {recurrence['label']} » "
+                           f"du {recurrence['date']} : la valider avec la date du relevé "
+                           "plutôt que créer une seconde ligne.")
+        elif duplicates:
+            action, explanation = "merge", duplicates[0]["reason"]
+        else:
+            action = "create"
+            explanation = ("Nouvelle opération, aucune ligne proche sur ce compte."
+                           if category != "À classer" else
+                           "Nouvelle opération, nature à classer (aucune règle ne la reconnaît).")
+        duplicate_info = None
+        if duplicates:
+            tx = duplicates[0]["transaction"]
+            duplicate_info = {
+                "id": tx["id"], "date": tx["date"], "label": tx["label"],
+                "kind": tx["kind"], "amount": round(float(tx["amount"] or 0), 2),
+                "validated": int(tx["validated"] or 0),
+                "pointage_status": _pointage_status(tx),
+                "exact": duplicates[0]["exact"],
+            }
+        proposals.append({
+            "row": line["row"], "date": line["date"], "amount": line["amount"],
+            "kind": kind, "label": label, "origin": origin, "member": member,
+            "category": category, "categories": categories.get(kind, ["À classer"]),
+            "counterparty": line["counterparty"],
+            "counterparty_account": line["counterparty_account"],
+            "communication": line["communication"], "balance": line["balance"],
+            "bank_label": line["label"], "fingerprint": fingerprint,
+            "action": action, "explanation": explanation,
+            "safe": action == "create" and category != "À classer",
+            "duplicate": duplicate_info,
+            "transfer_account": ({"id": transfer["id"], "name": transfer["name"]}
+                                 if transfer else None),
+            "recurrence": ({"id": recurrence["id"], "label": recurrence["label"],
+                            "date": recurrence["date"],
+                            "amount": round(float(recurrence["amount"] or 0), 2)}
+                           if recurrence else None),
+            "rule": rule_info,
+        })
+    return proposals
+
+
+def _bank_import_preview_payload(db: sqlite3.Connection, account: dict, parsed: dict) -> dict:
+    proposals = _bank_import_proposals(db, account, parsed)
+    counts = {action: sum(1 for item in proposals if item["action"] == action)
+              for action in BANK_IMPORT_ACTIONS}
+    proposed_milestone = None
+    if parsed["final_balance"] is not None:
+        proposed_milestone = {
+            "date": parsed["final_balance_date"], "bank_balance": parsed["final_balance"],
+            "source": "import",
+            "note": f"Solde final du CSV {parsed['filename']}",
+            "explanation": ("Solde porté par le fichier : jalon proposé seulement, "
+                            "à confirmer par vous, jamais créé en silence."),
+        }
+    return {
+        "filename": parsed["filename"], "fingerprint": parsed["fingerprint"],
+        "account": {"id": account["id"], "name": account["name"],
+                    "bank": account.get("bank") or ""},
+        "headers": parsed["headers"], "delimiter": parsed["delimiter"],
+        "date_format": parsed["date_format"], "mapping": parsed["mapping"],
+        "mapping_fields": bank_import.MAPPING_FIELDS,
+        "mapping_remembered": parsed["mapping_remembered"],
+        "proposals": proposals, "counts": counts,
+        "safe_count": sum(1 for item in proposals if item["safe"]),
+        "errors": parsed["errors"], "proposed_milestone": proposed_milestone,
+        "demo_readonly": _demo_mode(),
+    }
+
+
+@app.post("/api/bank-import/preview")
+def bank_import_preview():
+    """Aperçu d'import CSV : aucune écriture, propositions explicables.
+
+    Autorisé en démo (aperçu seulement) : l'écriture reste refusée par la
+    garde lecture seule.
+    """
+    try:
+        with connect_db() as db:
+            account, parsed = _bank_import_request(db)
+            payload = _bank_import_preview_payload(db, account, parsed)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    return jsonify(payload)
+
+
+def _serialize_import_batch(row, account_name: str = "") -> dict:
+    item = dict(row)
+    item.pop("mapping_json", None)
+    item["account_name"] = account_name
+    return item
+
+
+@app.get("/api/bank-import/batches")
+def bank_import_batches():
+    """Journal des imports : fichier, compte, compteurs, annulation."""
+    with connect_db() as db:
+        rows = db.execute(
+            "SELECT b.*, s.name AS account_name FROM bank_import_batches b "
+            "LEFT JOIN savings_accounts s ON s.id = b.account_id "
+            "ORDER BY b.id DESC LIMIT 100").fetchall()
+        rules = [_serialize_rule(row) for row in db.execute(
+            "SELECT * FROM categorization_rules ORDER BY id").fetchall()]
+    return jsonify({
+        "batches": [_serialize_import_batch(row, row["account_name"] or "") for row in rows],
+        "rules": rules,
+    })
+
+
+@app.post("/api/bank-import/commit")
+def bank_import_commit():
+    """Écriture de l'import validé : un lot journalisé, annulable en bloc."""
+    try:
+        decisions_raw = request.form.get("decisions") or "[]"
+        decisions = json.loads(decisions_raw)
+        if not isinstance(decisions, list):
+            raise ValueError("Les décisions de l'aperçu ne sont pas lisibles.")
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    decision_by_row = {}
+    for decision in decisions:
+        if isinstance(decision, dict) and decision.get("row") is not None:
+            decision_by_row[int(decision["row"])] = decision
+    create_milestone = request.form.get("create_milestone") in ("1", "true", "on")
+    try:
+        with connect_db() as db:
+            account, parsed = _bank_import_request(db)
+            proposals = {item["row"]: item
+                         for item in _bank_import_proposals(db, account, parsed)}
+            pivot_day = _pivot_day(db)
+            cursor = db.execute(
+                "INSERT INTO bank_import_batches(account_id, filename, fingerprint, delimiter, "
+                "mapping_json, lines_total) VALUES(?, ?, ?, ?, ?, ?)",
+                (account["id"], parsed["filename"], parsed["fingerprint"],
+                 parsed["delimiter"], json.dumps(parsed["mapping"]),
+                 len(parsed["lines"])))
+            batch_id = cursor.lastrowid
+            counts = {action: 0 for action in BANK_IMPORT_ACTIONS}
+            for row_number, proposal in proposals.items():
+                decision = decision_by_row.get(row_number) or {}
+                action = clean_text(decision.get("action"), 20).lower() or "ignore"
+                if action not in BANK_IMPORT_ACTIONS:
+                    action = "ignore"
+                counts[action] += 1
+                if action == "ignore":
+                    continue
+                label = clean_text(decision.get("label"), 160) or proposal["label"]
+                origin = clean_text(decision.get("origin")) or proposal["origin"]
+                member = clean_text(decision.get("member")) or proposal["member"]
+                category = clean_text(decision.get("category"), CATEGORY_NAME_MAX) \
+                    or proposal["category"]
+                amount = abs(proposal["amount"])
+                imputation_month = _imputation_month(proposal["date"], pivot_day)
+                validated = _transaction_starts_pending(db, imputation_month, 0)
+                notes = clean_text(proposal["communication"], 500)
+                if action == "create":
+                    existing = db.execute(
+                        "SELECT id FROM transactions WHERE source_key=?",
+                        (proposal["fingerprint"],)).fetchone()
+                    if existing is not None:
+                        counts["create"] -= 1
+                        counts["ignore"] += 1
+                        continue
+                    cursor = db.execute(
+                        "INSERT INTO transactions(date, kind, label, origin, member, amount, "
+                        "notes, source_key, account_id, validated, imputation_month, "
+                        "pointage_status, pointed_at, import_batch_id) "
+                        "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pointee', CURRENT_TIMESTAMP, ?)",
+                        (proposal["date"], proposal["kind"], label, origin, member, amount,
+                         notes, proposal["fingerprint"], account["id"], validated,
+                         imputation_month, batch_id))
+                    db.execute(
+                        "INSERT INTO allocations(transaction_id, category, amount) VALUES(?, ?, ?)",
+                        (cursor.lastrowid, category, amount))
+                    db.execute(
+                        "INSERT INTO bank_import_items(batch_id, transaction_id, action) "
+                        "VALUES(?, ?, 'created')", (batch_id, cursor.lastrowid))
+                elif action == "transfer":
+                    transfer_id = _parse_account_id(
+                        decision.get("transfer_account_id")
+                        or (proposal["transfer_account"] or {}).get("id"),
+                        "Choisissez le compte du transfert interne.")
+                    if transfer_id is None or transfer_id == account["id"] or not db.execute(
+                            "SELECT 1 FROM savings_accounts WHERE id=? AND active=1",
+                            (transfer_id,)).fetchone():
+                        raise ValueError("Le compte du transfert interne est introuvable.")
+                    if proposal["amount"] < 0:
+                        from_account, to_account = account["id"], transfer_id
+                    else:
+                        from_account, to_account = transfer_id, account["id"]
+                    cursor = db.execute(
+                        "INSERT INTO transactions(date, kind, label, origin, member, amount, "
+                        "notes, source_key, account_id, transfer_account_id, validated, "
+                        "imputation_month, pointage_status, pointed_at, import_batch_id) "
+                        "VALUES(?, 'transfer', ?, '', ?, ?, ?, ?, ?, ?, ?, ?, 'pointee', "
+                        "CURRENT_TIMESTAMP, ?)",
+                        (proposal["date"], label, member, amount, notes,
+                         proposal["fingerprint"], from_account, to_account, validated,
+                         imputation_month, batch_id))
+                    if validated == 1:
+                        _apply_transfer_balances(db, from_account, to_account, amount, sign=1)
+                    db.execute(
+                        "INSERT INTO bank_import_items(batch_id, transaction_id, action, "
+                        "previous_json) VALUES(?, ?, 'transfer_created', ?)",
+                        (batch_id, cursor.lastrowid,
+                         json.dumps({"validated": validated,
+                                     "from_account": from_account,
+                                     "to_account": to_account, "amount": amount})))
+                elif action in ("merge", "recurrence"):
+                    candidate = proposal["duplicate"] if action == "merge" \
+                        else proposal["recurrence"]
+                    target_id = _parse_account_id(
+                        decision.get("transaction_id") or (candidate or {}).get("id"),
+                        "Choisissez l'opération à fusionner.")
+                    target = db.execute("SELECT * FROM transactions WHERE id=?",
+                                        (target_id,)).fetchone() if target_id else None
+                    if target is None:
+                        raise ValueError("L'opération à fusionner est introuvable.")
+                    if _pointage_status(target) == "rapprochee":
+                        raise ValueError(
+                            "Opération rapprochée : rouvrez d'abord le jalon confirmé "
+                            "avant de fusionner cette ligne d'import.")
+                    previous = {
+                        "date": target["date"], "validated": int(target["validated"] or 0),
+                        "pointage_status": _pointage_status(target),
+                        "source_key": target["source_key"], "origin": target["origin"],
+                        "member": target["member"], "notes": target["notes"],
+                        "imputation_month": target["imputation_month"],
+                    }
+                    new_date = proposal["date"] if action == "recurrence" else target["date"]
+                    db.execute(
+                        "UPDATE transactions SET date=?, validated=1, "
+                        "pointage_status='pointee', pointed_at=CURRENT_TIMESTAMP, "
+                        "source_key=COALESCE(source_key, ?), "
+                        "origin=CASE WHEN trim(origin)='' THEN ? ELSE origin END, "
+                        "member=CASE WHEN trim(member)='' THEN ? ELSE member END, "
+                        "notes=CASE WHEN trim(notes)='' THEN ? ELSE notes END, "
+                        "imputation_month=? WHERE id=?",
+                        (new_date, proposal["fingerprint"], origin, member, notes,
+                         _imputation_month(new_date, pivot_day), target_id))
+                    db.execute(
+                        "INSERT INTO bank_import_items(batch_id, transaction_id, action, "
+                        "previous_json) VALUES(?, ?, ?, ?)",
+                        (batch_id, target_id,
+                         "merged" if action == "merge" else "recurrence_validated",
+                         json.dumps(previous)))
+                if proposal["rule"] and action in ("create", "transfer"):
+                    db.execute("UPDATE categorization_rules SET hits=hits+1 WHERE id=?",
+                               (proposal["rule"]["id"],))
+            milestone_id = None
+            if create_milestone and parsed["final_balance"] is not None:
+                cursor = db.execute(
+                    "INSERT INTO account_balance_milestones(account_id, date, bank_balance, "
+                    "source, note) VALUES(?, ?, ?, 'import', ?)",
+                    (account["id"], parsed["final_balance_date"], parsed["final_balance"],
+                     f"Solde final du CSV {parsed['filename']} (lot d'import n°{batch_id})"))
+                milestone_id = cursor.lastrowid
+            db.execute(
+                "UPDATE bank_import_batches SET created_count=?, ignored_count=?, "
+                "merged_count=?, transfer_count=?, recurrence_count=?, milestone_id=? "
+                "WHERE id=?",
+                (counts["create"], counts["ignore"], counts["merge"], counts["transfer"],
+                 counts["recurrence"], milestone_id, batch_id))
+            # Mapping mémorisé par compte pour le prochain export de cette banque.
+            db.execute(
+                "INSERT INTO bank_import_mappings(account_id, mapping_json, delimiter, "
+                "date_format, updated_at) VALUES(?, ?, ?, ?, CURRENT_TIMESTAMP) "
+                "ON CONFLICT(account_id) DO UPDATE SET mapping_json=excluded.mapping_json, "
+                "delimiter=excluded.delimiter, date_format=excluded.date_format, "
+                "updated_at=CURRENT_TIMESTAMP",
+                (account["id"], json.dumps(parsed["mapping"]), parsed["delimiter"],
+                 parsed["date_format"]))
+            batch = db.execute("SELECT * FROM bank_import_batches WHERE id=?",
+                               (batch_id,)).fetchone()
+            result = _serialize_import_batch(batch, account["name"])
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    return jsonify({"ok": True, "batch": result, "counts": counts,
+                    "milestone_id": milestone_id}), 201
+
+
+@app.post("/api/bank-import/batches/<int:batch_id>/cancel")
+def bank_import_cancel(batch_id: int):
+    """Annule un lot d'import en bloc : créées supprimées, fusionnées restaurées."""
+    data = request.get_json(silent=True) or {}
+    if data.get("confirm") not in (True, 1, "1", "true", "on"):
+        return jsonify({
+            "error": "Annuler ce lot d'import en bloc ? Les opérations créées seront "
+                     "supprimées et les opérations fusionnées restaurées.",
+            "requires_confirmation": True}), 409
+    with connect_db() as db:
+        batch = db.execute("SELECT * FROM bank_import_batches WHERE id=?",
+                           (batch_id,)).fetchone()
+        if batch is None:
+            return jsonify(error="Lot d'import introuvable."), 404
+        if batch["status"] == "cancelled":
+            return jsonify(error="Ce lot d'import est déjà annulé."), 409
+        if batch["milestone_id"]:
+            milestone = db.execute(
+                "SELECT * FROM account_balance_milestones WHERE id=?",
+                (batch["milestone_id"],)).fetchone()
+            if milestone is not None and int(milestone["confirmed"] or 0) == 1:
+                return jsonify(error="Le jalon créé par cet import est confirmé : "
+                                     "rouvrez-le d'abord (Comptes → Rapprochement) "
+                                     "avant d'annuler le lot."), 409
+        items = db.execute(
+            "SELECT * FROM bank_import_items WHERE batch_id=? ORDER BY id DESC",
+            (batch_id,)).fetchall()
+        for item in items:
+            tx = db.execute("SELECT * FROM transactions WHERE id=?",
+                            (item["transaction_id"],)).fetchone()
+            if tx is not None and _pointage_status(tx) == "rapprochee":
+                return jsonify(error="Une opération de ce lot est rapprochée dans un "
+                                     "jalon confirmé : rouvrez ce jalon avant "
+                                     "d'annuler le lot."), 409
+        removed = restored = 0
+        for item in items:
+            tx = db.execute("SELECT * FROM transactions WHERE id=?",
+                            (item["transaction_id"],)).fetchone()
+            if tx is None:
+                continue
+            try:
+                previous = json.loads(item["previous_json"] or "{}")
+            except ValueError:
+                previous = {}
+            if item["action"] in ("created", "transfer_created"):
+                if tx["kind"] == "transfer" and int(tx["validated"] or 0) == 1:
+                    _apply_transfer_balances(db, tx["account_id"],
+                                             tx["transfer_account_id"],
+                                             tx["amount"], sign=-1)
+                db.execute("DELETE FROM transactions WHERE id=?", (tx["id"],))
+                removed += 1
+            elif item["action"] in ("merged", "recurrence_validated"):
+                db.execute(
+                    "UPDATE transactions SET date=?, validated=?, pointage_status=?, "
+                    "pointed_at=CASE WHEN ?='pointee' THEN pointed_at ELSE '' END, "
+                    "source_key=?, origin=?, member=?, notes=?, imputation_month=? "
+                    "WHERE id=?",
+                    (previous.get("date") or tx["date"],
+                     int(previous.get("validated") or 0),
+                     previous.get("pointage_status") or "saisie",
+                     previous.get("pointage_status") or "saisie",
+                     previous.get("source_key"), previous.get("origin") or "",
+                     previous.get("member") or "", previous.get("notes") or "",
+                     previous.get("imputation_month") or tx["imputation_month"],
+                     tx["id"]))
+                restored += 1
+        if batch["milestone_id"]:
+            db.execute("DELETE FROM account_balance_milestones WHERE id=? AND confirmed=0",
+                       (batch["milestone_id"],))
+        db.execute(
+            "UPDATE bank_import_batches SET status='cancelled', "
+            "cancelled_at=CURRENT_TIMESTAMP WHERE id=?", (batch_id,))
+        saved = db.execute("SELECT * FROM bank_import_batches WHERE id=?",
+                           (batch_id,)).fetchone()
+        account = db.execute("SELECT name FROM savings_accounts WHERE id=?",
+                             (batch["account_id"],)).fetchone()
+        result = _serialize_import_batch(saved, account["name"] if account else "")
+    return jsonify({"ok": True, "batch": result, "removed": removed, "restored": restored})
 
 
 def _property_number(value, label: str, maximum: float | None = None, allow_zero: bool = False) -> float | None:
@@ -13644,7 +14434,7 @@ def _auth_guard():
     # l’invité ne peut ni créer, ni modifier, ni supprimer, ni importer, ni envoyer.
     # Seules la connexion invitée et la déconnexion traversent cette garde.
     if _demo_mode() and request.method not in ("GET", "HEAD", "OPTIONS"):
-        if request.endpoint in ("auth_demo", "auth_logout",
+        if request.endpoint in ("auth_demo", "auth_logout", "bank_import_preview",
                                 "milow.milow_ask", "milow.milow_export_pdf"):
             return None
         if request.path.startswith("/api/"):

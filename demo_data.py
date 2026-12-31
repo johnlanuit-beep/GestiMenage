@@ -25,10 +25,12 @@ import json
 import sqlite3
 from datetime import date, timedelta
 
-DEMO_SEED_VERSION = 9
+DEMO_SEED_VERSION = 10
 
 TABLES_TO_CLEAR = (
-    "allocations", "transactions", "account_balance_milestones", "recurring", "month_balances",
+    "bank_import_items", "bank_import_batches", "bank_import_mappings",
+    "categorization_rules", "allocations", "transactions",
+    "account_balance_milestones", "recurring", "month_balances",
     "rent_payments", "rent_year_archives", "property_tenancies", "property_owners", "properties",
     "loan_payments", "loans", "project_links", "project_events", "project_steps",
     "household_projects", "trips", "health_records", "health_practitioners", "household_pets",
@@ -853,6 +855,27 @@ def seed_demo(conn: sqlite3.Connection, today: date | None = None) -> dict:
         "WHERE account_id=? AND validated=1 AND date>? AND date<=?",
         (pointed_limit.isoformat(), operations, milestone_date.isoformat(),
          pointed_limit.isoformat()))
+
+    # ---- Import bancaire CSV fictif (journal + règle) -------------------
+    # La démo reste en lecture seule : l'aperçu d'import y est possible,
+    # l'écriture refusée. Le journal montre un lot fictif déjà appliqué et
+    # une règle de catégorisation inspectable.
+    try:
+        _insert(conn, "categorization_rules", pattern="Luminus", field="counterparty",
+                kind="expense", category="Énergie", member="", origin="Luminus",
+                account_id=None, amount_min=None, amount_max=None, active=1, hits=12)
+        _insert(conn, "categorization_rules", pattern="Solidaris", field="any",
+                kind="expense", category="Santé", member="", origin="Solidaris",
+                account_id=None, amount_min=None, amount_max=None, active=1, hits=6)
+        _insert(conn, "bank_import_batches", account_id=operations,
+                filename="extrait-fictif.csv", fingerprint="demo",
+                delimiter=";", mapping_json="{}", status="applied",
+                lines_total=24, created_count=18, ignored_count=3,
+                merged_count=2, transfer_count=1, recurrence_count=0,
+                milestone_id=milestone_id,
+                note="Lot fictif de démonstration.")
+    except Exception:
+        pass
 
     # Récurrences (modèles) : elles ne sont pas générées, elles servent de bibliothèque.
     for kind, label, category, origin, member, amount, day_number, auto, notes in (
