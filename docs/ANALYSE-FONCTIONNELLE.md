@@ -71,9 +71,9 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Indicateur | Valeur |
 | --- | --- |
 | Écrans de l’application | 18 |
-| Routes HTTP / API | 190 |
-| Tables SQL | 31 |
-| Colonnes SQL | 420 |
+| Routes HTTP / API | 198 |
+| Tables SQL | 35 |
+| Colonnes SQL | 463 |
 | Natures par défaut | 27 (9 recettes, 18 dépenses) |
 | Modèles de courriers de location | 4 |
 | Variables de courriers | 20 |
@@ -82,7 +82,7 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Ligne de paiement proposée avant l’échéance | 3 jours ouvrables |
 | Base par défaut de l’indice santé | 2013 |
 | Durée maximale d’un renting | 60 mois |
-| Lignes de code | `app.py` : 14768 · `static/js/app.js` : 13315 · `templates/index.html` : 2034 · `static/css/app.css` : 2550 · `tests/` : 8514 |
+| Lignes de code | `app.py` : 15559 · `static/js/app.js` : 13704 · `templates/index.html` : 2072 · `static/css/app.css` : 2574 · `tests/` : 8514 |
 <!-- AUTO:CONSTATS:END -->
 
 ## 2. Glossaire
@@ -441,6 +441,18 @@ Première livraison du Lot 1 « Confiance dans les chiffres » (audit expert du 
 - **Deux lectures qui coexistent** : le solde budgétaire global au pivot (montant sur compte du bilan mensuel, §5.2.7) reste inchangé et n'est jamais additionné au rapprochement par compte. Pointer ne change ni les totaux ni le **prévisionnel fin de mois** (invariant testé).
 - **Contrôles v1** affichés sobrement dans l'écran Comptes : compte sans jalon depuis plus de 60 jours, écart de rapprochement non nul, opération sans compte, solde négatif sur un compte d'épargne.
 - **Migration douce** : les opérations existantes arrivent en « saisie », aucun jalon n'est inventé, aucun solde n'est modifié. Démo lecture seule : seed fictif avec opérations pointées/rapprochées, un jalon confirmé et un écart de 37,42 €. Milow répond en lecture sur l'état de pointage et l'écart d'un compte.
+
+#### 5.2.10 Import bancaire CSV, file d'imports et règles de catégorisation
+
+Deuxième livraison du Lot 1 « Confiance dans les chiffres » (audit expert du 31/12/2026, §6.2, §6.3 et §8.5) : fichiers, pas d'agrégation bancaire automatique.
+
+- **Parsing belge** (`bank_import.py`, pur, sans base) : séparateur point-virgule/virgule/tabulation détecté, virgule décimale et milliers, dates jj/mm/aaaa et variantes, en-têtes FR/NL/EN, montant signé ou colonnes débit/crédit séparées, solde après opération quand présent, encodages UTF-8 et Windows-1252.
+- **Mapping de colonnes mémorisé par compte** (`bank_import_mappings` : date, montant, débit, crédit, libellé, contrepartie, IBAN contrepartie, communication, solde), détecté au premier import, corrigeable dans l'aperçu, relu ensuite directement.
+- **Aperçu ligne par ligne avant toute écriture** (`POST /api/bank-import/preview`, autorisé en démo en lecture seule) : propositions explicables — **nouvelle opération**, **doublon exact** (empreinte `source_key` compte+date+montant+libellé normalisé, proposé en ignorer), **doublon proche** (même compte, montant exact, date ±3 jours, libellé proche, proposé en fusion garder la plus riche), **transfert interne** (IBAN de la contrepartie = autre compte du foyer), **récurrence en attente** reconnue (validée avec la date du relevé plutôt que créer une seconde ligne). Validation humaine ligne par ligne ou lot des propositions sûres (nouvelles déjà classées).
+- **Écriture en lot journalisé annulable** (`bank_import_batches`, `bank_import_items`) : opérations importées **pointées**, date réelle du relevé, pivot d'imputation respecté, `import_batch_id` tracé. Annulation en bloc avec confirmation : créées supprimées (effet transfert inversé), fusionnées et récurrences restaurées dans leur état précédent ; lot bloqué si une opération est rapprochée ou si le jalon créé est confirmé. Journal visible dans Comptes (fichier, compte, compteurs créées/fusionnées/transferts/récurrences/ignorées).
+- **Jalon de solde proposé** si le CSV porte un solde final : créé seulement si l'utilisateur coche la case, non confirmé, source import, à confirmer dans Rapprochement. Jamais créé en silence.
+- **Règles de catégorisation** (`categorization_rules`, Paramètres et « Toujours classer ainsi » depuis l'aperçu) : texte reconnu dans contrepartie/libellé/communication/partout, type et fourchette de montant et compte optionnels, nature/membre/origine proposés, compteur d'applications, désactivation, suppression. Explicites et inspectables, jamais rétroactives sans aperçu.
+- **Démo lecture seule** : aperçu d'import possible, écriture et règles refusées (403) ; seed fictif avec lot journalisé et deux règles. Isolation par foyer : tables dans la base du foyer, comme le reste du cœur.
 
 ### 5.3 Récurrences
 
@@ -1289,8 +1301,12 @@ La base SQLite est créée et migrée automatiquement au démarrage (`init_db`) 
 | `property_owners` | Copropriétaires d’un bien (N—N membres / biens) | `id`, `property_id`, `member_id` | property_id → properties; member_id → members; id : clé primaire; unicité (property_id, member_id) |
 | `property_tenancies` | Baux et locataires (actuels et historique) | `id`, `property_id`, `status`, `first_name`, `last_name`, `birth_date`, `marital_status`, `household_json`, `start_date`, `confidence`, `comment`, `manager_type`, `agency_name`, `agency_contact`, `agency_phone`, `agency_email`, `agency_address`, `tenant_email`, `tenant_phone`, `rent_due_day`, `rent_payable`, `rent_base`, `index_base`, `index_current`, `index_month`, `auto_index`, `deposit_amount`, `deposit_type`, `deposit_date`, `end_date`, `end_reason`, `end_comment`, `created_at`, `updated_at` | property_id → properties; id : clé primaire |
 | `recurring` | Modèles de récurrences (mensuelles ou ponctuelles) | `id`, `kind`, `label`, `category`, `origin`, `member`, `amount`, `cadence`, `day`, `auto`, `account_id`, `active`, `created_at`, `notes`, `allocations_json`, `source_transaction_id`, `once_date` | id : clé primaire |
-| `transactions` | Opérations (recettes, dépenses, transferts internes) | `id`, `date`, `kind`, `label`, `origin`, `member`, `amount`, `notes`, `recurring_id`, `source_key`, `account_id`, `transfer_account_id`, `validated`, `imputation_month`, `next_month`, `pointage_status`, `pointage_milestone_id`, `pointed_at`, `created_at` | recurring_id → recurring; id : clé primaire; source_key unique |
+| `transactions` | Opérations (recettes, dépenses, transferts internes) | `id`, `date`, `kind`, `label`, `origin`, `member`, `amount`, `notes`, `recurring_id`, `source_key`, `account_id`, `transfer_account_id`, `validated`, `imputation_month`, `next_month`, `pointage_status`, `pointage_milestone_id`, `pointed_at`, `import_batch_id`, `created_at` | recurring_id → recurring; id : clé primaire; source_key unique |
 | `account_balance_milestones` | Table du modèle (à documenter) | `id`, `account_id`, `date`, `bank_balance`, `source`, `note`, `confirmed`, `confirmed_at`, `created_at`, `updated_at` | account_id → savings_accounts; id : clé primaire |
+| `bank_import_batches` | Table du modèle (à documenter) | `id`, `account_id`, `filename`, `fingerprint`, `delimiter`, `mapping_json`, `status`, `lines_total`, `created_count`, `ignored_count`, `merged_count`, `transfer_count`, `recurrence_count`, `milestone_id`, `note`, `created_at`, `cancelled_at` | account_id → savings_accounts; id : clé primaire |
+| `bank_import_items` | Table du modèle (à documenter) | `id`, `batch_id`, `transaction_id`, `action`, `previous_json`, `created_at` | batch_id → bank_import_batches; id : clé primaire |
+| `bank_import_mappings` | Table du modèle (à documenter) | `account_id`, `mapping_json`, `delimiter`, `date_format`, `updated_at` | account_id → savings_accounts; account_id : clé primaire |
+| `categorization_rules` | Table du modèle (à documenter) | `id`, `pattern`, `field`, `kind`, `category`, `member`, `origin`, `account_id`, `amount_min`, `amount_max`, `active`, `hits`, `created_at`, `updated_at` | id : clé primaire |
 | `allocations` | Ventilation des opérations par nature | `id`, `transaction_id`, `category`, `amount` | transaction_id → transactions; id : clé primaire |
 | `month_balances` | Montant sur compte au 1er de chaque mois | `id`, `year`, `month`, `opening_balance`, `updated_at` | id : clé primaire; unicité (year, month) |
 | `app_settings` | Réglages clé/valeur de l’application | `key`, `value`, `updated_at` | key : clé primaire |
@@ -1655,6 +1671,14 @@ Toutes les routes renvoient du JSON, sauf `/` et `/login` (HTML) et les redirect
 | `DELETE` | `/api/milestones/<int:milestone_id>` | `delete_milestone` | Supprime un élément |
 | `POST` | `/api/milestones/<int:milestone_id>/confirm` | `confirm_milestone` | Point d’entrée API |
 | `POST` | `/api/milestones/<int:milestone_id>/reopen` | `reopen_milestone` | Réouverture d'un jalon confirmé, confirmation explicite exigée. |
+| `GET` | `/api/categorization-rules` | `list_categorization_rules` | Liste les éléments |
+| `POST` | `/api/categorization-rules` | `create_categorization_rule` | Crée un élément |
+| `PUT` | `/api/categorization-rules/<int:rule_id>` | `update_categorization_rule` | Met à jour un élément |
+| `DELETE` | `/api/categorization-rules/<int:rule_id>` | `delete_categorization_rule` | Supprime un élément |
+| `POST` | `/api/bank-import/preview` | `bank_import_preview` | Aperçu d'import CSV : aucune écriture, propositions explicables. |
+| `GET` | `/api/bank-import/batches` | `bank_import_batches` | Journal des imports : fichier, compte, compteurs, annulation. |
+| `POST` | `/api/bank-import/commit` | `bank_import_commit` | Écriture de l'import validé : un lot journalisé, annulable en bloc. |
+| `POST` | `/api/bank-import/batches/<int:batch_id>/cancel` | `bank_import_cancel` | Annule un lot d'import en bloc : créées supprimées, fusionnées restaurées. |
 <!-- AUTO:ROUTES:END -->
 
 ### 8.2 Conventions de réponse

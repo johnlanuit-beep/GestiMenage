@@ -2548,3 +2548,27 @@ button.reconciliation-tile:hover{border-color:#9fc7ae}
   .milestone-form{margin:14px;grid-template-columns:1fr}
   .account-controls{margin:12px 14px 0}
 }
+
+/* Import bancaire CSV, file d'imports et règles de catégorisation (Lot 1) */
+.bank-import-panel{margin-top:18px}
+.bank-import-form{padding:6px 18px 0}
+.bank-import-panel .settings-actions{padding:10px 18px}
+.bank-import-panel>h3{padding:8px 18px 0;margin:0}
+#bankImportJournal{padding:0 18px 14px}
+#bankImportPreview{padding:0 18px 14px}
+.bank-import-mapping{margin:10px 0;padding:12px;border:1px solid var(--l-e1e9e3);border-radius:12px;background:var(--l-fafcfb)}
+.bank-import-mapping summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+.bank-import-mapping select{min-height:44px}
+.bank-import-table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.bank-import-table{width:100%;border-collapse:collapse;font-size:11px;min-width:680px}
+.bank-import-table th,.bank-import-table td{padding:8px;border-bottom:1px solid var(--l-eff3f0);vertical-align:top;text-align:left}
+.bank-import-table select,.bank-import-table .bank-import-label{min-height:44px;font-size:16px;max-width:180px}
+.bank-import-label{width:100%;border:1px solid var(--l-e1e9e3);border-radius:8px;padding:8px}
+.bank-import-explain{color:#5d7266}
+.bank-import-rule{margin-top:6px;min-height:44px}
+.bank-import-milestone{margin-top:12px}
+#rulesList{padding:0 4px 8px}
+@media(max-width:760px){
+  .bank-import-form,.bank-import-panel .settings-actions,#bankImportJournal,#bankImportPreview{padding-left:14px;padding-right:14px}
+  .bank-import-table{min-width:640px}
+}

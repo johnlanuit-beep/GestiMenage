@@ -1,6 +1,6 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-const state = { year: new Date().getFullYear(), overviewPeriod: 'month', aide: null, aideSearch: '', aideSection: null, nouveautes: null, support: null, supportMeta: null, supportTicket: null, supportTicketId: null, supportNew: false, overviewMonth: new Date().getMonth() + 1, overviewQuarter: Math.floor(new Date().getMonth() / 3) + 1, overviewSemester: new Date().getMonth() < 6 ? 1 : 2, categories: {}, years: [], members: [], savingsAccounts: [], savingsOwner: 'common', savingsType: 'all', editingMemberId: null, editingSavingsId: null, properties: [], propertyMember: 'all', editingPropertyId: null, propertyMarket: null, propertyMarketStale: false, months: [], dashboard: null, monthSummary: null, summaryMonth: new Date().getMonth() + 1, summaryRequest: 0, transactions: [], txView: 'list', txGroupOpen: new Set(), txSelection: new Set(), reconciliationAccountId: null, reconciliationDetail: null, reconciliationSummaries: [], recurring: [], editingRecurring: null, importFile: null, importSheets: [], selectedSheet: '', autoRunKey: null, monthKey: null, preparedPeriod: null, editingTransaction: null, openingPromptedFor: null, openingContext: null, rentalPropertyId: null, rental: null, rentalTab: 'current', rentalCreating: false, settings: null, settingsLoaded: false, pivotDay: 1, rentals: [], rentalSearch: '', rentalPayment: null, rentalLetter: null, rentalArchive: null, letterTemplateKey: 'relance', letterTemplateDrafts: {}, letterTemplateDefaults: {}, letterTemplateMeta: [], letterTemplatePlaceholders: [], loans: [], loanMember: 'all', loanSearch: '', editingLoanId: null, loanPayment: null, projects: [], projectMember: 'all', projectSearch: '', editingProjectId: null, projectStep: null, projectStopId: null, projectAutomateId: null, trips: [], tripScope: 'all', tripSearch: '', editingTripId: null, readOnly: false, pets: [], editingPetId: null, petPhoto: '', memberPhoto: '', healthPractitioners: [], healthRecords: [], healthMember: 'all', healthKind: '', healthSearch: '', editingPractitionerId: null, editingHealthRecordId: null, familyTreeOpen: false, householdEvents: [], editingHouseholdEventId: null, departureMemberId: null, insuranceCompanies: [], insurancePolicies: [], insuranceOverview: null, insuranceSearch: '', insuranceScope: 'all', insuranceType: '', editingCompanyId: null, editingPolicyId: null, historyPolicyId: null, editingHistoryId: null, leisures: [], leisureOverview: null, leisureSearch: '', leisureScope: 'all', leisureCategory: '', editingLeisureId: null, historyLeisureId: null, editingLeisureHistoryId: null, alerts: [], alertsCounts: {}, modules: [], settingsTheme: 'visuel', settingsSearch: '' };
+const state = { year: new Date().getFullYear(), overviewPeriod: 'month', aide: null, aideSearch: '', aideSection: null, nouveautes: null, support: null, supportMeta: null, supportTicket: null, supportTicketId: null, supportNew: false, overviewMonth: new Date().getMonth() + 1, overviewQuarter: Math.floor(new Date().getMonth() / 3) + 1, overviewSemester: new Date().getMonth() < 6 ? 1 : 2, categories: {}, years: [], members: [], savingsAccounts: [], savingsOwner: 'common', savingsType: 'all', editingMemberId: null, editingSavingsId: null, properties: [], propertyMember: 'all', editingPropertyId: null, propertyMarket: null, propertyMarketStale: false, months: [], dashboard: null, monthSummary: null, summaryMonth: new Date().getMonth() + 1, summaryRequest: 0, transactions: [], txView: 'list', txGroupOpen: new Set(), txSelection: new Set(), reconciliationAccountId: null, reconciliationDetail: null, reconciliationSummaries: [], bankImportBatches: [], categorizationRules: [], bankImportPreviewData: null, bankImportMapping: null, bankImportDelimiter: '', recurring: [], editingRecurring: null, importFile: null, importSheets: [], selectedSheet: '', autoRunKey: null, monthKey: null, preparedPeriod: null, editingTransaction: null, openingPromptedFor: null, openingContext: null, rentalPropertyId: null, rental: null, rentalTab: 'current', rentalCreating: false, settings: null, settingsLoaded: false, pivotDay: 1, rentals: [], rentalSearch: '', rentalPayment: null, rentalLetter: null, rentalArchive: null, letterTemplateKey: 'relance', letterTemplateDrafts: {}, letterTemplateDefaults: {}, letterTemplateMeta: [], letterTemplatePlaceholders: [], loans: [], loanMember: 'all', loanSearch: '', editingLoanId: null, loanPayment: null, projects: [], projectMember: 'all', projectSearch: '', editingProjectId: null, projectStep: null, projectStopId: null, projectAutomateId: null, trips: [], tripScope: 'all', tripSearch: '', editingTripId: null, readOnly: false, pets: [], editingPetId: null, petPhoto: '', memberPhoto: '', healthPractitioners: [], healthRecords: [], healthMember: 'all', healthKind: '', healthSearch: '', editingPractitionerId: null, editingHealthRecordId: null, familyTreeOpen: false, householdEvents: [], editingHouseholdEventId: null, departureMemberId: null, insuranceCompanies: [], insurancePolicies: [], insuranceOverview: null, insuranceSearch: '', insuranceScope: 'all', insuranceType: '', editingCompanyId: null, editingPolicyId: null, historyPolicyId: null, editingHistoryId: null, leisures: [], leisureOverview: null, leisureSearch: '', leisureScope: 'all', leisureCategory: '', editingLeisureId: null, historyLeisureId: null, editingLeisureHistoryId: null, alerts: [], alertsCounts: {}, modules: [], settingsTheme: 'visuel', settingsSearch: '' };
 const HOME_PROPERTY_TYPES = ['Maison', 'Villa', 'Appartement', 'Immeuble'];
 const HOUSEHOLD_LINKS = ['Conjoint(e)', 'Cohabitant(e)', 'Fils', 'Fille', 'Autre enfant', 'Parent', 'Autre'];
 const ESTIMATE_FIELDS = new Set(['property_type', 'state', 'surface_m2', 'facades', 'floor_number', 'land_status', 'land_length', 'land_width', 'land_depth', 'land_area_m2', 'occupancy', 'lease_type', 'rent_amount', 'purchase_value', 'purchase_year', 'current_value', 'standing', 'peb', 'equipped_kitchen', 'garage', 'garage_area_m2', 'cellar', 'cellar_area_m2', 'parking_area_m2', 'pool', 'pool_type', 'solar_panels', 'annexes', 'address', 'commune_name', 'nis_code', 'latitude', 'longitude']);
@@ -47,7 +47,7 @@ const READONLY_MESSAGE = 'Mode démo — lecture seule : aucune modification n�
 async function api(url, options = {}) {
   let response;
   const method = String(options.method || 'GET').toUpperCase();
-  const milowReadOnlyPost = method === 'POST' && ['/api/modules/milow/ask', '/api/modules/milow/export-pdf'].includes(url);
+  const milowReadOnlyPost = method === 'POST' && ['/api/modules/milow/ask', '/api/modules/milow/export-pdf', '/api/bank-import/preview'].includes(url);
   if (state.readOnly && !milowReadOnlyPost && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
     const error = new Error(READONLY_MESSAGE);
     error.readOnly = true;
@@ -1153,6 +1153,14 @@ function bindEvents() {
   $('#milestoneForm')?.addEventListener('submit', saveMilestone);
   $('#milestoneCancelEdit')?.addEventListener('click', resetMilestoneForm);
   $('#reconciliationClose')?.addEventListener('click', () => { $('#reconciliationPanel').hidden = true; });
+  $('#bankImportPreviewButton')?.addEventListener('click', bankImportPreview);
+  $('#bankImportFile')?.addEventListener('change', () => { state.bankImportMapping = null; state.bankImportDelimiter = ''; });
+  $('#bankImportAccount')?.addEventListener('change', () => { state.bankImportMapping = null; state.bankImportDelimiter = ''; });
+  $('#bankImportJournal')?.addEventListener('click', handleBankImportJournalClick);
+  $('#ruleForm')?.addEventListener('submit', saveCategorizationRule);
+  $('#ruleKind')?.addEventListener('change', renderRuleCategoryOptions);
+  $('#ruleCancelEdit')?.addEventListener('click', resetRuleForm);
+  $('#rulesList')?.addEventListener('click', handleRuleActions);
   $('#transactionRows').addEventListener('click', convertTransactionToRecurring);
   $('#transactionRows').addEventListener('change', handleTransactionAccountChange);
   $$('[data-prepare-next-month]').forEach(button => button.addEventListener('click', prepareNextMonth));
@@ -2332,6 +2340,386 @@ async function handleMilestoneActions(event) {
 }
 
 
+// ---- Import bancaire CSV + file d'imports + règles (Lot 1) ---------------
+const BANK_IMPORT_ACTION_LABELS = {
+  create: 'Nouvelle opération', ignore: 'Ignorer', merge: 'Fusionner (doublon)',
+  transfer: 'Transfert interne', recurrence: 'Valider la récurrence en attente',
+};
+
+function bankImportAccounts() {
+  return (state.savingsAccounts || []).filter(account => account.active !== 0);
+}
+
+function renderBankImportAccounts() {
+  const select = $('#bankImportAccount');
+  if (!select) return;
+  const current = select.value;
+  select.innerHTML = bankImportAccounts().map(account =>
+    `<option value="${account.id}">${escapeHtml(account.name)}${account.bank ? ` — ${escapeHtml(account.bank)}` : ''}</option>`).join('');
+  if (current && bankImportAccounts().some(account => String(account.id) === current)) {
+    select.value = current;
+  }
+}
+
+async function loadBankImportJournal() {
+  const box = $('#bankImportJournal');
+  if (!box) return;
+  renderBankImportAccounts();
+  try {
+    const data = await api('/api/bank-import/batches');
+    state.bankImportBatches = data.batches || [];
+    state.categorizationRules = data.rules || [];
+    renderBankImportJournal();
+    renderCategorizationRules();
+  } catch (error) {
+    box.innerHTML = `<p class="form-error">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+function renderBankImportJournal() {
+  const box = $('#bankImportJournal');
+  if (!box) return;
+  const batches = state.bankImportBatches || [];
+  if (!batches.length) {
+    box.innerHTML = '<p class="savings-hint">Aucun import pour le moment. Le premier lot validé apparaîtra ici, annulable en bloc.</p>';
+    return;
+  }
+  box.innerHTML = `<ul class="milestone-list">${batches.map(batch => `
+    <li class="milestone-item">
+      <span><strong>${escapeHtml(batch.filename || 'extrait.csv')}</strong> · ${escapeHtml(batch.account_name || '')}
+      <small>${escapeHtml(String(batch.created_at || '').slice(0, 16).replace('T', ' '))} · ${batch.lines_total} ligne(s) · ${batch.created_count} créée(s), ${batch.merged_count} fusionnée(s), ${batch.transfer_count} transfert(s), ${batch.recurrence_count} récurrence(s) validée(s), ${batch.ignored_count} ignorée(s)${batch.milestone_id ? ' · jalon proposé créé' : ''}</small></span>
+      <span class="pointage-badge ${batch.status === 'cancelled' ? 'saisie' : 'pointee'}">${batch.status === 'cancelled' ? 'Annulé' : 'Appliqué'}</span>
+      <span class="milestone-actions">${batch.status === 'cancelled' || state.readOnly ? '' :
+        `<button type="button" class="button button-quiet" data-bank-import-cancel="${batch.id}">Annuler le lot…</button>`}</span>
+    </li>`).join('')}</ul>`;
+}
+
+async function bankImportPreview() {
+  const fileInput = $('#bankImportFile');
+  const accountId = $('#bankImportAccount')?.value;
+  const errorBox = $('#bankImportError');
+  errorBox.textContent = '';
+  if (!accountId) { errorBox.textContent = 'Choisissez le compte de cet extrait.'; return; }
+  if (!fileInput.files?.length) { errorBox.textContent = 'Choisissez le fichier CSV exporté par votre banque.'; return; }
+  const form = new FormData();
+  form.append('file', fileInput.files[0]);
+  form.append('account_id', accountId);
+  if (state.bankImportMapping) form.append('mapping', JSON.stringify(state.bankImportMapping));
+  if (state.bankImportDelimiter) form.append('delimiter', state.bankImportDelimiter);
+  try {
+    $('#bankImportStatus').textContent = 'Lecture du fichier…';
+    const data = await api('/api/bank-import/preview', { method: 'POST', body: form });
+    state.bankImportPreviewData = data;
+    state.bankImportMapping = data.mapping;
+    state.bankImportDelimiter = data.delimiter;
+    $('#bankImportStatus').textContent = '';
+    renderBankImportPreview(data);
+  } catch (error) {
+    $('#bankImportStatus').textContent = '';
+    errorBox.textContent = error.message;
+  }
+}
+
+function bankImportMappingHtml(data) {
+  const fields = Object.entries(data.mapping_fields || {});
+  const options = selected => `<option value="">— non utilisée —</option>` +
+    data.headers.map((header, index) =>
+      `<option value="${index}" ${selected !== null && selected !== undefined && Number(selected) === index ? 'selected' : ''}>${escapeHtml(header || `Colonne ${index + 1}`)}</option>`).join('');
+  return `<details class="bank-import-mapping" ${data.mapping_remembered ? '' : 'open'}>
+    <summary>Mapping des colonnes ${data.mapping_remembered ? '(mémorisé pour ce compte)' : '(détecté, à vérifier)'} · séparateur « ${escapeHtml(data.delimiter === '\t' ? 'tabulation' : data.delimiter)} » · dates ${escapeHtml(data.date_format || 'auto')}</summary>
+    <div class="form-grid">${fields.map(([field, label]) =>
+      `<label class="field"><span>${escapeHtml(label)}</span><select data-bank-import-mapping="${field}">${options(data.mapping[field])}</select></label>`).join('')}
+    </div>
+    <button type="button" class="button button-quiet" id="bankImportRemap">Relire avec ce mapping</button>
+    <small class="savings-hint">Le mapping validé à l'import est mémorisé pour ce compte : le prochain export de la même banque sera lu directement.</small>
+  </details>`;
+}
+
+function renderBankImportPreview(data) {
+  const box = $('#bankImportPreview');
+  if (!box) return;
+  box.hidden = false;
+  const counts = data.counts || {};
+  const summary = Object.entries(BANK_IMPORT_ACTION_LABELS)
+    .filter(([action]) => counts[action])
+    .map(([action, label]) => `${counts[action]} × ${label.toLocaleLowerCase('fr')}`)
+    .join(' · ');
+  const rows = (data.proposals || []).map(item => `
+    <tr data-bank-import-row="${item.row}">
+      <td><label class="tx-select"><input type="checkbox" data-bank-import-check="${item.row}" ${item.action !== 'ignore' ? 'checked' : ''} aria-label="Valider la ligne ${item.row}"></label></td>
+      <td>${fmtDate(item.date)}<br><small class="muted-cell">ligne ${item.row}</small></td>
+      <td><input class="bank-import-label" data-bank-import-label="${item.row}" value="${escapeHtml(item.label)}" maxlength="160" aria-label="Libellé ligne ${item.row}">
+        <br><small class="muted-cell">${escapeHtml(item.bank_label || '')}${item.communication ? ` · ${escapeHtml(item.communication)}` : ''}</small>
+        <br><small class="bank-import-explain">${escapeHtml(item.explanation)}${item.rule ? ` Règle « ${escapeHtml(item.rule.pattern)} » appliquée (${item.rule.hits} fois).` : ''}</small>
+        ${item.duplicate ? `<br><small class="muted-cell">Existant : ${fmtDate(item.duplicate.date)} · ${escapeHtml(item.duplicate.label)} · ${money(Math.abs(item.duplicate.amount))}</small>` : ''}
+        ${item.recurrence ? `<br><small class="muted-cell">En attente : ${fmtDate(item.recurrence.date)} · ${escapeHtml(item.recurrence.label)}</small>` : ''}
+      </td>
+      <td><select data-bank-import-category="${item.row}" aria-label="Nature ligne ${item.row}">
+        ${(item.categories || ['À classer']).map(name =>
+          `<option value="${escapeHtml(name)}" ${name === item.category ? 'selected' : ''}>${escapeHtml(name)}</option>`).join('')}
+        </select>
+        ${item.counterparty && !item.rule ? `<button type="button" class="button button-quiet bank-import-rule" data-bank-import-rule="${item.row}" title="Créer une règle : toujours classer ${escapeHtml(item.counterparty)} ainsi">Toujours classer ainsi</button>` : ''}
+      </td>
+      <td><select data-bank-import-action="${item.row}" aria-label="Proposition ligne ${item.row}">
+        ${Object.entries(BANK_IMPORT_ACTION_LABELS).map(([action, label]) =>
+          `<option value="${action}" ${action === item.action ? 'selected' : ''}>${label}</option>`).join('')}
+        </select></td>
+      <td class="align-right"><span class="amount ${item.kind}">${item.amount > 0 ? '+' : '−'}${money(Math.abs(item.amount))}</span>
+        ${item.balance !== null && item.balance !== undefined ? `<br><small class="muted-cell">solde ${money(item.balance)}</small>` : ''}</td>
+    </tr>`).join('');
+  const milestone = data.proposed_milestone ? `
+    <label class="field checkbox-field bank-import-milestone"><span>Jalon de solde proposé</span>
+      <span class="switch-row"><input type="checkbox" id="bankImportMilestone">
+      <span class="switch" aria-hidden="true"></span>
+      <em>Créer le jalon non confirmé de ${money(data.proposed_milestone.bank_balance)} au ${fmtDate(data.proposed_milestone.date)} (solde final du fichier), à confirmer ensuite dans Rapprochement</em></span>
+      <small class="savings-hint">${escapeHtml(data.proposed_milestone.explanation)}</small>
+    </label>` : '';
+  box.innerHTML = `
+    <h3>Aperçu — ${escapeHtml(data.filename)} · ${escapeHtml(data.account.name)}</h3>
+    <p class="savings-hint">${escapeHtml(summary || 'Aucune ligne')} · ${data.safe_count} proposition(s) sûre(s) (nouvelle opération déjà classée). Aucune écriture avant validation.${data.demo_readonly ? ' Mode démo : aperçu seulement, écriture refusée.' : ''}</p>
+    ${bankImportMappingHtml(data)}
+    ${data.errors?.length ? `<p class="form-error">${data.errors.length} ligne(s) illisible(s) ignorée(s) : ${data.errors.map(error => `ligne ${error.row}`).join(', ')}.</p>` : ''}
+    <div class="settings-actions">
+      <button type="button" class="button button-quiet" id="bankImportCheckSafe">Cocher les propositions sûres</button>
+      <button type="button" class="button button-quiet" id="bankImportCheckAll">Tout cocher</button>
+      <button type="button" class="button button-quiet" id="bankImportCheckNone">Tout décocher</button>
+    </div>
+    <div class="bank-import-table-wrap"><table class="bank-import-table">
+      <thead><tr><th></th><th>Date</th><th>Opération et proposition expliquée</th><th>Nature</th><th>Action</th><th class="align-right">Montant</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>
+    ${milestone}
+    <div class="settings-actions">
+      <button type="button" class="button button-primary" id="bankImportCommit" ${state.readOnly ? 'disabled title="Mode démo : aperçu seulement"' : ''}>Valider les lignes cochées</button>
+      <span class="settings-status" id="bankImportCommitStatus" role="status"></span>
+    </div>`;
+  $('#bankImportRemap')?.addEventListener('click', () => {
+    const mapping = {};
+    $$('[data-bank-import-mapping]').forEach(select => {
+      mapping[select.dataset.bankImportMapping] = select.value === '' ? null : Number(select.value);
+    });
+    state.bankImportMapping = mapping;
+    bankImportPreview();
+  });
+  const setChecks = predicate => {
+    (data.proposals || []).forEach(item => {
+      const checkbox = document.querySelector(`[data-bank-import-check="${item.row}"]`);
+      if (checkbox) checkbox.checked = predicate(item);
+    });
+  };
+  $('#bankImportCheckSafe')?.addEventListener('click', () => setChecks(item => item.safe));
+  $('#bankImportCheckAll')?.addEventListener('click', () => setChecks(() => true));
+  $('#bankImportCheckNone')?.addEventListener('click', () => setChecks(() => false));
+  $('#bankImportCommit')?.addEventListener('click', bankImportCommit);
+  box.querySelectorAll('[data-bank-import-rule]').forEach(button =>
+    button.addEventListener('click', () => bankImportCreateRule(button, data)));
+}
+
+async function bankImportCreateRule(button, data) {
+  const row = Number(button.dataset.bankImportRule);
+  const item = (data.proposals || []).find(proposal => proposal.row === row);
+  if (!item) return;
+  const category = document.querySelector(`[data-bank-import-category="${row}"]`)?.value;
+  try {
+    await api('/api/categorization-rules', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pattern: item.counterparty, field: 'counterparty', kind: item.kind,
+        category, origin: item.counterparty,
+      }),
+    });
+    showToast(`Règle créée : « ${item.counterparty} » sera classé « ${category} » aux prochains imports.`);
+    button.remove();
+    await loadBankImportJournal();
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
+async function bankImportCommit() {
+  const data = state.bankImportPreviewData;
+  const fileInput = $('#bankImportFile');
+  if (!data || !fileInput.files?.length) return;
+  const decisions = (data.proposals || []).map(item => {
+    const checked = document.querySelector(`[data-bank-import-check="${item.row}"]`)?.checked;
+    const action = checked
+      ? (document.querySelector(`[data-bank-import-action="${item.row}"]`)?.value || item.action)
+      : 'ignore';
+    return {
+      row: item.row, action,
+      label: document.querySelector(`[data-bank-import-label="${item.row}"]`)?.value || item.label,
+      category: document.querySelector(`[data-bank-import-category="${item.row}"]`)?.value || item.category,
+      member: item.member, origin: item.origin,
+      transaction_id: item.duplicate?.id || item.recurrence?.id || null,
+      transfer_account_id: item.transfer_account?.id || null,
+    };
+  });
+  const form = new FormData();
+  form.append('file', fileInput.files[0]);
+  form.append('account_id', String(data.account.id));
+  form.append('mapping', JSON.stringify(state.bankImportMapping || data.mapping));
+  form.append('delimiter', state.bankImportDelimiter || data.delimiter);
+  form.append('decisions', JSON.stringify(decisions));
+  if ($('#bankImportMilestone')?.checked) form.append('create_milestone', '1');
+  try {
+    $('#bankImportCommitStatus').textContent = 'Écriture du lot…';
+    const result = await api('/api/bank-import/commit', { method: 'POST', body: form });
+    const counts = result.counts || {};
+    showToast(`Import appliqué : ${counts.create || 0} créée(s), ${counts.merge || 0} fusionnée(s), ${counts.transfer || 0} transfert(s), ${counts.recurrence || 0} récurrence(s) validée(s), ${counts.ignore || 0} ignorée(s). Lot annulable dans le journal.`);
+    state.bankImportPreviewData = null;
+    $('#bankImportPreview').hidden = true;
+    fileInput.value = '';
+    await loadBankImportJournal();
+    await loadAccountControls();
+    renderSavings();
+    await loadTransactions().catch(() => {});
+    await refreshDashboard().catch(() => {});
+  } catch (error) {
+    $('#bankImportCommitStatus').textContent = '';
+    $('#bankImportError').textContent = error.message;
+  }
+}
+
+async function handleBankImportJournalClick(event) {
+  const button = event.target.closest('[data-bank-import-cancel]');
+  if (!button) return;
+  if (!confirm('Annuler ce lot d’import en bloc ? Les opérations créées seront supprimées et les opérations fusionnées restaurées.')) return;
+  try {
+    const result = await api(`/api/bank-import/batches/${button.dataset.bankImportCancel}/cancel`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirm: true }),
+    });
+    showToast(`Lot annulé : ${result.removed} opération(s) supprimée(s), ${result.restored} restaurée(s).`);
+    await loadBankImportJournal();
+    await loadAccountControls();
+    renderSavings();
+    await loadTransactions().catch(() => {});
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
+// ---- Règles de catégorisation (Paramètres) --------------------------------
+function renderRuleCategoryOptions() {
+  const kind = $('#ruleKind')?.value || 'expense';
+  const select = $('#ruleCategory');
+  if (!select) return;
+  const names = kind === 'any'
+    ? [...new Set([...(state.categories.expense || []), ...(state.categories.income || [])])]
+    : (state.categories[kind] || ['À classer']);
+  const current = select.value;
+  select.innerHTML = '<option value="">— aucune —</option>' + names.map(name =>
+    `<option value="${escapeHtml(name)}" ${name === current ? 'selected' : ''}>${escapeHtml(name)}</option>`).join('');
+}
+
+function renderCategorizationRules() {
+  const box = $('#rulesList');
+  if (!box) return;
+  renderRuleCategoryOptions();
+  const rules = state.categorizationRules || [];
+  $('#rulesBadge').textContent = `${rules.length} RÈGLE${rules.length === 1 ? '' : 'S'}`;
+  if (!rules.length) {
+    box.innerHTML = '<p class="savings-hint">Aucune règle pour le moment. Créez-en une ci-dessus, ou depuis l’aperçu d’import avec « Toujours classer ainsi ».</p>';
+    return;
+  }
+  const fieldLabels = { any: 'partout', counterparty: 'contrepartie', label: 'libellé', communication: 'communication' };
+  const kindLabels = { any: 'recettes et dépenses', income: 'recettes', expense: 'dépenses' };
+  box.innerHTML = `<ul class="milestone-list">${rules.map(rule => `
+    <li class="milestone-item">
+      <span><strong>« ${escapeHtml(rule.pattern)} »</strong> dans ${fieldLabels[rule.field] || rule.field} · ${kindLabels[rule.kind] || rule.kind}
+      <small>→ ${[rule.category && `nature ${rule.category}`, rule.member && `membre ${rule.member}`, rule.origin && `origine ${rule.origin}`].filter(Boolean).map(escapeHtml).join(' · ') || '—'}${rule.amount_min !== null && rule.amount_min !== undefined ? ` · dès ${money(rule.amount_min)}` : ''}${rule.amount_max !== null && rule.amount_max !== undefined ? ` · jusqu’à ${money(rule.amount_max)}` : ''} · appliquée ${rule.hits} fois</small></span>
+      <span class="pointage-badge ${rule.active ? 'pointee' : 'saisie'}">${rule.active ? 'Active' : 'Inactive'}</span>
+      <span class="milestone-actions">
+        <button type="button" class="button button-quiet" data-rule-edit="${rule.id}">Modifier</button>
+        <button type="button" class="button button-quiet" data-rule-toggle="${rule.id}">${rule.active ? 'Désactiver' : 'Réactiver'}</button>
+        <button type="button" class="button button-quiet" data-rule-delete="${rule.id}">Supprimer</button>
+      </span>
+    </li>`).join('')}</ul>`;
+}
+
+function resetRuleForm() {
+  const form = $('#ruleForm');
+  if (!form) return;
+  form.reset();
+  form.elements.rule_id.value = '';
+  form.elements.active.checked = true;
+  $('#ruleSubmit').textContent = 'Ajouter la règle';
+  $('#ruleCancelEdit').hidden = true;
+  renderRuleCategoryOptions();
+}
+
+async function saveCategorizationRule(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const payload = {
+    pattern: form.elements.pattern.value, field: form.elements.field.value,
+    kind: form.elements.kind.value, category: form.elements.category.value,
+    member: form.elements.member.value, origin: form.elements.origin.value,
+    amount_min: form.elements.amount_min.value || null,
+    amount_max: form.elements.amount_max.value || null,
+    active: form.elements.active.checked ? 1 : 0,
+  };
+  try {
+    const ruleId = form.elements.rule_id.value;
+    await api(ruleId ? `/api/categorization-rules/${ruleId}` : '/api/categorization-rules', {
+      method: ruleId ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    $('#ruleStatus').textContent = ruleId ? 'Règle modifiée.' : 'Règle ajoutée.';
+    resetRuleForm();
+    await loadBankImportJournal();
+  } catch (error) {
+    $('#ruleStatus').textContent = error.message;
+  }
+}
+
+async function handleRuleActions(event) {
+  const edit = event.target.closest('[data-rule-edit]');
+  const toggle = event.target.closest('[data-rule-toggle]');
+  const remove = event.target.closest('[data-rule-delete]');
+  if (!edit && !toggle && !remove) return;
+  const id = Number((edit || toggle || remove).dataset.ruleEdit
+    || (edit || toggle || remove).dataset.ruleToggle
+    || (edit || toggle || remove).dataset.ruleDelete);
+  const rule = (state.categorizationRules || []).find(item => Number(item.id) === id);
+  try {
+    if (edit && rule) {
+      const form = $('#ruleForm');
+      form.elements.rule_id.value = rule.id;
+      form.elements.pattern.value = rule.pattern;
+      form.elements.field.value = rule.field;
+      form.elements.kind.value = rule.kind;
+      renderRuleCategoryOptions();
+      form.elements.category.value = rule.category || '';
+      form.elements.member.value = rule.member || '';
+      form.elements.origin.value = rule.origin || '';
+      form.elements.amount_min.value = rule.amount_min ?? '';
+      form.elements.amount_max.value = rule.amount_max ?? '';
+      form.elements.active.checked = Boolean(rule.active);
+      $('#ruleSubmit').textContent = 'Enregistrer la règle';
+      $('#ruleCancelEdit').hidden = false;
+      form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    if (toggle && rule) {
+      await api(`/api/categorization-rules/${id}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...rule, active: rule.active ? 0 : 1 }),
+      });
+      showToast(rule.active ? 'Règle désactivée.' : 'Règle réactivée.');
+    }
+    if (remove) {
+      if (!confirm('Supprimer cette règle de catégorisation ?')) return;
+      await api(`/api/categorization-rules/${id}`, { method: 'DELETE' });
+      showToast('Règle supprimée.');
+    }
+    await loadBankImportJournal();
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
+
 function renderTransactions() {
   const search=$('#searchTransactions').value.trim().toLocaleLowerCase('fr');
   const rows=state.transactions.filter(item=>`${item.label} ${categoriesOf(item)} ${item.origin} ${item.member} ${item.account_name || ''} ${item.transfer_account_name || ''}`.toLocaleLowerCase('fr').includes(search));
@@ -3087,6 +3475,7 @@ async function loadAccountsView() {
   await refreshSavingsAccounts();
   renderSavings();
   loadAccountControls().then(() => renderSavings());
+  loadBankImportJournal();
 }
 
 // Les soldes des comptes changent après un transfert (débit/crédit) : on recharge

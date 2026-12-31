@@ -1,9 +1,23 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.17.0",
+  "version_actuelle": "1.18.0",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.18.0",
+      "date": "2026-12-31",
+      "type": "evolution",
+      "titre": "Import bancaire CSV, file d'imports et règles de catégorisation",
+      "resume": "Deuxième livraison du Lot 1 « Confiance dans les chiffres » : importer l'extrait CSV de sa banque avec aperçu ligne par ligne, doublons et transferts reconnus, lot annulable et règles de classement explicites.",
+      "nouveautes": [
+        "Comptes → Importer un extrait CSV : séparateur, virgule décimale et dates belges détectés, mapping de colonnes mémorisé par compte.",
+        "Aperçu explicable avant toute écriture : nouvelle opération, doublon à fusionner ou ignorer, transfert interne par IBAN, récurrence en attente à valider.",
+        "Opérations importées pointées, date réelle du relevé, pivot d'imputation respecté ; solde final du fichier proposé en jalon à confirmer, jamais créé en silence.",
+        "Journal des imports : chaque lot est tracé et annulable en bloc, fusionnées restaurées.",
+        "Règles de catégorisation dans Paramètres et « Toujours classer ainsi » depuis l'aperçu : visibles, désactivables, compteur d'applications, jamais rétroactives sans aperçu."
+      ]
+    },
     {
       "version": "1.17.0",
       "date": "2026-12-31",

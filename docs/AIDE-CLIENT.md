@@ -53,6 +53,7 @@ L’écran **Opérations** liste les recettes, dépenses et transferts d’un mo
 - **À valider** : une opération imputée au mois suivant ou à un mois futur porte le badge « À valider » ; cliquez sur **✓** pour la confirmer. Tant qu’elle n’est pas confirmée, elle n’entre pas dans les totaux.
 - **Modifier** une opération avec le bouton ✎ ; la **supprimer** avec ×.
 - **Pointage** : quand vous voyez une opération sur votre extrait bancaire, cliquez sur **◎** dans la colonne **POINTAGE** pour la marquer « Pointée » (↩ pour dépointer). Vous pouvez aussi cocher plusieurs opérations et les pointer en lot. Le pointage ne change ni les totaux ni le prévisionnel : c'est un contrôle, distinct du « À valider ».
+- **Import CSV bancaire** : dans **Comptes**, choisissez le compte et le fichier CSV exporté par votre banque, puis **Afficher l'aperçu**. Vérifiez le mapping des colonnes (mémorisé pour ce compte), cochez les lignes à valider, corrigez nature ou libellé si besoin, puis validez. Les doublons, transferts internes et récurrences en attente sont proposés avec leur explication ; les opérations importées arrivent pointées. Le journal des imports permet d'annuler un lot en bloc. « Toujours classer ainsi » crée une règle visible dans **Paramètres → Règles de catégorisation**.
 - **Filtres** : type, nature, origine.
 
 ### Récurrences
