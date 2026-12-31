@@ -78,8 +78,26 @@
       `<option value="${key}" ${key === selected ? 'selected' : ''}>${label}</option>`).join('');
     const sourceOptions = selected => PAYMENT_SOURCES.map(([key, label]) =>
       `<option value="${key}" ${key === selected ? 'selected' : ''}>${label}</option>`).join('');
+    const fmtDateTime = value => {
+      const text = String(value || '');
+      if (!text) return '';
+      const time = text.slice(11, 16);
+      return fmtDate(text.slice(0, 10)) + (time ? ` à ${time}` : '');
+    };
+    const closureTrace = entry => {
+      const history = entry.closure_history || [];
+      const lines = history.map(h =>
+        `<br><small>${escapeHtml(h.action_label || h.action)} le ${escapeHtml(fmtDateTime(h.created_at))}${h.actor ? ` par ${escapeHtml(h.actor)}` : ''}${h.note ? ` — ${escapeHtml(h.note)}` : ''}</small>`).join('');
+      if (entry.closed) {
+        return `<br><small><strong>🔒 Clôturé définitivement</strong> — modification, suppression et retrait du paiement bloqués. Réouverture explicite du gestionnaire uniquement.</small>${lines}`;
+      }
+      if (entry.reopened) {
+        return `<br><small><strong>Jalon rouvert</strong>${entry.reopened_at ? ` le ${escapeHtml(fmtDateTime(entry.reopened_at))}` : ''}${entry.reopened_by ? ` par ${escapeHtml(entry.reopened_by)}` : ''}${entry.reopen_note ? ` — ${escapeHtml(entry.reopen_note)}` : ''} : à nouveau modifiable, reclôture explicite ou automatique si les conditions cessent puis redeviennent vraies.</small>${lines}`;
+      }
+      return lines;
+    };
     const quoteBadge = entry => {
-      if (entry.closed) return '<span class="module-quote-badge is-closed">✓ Clôturé · payé</span>';
+      if (entry.closed) return '<span class="module-quote-badge is-closed">🔒 Clôturé définitivement</span>';
       const cls = entry.quote_state === 'valide' ? 'is-valide'
         : String(entry.quote_state || '').startsWith('paye') ? 'is-paye' : '';
       const check = entry.validated ? '✓ ' : '';
@@ -312,10 +330,10 @@
           </form>` : '';
         return `<tr class="${rowClass}">
         <td><span class="module-move-buttons">
-            <button type="button" class="button button-quiet module-small-button" data-projets-move="${entry.id}" data-projets-move-dir="-1" ${disabled} ${index === 0 ? 'disabled' : ''} aria-label="Monter le jalon ${escapeHtml(entry.label)}">↑</button>
-            <button type="button" class="button button-quiet module-small-button" data-projets-move="${entry.id}" data-projets-move-dir="1" ${disabled} ${index === data.milestones.length - 1 ? 'disabled' : ''} aria-label="Descendre le jalon ${escapeHtml(entry.label)}">↓</button>
-          </span><strong>${entry.closed ? '✓ ' : ''}${escapeHtml(entry.label)}</strong>
-          ${entry.note ? `<br><small>${escapeHtml(entry.note)}</small>` : ''}
+            <button type="button" class="button button-quiet module-small-button" data-projets-move="${entry.id}" data-projets-move-dir="-1" ${disabled} ${index === 0 || entry.closed ? 'disabled title="Jalon clôturé définitivement"' : ''} aria-label="Monter le jalon ${escapeHtml(entry.label)}">↑</button>
+            <button type="button" class="button button-quiet module-small-button" data-projets-move="${entry.id}" data-projets-move-dir="1" ${disabled} ${index === data.milestones.length - 1 || entry.closed ? 'disabled title="Jalon clôturé définitivement"' : ''} aria-label="Descendre le jalon ${escapeHtml(entry.label)}">↓</button>
+          </span><strong>${entry.closed ? '🔒 ' : ''}${escapeHtml(entry.label)}</strong>
+          ${entry.note ? `<br><small>${escapeHtml(entry.note)}</small>` : ''}${closureTrace(entry)}
           ${entry.overdue ? '<br><small class="module-overdue-label">En retard</small>' : ''}
 </td>
         <td>${entry.due_date ? escapeHtml(fmtDate(entry.due_date)) : '—'}</td>
@@ -323,20 +341,22 @@
         <td class="align-right">${entry.amount ? money(entry.amount) : '—'}
           ${entry.paid_amount ? `<br><small>payé ${money(entry.paid_amount)} · reste ${money(entry.remaining_amount)}</small>` : ''}</td>
         <td><label class="module-status-field"><span class="visually-hidden">État de la tâche</span>
-          <select data-projets-milestone-state="${entry.id}" ${disabled} ${entry.closed ? 'disabled title="Jalon clôturé définitivement"' : ''} aria-label="État de la tâche du jalon ${escapeHtml(entry.label)}">${milestoneStateOptions(entry.state)}</select></label>
+          <select data-projets-milestone-state="${entry.id}" ${disabled} ${entry.closed ? 'disabled title="Jalon clôturé définitivement"' : ''} aria-label="État de la tâche du jalon ${escapeHtml(entry.label)}">${milestoneStateOptions(entry.task_state || entry.state)}</select></label>
           <br>${quoteBadge(entry)}</td>
         <td class="align-right module-row-actions">
           ${entry.can_validate ? `<button type="button" class="button button-primary module-small-button" data-projets-validate-milestone="${entry.id}" ${disabled}>✓ Valider le devis</button>` : ''}
-          ${entry.closed ? '<span class="rental-tag">Clôturé</span>' : `
+          ${entry.closed ? `<span class="rental-tag">🔒 Clôturé définitivement</span>
+          <button type="button" class="button button-quiet module-small-button" data-projets-reopen-milestone="${entry.id}" ${disabled}>Rouvrir…</button>` : `
           <button type="button" class="button button-quiet module-small-button" data-projets-edit-milestone="${entry.id}" ${disabled}>Modifier</button>
-          <button type="button" class="button button-quiet module-small-button" data-projets-delete-milestone="${entry.id}" ${disabled}>Supprimer</button>`}
+          <button type="button" class="button button-quiet module-small-button" data-projets-delete-milestone="${entry.id}" ${disabled}>Supprimer</button>
+          ${entry.can_reclose ? `<button type="button" class="button button-primary module-small-button" data-projets-reclose-milestone="${entry.id}" ${disabled}>Reclôturer définitivement</button>` : ''}`}
           ${entry.can_pay ? `<button type="button" class="button button-primary module-small-button" data-projets-pay-toggle="${entry.id}" ${disabled} aria-expanded="false">Payer</button>` : ''}
         </td></tr>${payForm ? `<tr class="module-pay-row" data-projets-pay-row="${entry.id}" hidden><td colspan="6">${payForm}</td></tr>` : ''}`;
       }).join('');
       return `<section class="panel">
         <div class="panel-heading"><div><div class="section-kicker">JALONS</div><h2>Jalons attribués</h2></div>
         <span class="panel-badge">${item.milestones_done}/${item.milestones_total} FAIT(S)${item.milestones_overdue ? ` · ${item.milestones_overdue} EN RETARD` : ''}</span></div>
-        <p class="page-subtitle module-panel-subtitle">Chaque jalon a deux statuts : la tâche (à faire, en cours, fait) et le montant (devis proposé, devis validé, payé en acompte ou en totalité). « Fait » découle de la tâche réalisée ou du paiement total. Un jalon fait peut être validé : son devis entre alors dans la tuile « Budget sur base des devis ». Déplacez les jalons avec ↑ ↓ ou triez-les par date cible.</p>
+        <p class="page-subtitle module-panel-subtitle">Chaque jalon a deux statuts : la tâche (à faire, en cours, fait) et le montant (devis proposé, devis validé, payé en acompte ou en totalité). Un jalon fait peut être validé : son devis entre alors dans la tuile « Budget sur base des devis ». <strong>Tâche « Fait » et devis payé en totalité = jalon « Clôturé définitivement »</strong> : modification, suppression, déplacement et retrait du paiement sont bloqués ; seule une réouverture explicite du gestionnaire, confirmée et tracée, le déverrouille. Un acompte ne verrouille rien. Déplacez les jalons avec ↑ ↓ ou triez-les par date cible.</p>
         <div class="panel-actions">
           <button type="button" class="button button-quiet module-small-button" data-projets-sort-milestones ${disabled}>Trier par date cible</button>
         </div>
@@ -457,10 +477,10 @@
               </td></tr>`).join('');
       const paymentRows = (data.payments || []).map(entry => `<tr>
               <td>${escapeHtml(fmtDate(entry.date))}</td>
-              <td><strong>${escapeHtml(entry.label)}</strong><br><small>Paiement du jalon « ${escapeHtml(entry.jalon_label)} » · ${escapeHtml(entry.source_label)}${entry.note ? ` · ${escapeHtml(entry.note)}` : ''}${entry.jalon_closed ? ' · jalon clôturé' : ''}</small></td>
+              <td><strong>${escapeHtml(entry.label)}</strong><br><small>Paiement du jalon « ${escapeHtml(entry.jalon_label)} » · ${escapeHtml(entry.source_label)}${entry.note ? ` · ${escapeHtml(entry.note)}` : ''}${entry.jalon_closed ? ' · jalon clôturé définitivement, retrait bloqué' : ''}</small></td>
               <td class="align-right amount expense">${money(entry.amount)}</td>
               <td class="align-right">${entry.jalon_closed
-                ? '<span class="rental-tag">Clôturé</span>'
+                ? '<span class="rental-tag">🔒 Clôturé définitivement</span>'
                 : `<button type="button" class="button button-quiet module-small-button" data-projets-delete-payment="${entry.id}" ${disabled}>Retirer</button>`}</td>
             </tr>`).join('');
       const totalRows = data.expenses.length + (data.extra_operations || []).length
@@ -656,12 +676,14 @@
       const childId = payload.id;
       delete payload.id;
       try {
-        await api(`/api/modules/projets/projects/${id}/${path}${childId ? `/${childId}` : ''}`, {
+        const result = await api(`/api/modules/projets/projects/${id}/${path}${childId ? `/${childId}` : ''}`, {
           method: childId ? 'PUT' : 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         });
-        showToast(label);
+        showToast(result && result.closed
+          ? 'Jalon clôturé définitivement : tâche faite et devis payé en totalité, modification bloquée.'
+          : label);
         await loadDetail(id);
       } catch (error) {
         if (errorBox) errorBox.textContent = error.message;
@@ -804,6 +826,34 @@
         } catch (error) { showToast(error.message, true); }
         return;
       }
+      const reopen = event.target.closest('[data-projets-reopen-milestone]');
+      if (reopen && detail) {
+        const entry = detail.milestones.find(i => String(i.id) === reopen.dataset.projetsReopenMilestone);
+        if (!window.confirm(`Rouvrir le jalon « ${entry ? entry.label : ''} », clôturé définitivement ? Il redeviendra modifiable (modification, suppression, retrait du paiement). La réouverture est réservée au gestionnaire et sera tracée (qui, quand, note).`)) return;
+        const note = window.prompt('Note de réouverture (facultative) :', '');
+        if (note === null) return;
+        try {
+          await api(`/api/modules/projets/projects/${detail.project.id}/jalons/${reopen.dataset.projetsReopenMilestone}/rouvrir`,
+            { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ confirm: true, note }) });
+          showToast('Jalon rouvert par le gestionnaire : à nouveau modifiable, réouverture tracée.');
+          await loadDetail(detail.project.id);
+        } catch (error) { showToast(error.message, true); }
+        return;
+      }
+      const reclose = event.target.closest('[data-projets-reclose-milestone]');
+      if (reclose && detail) {
+        const entry = detail.milestones.find(i => String(i.id) === reclose.dataset.projetsRecloseMilestone);
+        if (!window.confirm(`Reclôturer définitivement le jalon « ${entry ? entry.label : ''} » ? Modification, suppression et retrait du paiement seront à nouveau bloqués.`)) return;
+        try {
+          await api(`/api/modules/projets/projects/${detail.project.id}/jalons/${reclose.dataset.projetsRecloseMilestone}/recloturer`,
+            { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ confirm: true }) });
+          showToast('Jalon reclôturé définitivement.');
+          await loadDetail(detail.project.id);
+        } catch (error) { showToast(error.message, true); }
+        return;
+      }
       const move = event.target.closest('[data-projets-move]');
       if (move && detail) {
         const order = detail.milestones.map(i => i.id);
@@ -852,11 +902,13 @@
       const milestoneState = event.target.closest('[data-projets-milestone-state]');
       if (milestoneState && detail) {
         try {
-          await api(`/api/modules/projets/projects/${detail.project.id}/jalons/${milestoneState.dataset.projetsMilestoneState}`, {
+          const result = await api(`/api/modules/projets/projects/${detail.project.id}/jalons/${milestoneState.dataset.projetsMilestoneState}`, {
             method: 'PATCH', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ state: milestoneState.value }),
           });
-          showToast('Jalon mis à jour.');
+          showToast(result && result.closed
+            ? 'Jalon clôturé définitivement : tâche faite et devis payé en totalité, modification bloquée.'
+            : 'Jalon mis à jour.');
           await loadDetail(detail.project.id);
         } catch (error) { showToast(error.message, true); }
         return;

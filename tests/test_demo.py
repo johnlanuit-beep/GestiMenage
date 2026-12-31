@@ -89,7 +89,7 @@ class DemoModeTests(unittest.TestCase):
         self.assertGreaterEqual(counts["leisure_activities"], 7)
         self.assertGreaterEqual(counts["leisure_history"], 5)
         self.assertGreaterEqual(counts["household_events"], 8)
-        self.assertEqual(self.data["seed_version"], 7)
+        self.assertEqual(self.data["seed_version"], 8)
         # Le mois budgétaire en cours ne doit pas être vide : c'est le premier écran vu.
         self.assertGreater(self.data["months_with_operations"], 18)
         self.assertGreater(self.data["current_period_ops"], 0,
@@ -162,6 +162,17 @@ class DemoModeTests(unittest.TestCase):
         self.assertEqual(self.data["alerts"]["status"], 200)
         self.assertFalse(self.data["alerts"]["backup_alert"])
         self.assertEqual(self.data["root_after_login"]["status"], 200)
+        # Projets en démo : jalon clôturé définitivement visible avec
+        # sa trace, acompte non verrouillé, réouverture refusée.
+        jalons = self.data["projets_jalons"]
+        self.assertEqual(jalons["status"], 200)
+        self.assertTrue(jalons["closed"])
+        self.assertEqual(jalons["closed"][0]["closed_label"],
+                         "Clôturé définitivement")
+        self.assertGreaterEqual(jalons["closed"][0]["history"], 1)
+        self.assertTrue(jalons["acompte"])
+        self.assertEqual(jalons["reopen_write"]["status"], 403)
+        self.assertTrue(jalons["reopen_write"]["demo_readonly"])
 
     def test_aucune_ecriture_n_est_possible(self):
         for name, outcome in self.data["writes"].items():
