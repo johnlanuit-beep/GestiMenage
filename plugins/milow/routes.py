@@ -1,14 +1,20 @@
 """Routes du plugin Milow intégré au shell.
 
-Lecture seule stricte côté ménage : ``ask`` calcule une réponse à
+Lecture sourcée et écriture confirmée (§7.7) : ``ask`` calcule une réponse à
 partir d'un instantané structuré (services du cœur + modules
 activés uniquement), ``export-pdf`` fabrique un rapport téléchargeable
 avec le générateur PDF sans dépendance du repo. Seuls l'historique de
 conversation, les souvenirs explicitement confiés ou confirmés dans
 le chat et les préférences de dialogue sont écrits, dans les tables
-préfixées du module, isolées par foyer ET par utilisateur ; en démo,
-rien n'est persisté et les réponses portent sur les données
-fictives. Aucun appel réseau.
+préfixées du module, isolées par foyer ET par utilisateur. Une
+demande d'écriture du périmètre sûr (opération simple, plan
+d'entretien fait, note ou échéance) devient une proposition
+persistée affichée sur une carte de validation : rien n'est écrit
+dans le ménage sans confirmation explicite, l'écriture passe par
+les services du cœur, est journalisée (origine « milow ») et
+annulable, annulation tracée. En démo, la carte est fictive,
+simulée côté client, rien n'est persisté ni écrit. Aucun appel
+réseau, aucun fournisseur IA externe.
 """
 
 from __future__ import annotations
@@ -18,7 +24,7 @@ from pathlib import Path
 
 from flask import Blueprint, Response, abort, jsonify, render_template, request
 
-from . import assets, engine
+from . import assets, engine, writes
 
 MODULE_ID = "milow"
 
@@ -536,7 +542,9 @@ def create_blueprint(context):
         identity = data.get("identity") or {}
         return jsonify(
             module=MODULE_ID,
-            read_only=True,
+            read_only=False,
+            write_scope=["operation", "plan_fait", "note_echeance"],
+            write_requires_confirmation=True,
             demo_mode=context.demo_mode(),
             settings=settings,
             suggestions=engine.SUGGESTIONS,
@@ -565,8 +573,52 @@ def create_blueprint(context):
             settings = _settings(db)
             data = _snapshot(
                 db, discovery_asked=bool(payload.get("discovery_asked")))
-            provider = engine.get_provider(settings)
-            answer = provider.answer(question, data, today=date.today())
+            parsed_write = _parse_write(db, question, data)
+            if parsed_write is not None:
+                if parsed_write["kind"] == "proposal":
+                    if context.demo_mode():
+                        # Démo fictive : carte simulée, aucune
+                        # proposition persistée, aucune écriture.
+                        answer = _write_answer(
+                            parsed_write, "demo", demo=True)
+                    else:
+                        import json as _json
+                        cursor = db.execute(
+                            "INSERT INTO milow_write_proposals"
+                            "(household_id, user_key, write_type, "
+                            "payload_json, expires_at) "
+                            "VALUES (?, ?, ?, ?, "
+                            "datetime('now', '+30 minutes'))",
+                            (context.household_id(),
+                             _user_key(context),
+                             parsed_write["write"]["type"],
+                             _json.dumps(parsed_write["write"],
+                                         ensure_ascii=False)))
+                        answer = _write_answer(
+                            parsed_write, cursor.lastrowid)
+                else:
+                    answer = {
+                        "intent": "ecriture_" + parsed_write["kind"],
+                        "text": parsed_write["text"],
+                        "table": None, "chart": None, "links": [],
+                        "sources": [
+                            "Écriture confirmée, périmètre sûr : "
+                            "opération simple, plan d'entretien "
+                            "fait, note ou échéance — toujours "
+                            "après validation sur la carte."],
+                        "suggestions": engine.SUGGESTIONS,
+                        "read_only": True, "provider": "local",
+                        "proposal": None, "action": None,
+                        "follow_up": None,
+                        "avatar_state": "question"
+                        if parsed_write["kind"] == "clarification"
+                        else "error",
+                        "deduction": None, "write_proposal": None,
+                    }
+            else:
+                provider = engine.get_provider(settings)
+                answer = provider.answer(question, data,
+                                         today=date.today())
             answer["demo_mode"] = context.demo_mode()
             if answer.get("action") and not context.demo_mode():
                 # Souvenir explicite uniquement : les propositions
@@ -701,6 +753,222 @@ def create_blueprint(context):
             db.commit()
         return jsonify(ok=True)
 
+
+
+    # -- Écriture confirmée (§7.7) -----------------------------------
+    # Proposition persistée par foyer ET par utilisateur, expirant
+    # après 30 minutes ; confirmation explicite obligatoire, double
+    # confirmation refusée, annulation de la proposition et
+    # annulation de l'écriture tracées au journal d'audit.
+
+    _EDITABLE_FIELDS = {
+        "operation": ("kind", "label", "amount", "date", "category",
+                      "member", "account_id", "origin", "notes"),
+        "plan_fait": ("date", "cost", "provider", "notes"),
+        "note_echeance": ("title", "due_date", "detail"),
+    }
+
+    def _write_answer(parsed, proposal_id, demo=False):
+        write = parsed["write"]
+        return {
+            "intent": "ecriture_proposition",
+            "text": (
+                "Je prépare, je n'écris rien sans votre accord. "
+                "Vérifiez la carte : c'est exactement ce qui sera "
+                "enregistré si vous confirmez"
+                + (" (démo fictive : rien ne sera enregistré)."
+                   if demo else ".")),
+            "table": None, "chart": None, "links": [],
+            "sources": [
+                "Écriture confirmée : proposition structurée, "
+                "confirmation explicite, journal d'audit, "
+                "annulation possible. Périmètre sûr uniquement."],
+            "suggestions": engine.SUGGESTIONS,
+            "read_only": False, "provider": "local",
+            "proposal": None, "action": None, "follow_up": None,
+            "avatar_state": "question", "deduction": None,
+            "write_proposal": {
+                "id": proposal_id,
+                "type": write["type"],
+                "title": parsed["title"],
+                "description": writes.describe_write(write),
+                "fields": parsed["fields"],
+                "warnings": parsed.get("warnings") or [],
+                "confirm_label": "Confirmer l'écriture",
+                "cancel_label": "Ne rien écrire",
+                "demo": demo,
+            },
+        }
+
+    def _parse_write(db, question, data):
+        """Proposition d'écriture ou None (question de lecture)."""
+        q = writes.normalize(question)
+        if q.startswith(("note que", "retiens", "souviens")):
+            return None  # dialogue mémoire, pas une écriture ménage
+        try:
+            options = context.assistant_write_options(db) or {}
+        except Exception:
+            options = {}
+        linked = ((data.get("identity") or {}).get("linked_member")
+                  or {})
+        options["linked_member_name"] = linked.get("name") or ""
+        return writes.parse_write_request(
+            question, options, today=date.today())
+
+    def _load_proposal(db, proposal_id):
+        import json as _json
+        row = db.execute(
+            "SELECT * FROM milow_write_proposals WHERE id = ? "
+            "AND household_id = ? AND user_key = ?",
+            (proposal_id, context.household_id(),
+             _user_key(context))).fetchone()
+        if row is None:
+            return None
+        item = dict(row)
+        item["payload"] = _json.loads(item.pop("payload_json") or "{}")
+        result_json = item.pop("result_json") or ""
+        item["result"] = _json.loads(result_json) if result_json else None
+        return item
+
+    def _proposal_expired(db, proposal):
+        row = db.execute(
+            "SELECT expires_at <= datetime('now') AS expired "
+            "FROM milow_write_proposals WHERE id = ?",
+            (proposal["id"],)).fetchone()
+        return bool(row and row["expired"])
+
+    @blueprint.post("/api/modules/milow/write/<int:proposal_id>/confirm")
+    def milow_write_confirm(proposal_id):
+        """Confirmation explicite sur la carte : seule porte d'écriture."""
+        if context.demo_mode():
+            return jsonify(
+                error="Mode démo : carte fictive, aucune écriture "
+                      "réelle n'est enregistrée.",
+                demo_readonly=True), 403
+        payload = request.get_json(silent=True) or {}
+        edited = payload.get("fields") or {}
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            proposal = _load_proposal(db, proposal_id)
+            if proposal is None:
+                return jsonify(
+                    error="Proposition introuvable pour votre compte."), 404
+            if proposal["status"] != "pending":
+                return jsonify(
+                    error="Cette proposition a déjà été traitée "
+                          f"({proposal['status']}) : rien n'est réécrit.",
+                    status=proposal["status"]), 409
+            if _proposal_expired(db, proposal):
+                db.execute(
+                    "UPDATE milow_write_proposals SET status='expired', "
+                    "decided_at=CURRENT_TIMESTAMP WHERE id=?",
+                    (proposal_id,))
+                db.commit()
+                return jsonify(
+                    error="Cette proposition a expiré (30 minutes) : "
+                          "redemandez-la à Milow, rien n'a été écrit.",
+                    status="expired"), 409
+            write = dict(proposal["payload"])
+            for name in _EDITABLE_FIELDS.get(write.get("type"), ()):
+                if name in edited:
+                    write[name] = edited[name]
+            write["proposal_id"] = proposal_id
+            try:
+                result = context.assistant_apply_write(db, write)
+            except ValueError as exc:
+                db.rollback()
+                return jsonify(error=str(exc)), 400
+            import json as _json
+            db.execute(
+                "UPDATE milow_write_proposals SET status='confirmed', "
+                "payload_json=?, result_json=?, "
+                "decided_at=CURRENT_TIMESTAMP WHERE id=?",
+                (_json.dumps(write, ensure_ascii=False),
+                 _json.dumps(result, ensure_ascii=False), proposal_id))
+            db.commit()
+        return jsonify(
+            ok=True, status="confirmed", result=result,
+            message="C'est écrit : " + writes.describe_write(write)
+                    + ". Journalisé, annulable ci-dessous.",
+            undo_label="Annuler cette écriture")
+
+    @blueprint.post("/api/modules/milow/write/<int:proposal_id>/cancel")
+    def milow_write_cancel(proposal_id):
+        """« Ne rien écrire » : annulation de la proposition, tracée."""
+        if context.demo_mode():
+            return jsonify(
+                error="Mode démo : rien n'était enregistré.",
+                demo_readonly=True), 403
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            proposal = _load_proposal(db, proposal_id)
+            if proposal is None:
+                return jsonify(
+                    error="Proposition introuvable pour votre compte."), 404
+            if proposal["status"] != "pending":
+                return jsonify(
+                    error="Cette proposition a déjà été traitée "
+                          f"({proposal['status']}).",
+                    status=proposal["status"]), 409
+            db.execute(
+                "UPDATE milow_write_proposals SET status='cancelled', "
+                "decided_at=CURRENT_TIMESTAMP WHERE id=?",
+                (proposal_id,))
+            try:
+                context.audit_log(
+                    db, "milow", "annulation_proposition",
+                    "proposition_ecriture", proposal_id,
+                    writes.describe_write(proposal["payload"]),
+                    after={"via": "milow"}, origin="milow")
+            except Exception:
+                pass
+            db.commit()
+        return jsonify(
+            ok=True, status="cancelled",
+            message="Entendu, je n'écris rien. La proposition est "
+                    "annulée et tracée.")
+
+    @blueprint.post("/api/modules/milow/write/<int:proposal_id>/undo")
+    def milow_write_undo(proposal_id):
+        """Annulation de l'écriture confirmée, tracée au journal."""
+        if context.demo_mode():
+            return jsonify(
+                error="Mode démo : aucune écriture réelle à annuler.",
+                demo_readonly=True), 403
+        with context.connect_db() as db:
+            blocked = _guard(db)
+            if blocked:
+                return blocked
+            proposal = _load_proposal(db, proposal_id)
+            if proposal is None:
+                return jsonify(
+                    error="Proposition introuvable pour votre compte."), 404
+            if proposal["status"] != "confirmed":
+                return jsonify(
+                    error="Seule une écriture confirmée peut être "
+                          f"annulée (état actuel : {proposal['status']}).",
+                    status=proposal["status"]), 409
+            write = dict(proposal["payload"])
+            write["proposal_id"] = proposal_id
+            try:
+                undone = context.assistant_undo_write(
+                    db, write, proposal["result"] or {})
+            except ValueError as exc:
+                db.rollback()
+                return jsonify(error=str(exc)), 400
+            db.execute(
+                "UPDATE milow_write_proposals SET status='undone', "
+                "decided_at=CURRENT_TIMESTAMP WHERE id=?",
+                (proposal_id,))
+            db.commit()
+        return jsonify(
+            ok=True, status="undone", result=undone,
+            message="Écriture annulée et tracée au journal d'audit : "
+                    + writes.describe_write(write) + ".")
 
     @blueprint.post("/api/modules/milow/confirm")
     def milow_confirm():
