@@ -12,6 +12,7 @@ il est désactivé par défaut et aucune clé n'est stockée dans le MVP.
 
 from __future__ import annotations
 
+import difflib
 import re
 import unicodedata
 from datetime import date
@@ -22,17 +23,30 @@ MONTHS_FR = [
 ]
 
 SUGGESTIONS = [
+    "Qui est mon conjoint ?",
+    "Qui vit dans le foyer ?",
+    "Qui sont les enfants ?",
+    "Qui paie quoi ce mois-ci ?",
     "Quel est le solde total de nos comptes ?",
     "Combien avons-nous dépensé ce mois-ci ?",
     "Quelles sont nos dépenses par catégorie ce mois-ci ?",
     "Quelle est notre plus grosse dépense ce mois-ci ?",
-    "Qui compose le ménage ?",
     "Où en sont nos projets ?",
     "Quels emprunts sont encore en cours ?",
     "Fais-moi un résumé du ménage",
     "Qui suis-je ?",
     "Qu'est-ce que tu sais de moi ?",
 ]
+
+# États d'avatar pilotés par l'échange (voir milow.js / app.css) :
+# repos vivant, écoute pendant la frappe, réflexion pendant le calcul,
+# petit geste de réussite, clarification interrogative, incompréhension
+# douce, salutation à l'ouverture, au revoir à la fermeture. L'image
+# reste l'identité visuelle exacte, transparente, animée en CSS.
+AVATAR_STATES = (
+    "idle", "listening", "thinking", "success",
+    "question", "error", "greeting", "farewell",
+)
 
 
 def normalize(text: str) -> str:
@@ -140,6 +154,211 @@ def _proposal(kind, text, payload, confirm_label="Oui, retiens-le",
         "refuse_label": refuse_label,
         "requires_confirmation": True,
     }
+
+
+# -- liens familiaux : encodés, déductibles ou inconnus ----------------
+# Le champ « relationship » est la place dans la famille (Père, Mère,
+# Fils, Fille, Conjoint(e)…), « marital_status » l'état civil encodé
+# (Célibataire, Marié, Cohabitant). Milow ne déduit un lien que de ces
+# champs explicites, présente la déduction comme telle avec sa source
+# et ne la retient qu'après confirmation (mémoire consentie). Le seul
+# nom de famille commun ne suffit jamais à conclure.
+SPOUSE_ROLES = {
+    "conjoint", "conjointe", "conjoint e", "cohabitant", "cohabitante",
+    "cohabitant e", "epoux", "epouse", "mari", "femme", "partenaire",
+    "compagnon", "compagne",
+}
+CHILD_ROLES = {
+    "fils", "fille", "beau fils", "belle fille", "autre enfant", "enfant",
+}
+PARENT_ROLES = {"pere", "mere", "parent"}
+COUPLE_STATUSES = {"marie", "mariee", "cohabitant", "cohabitante",
+                   "en couple"}
+
+
+def _role(member) -> str:
+    return normalize((member or {}).get("relationship"))
+
+
+def _marital(member) -> str:
+    return normalize((member or {}).get("marital_status"))
+
+
+def _is_adult(member) -> bool:
+    return _role(member) not in CHILD_ROLES and not member.get("dependent")
+
+
+def _linked_member(tools, data):
+    """Membre lié au compte après confirmation, retrouvé dans le foyer."""
+    linked = _identity(data).get("linked_member") or {}
+    if not linked:
+        return None
+    for member in tools.composition():
+        if member.get("id") == linked.get("id") or (
+                linked.get("name")
+                and normalize(member.get("name")) == normalize(linked["name"])):
+            return member
+    return linked
+
+
+def _member_named(tools, question_norm):
+    """Membre actif dont le nom complet apparaît dans la question."""
+    candidates = [
+        m for m in tools.composition()
+        if normalize(m.get("name"))
+        and normalize(m.get("name")) in question_norm
+    ]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda m: len(normalize(m.get("name"))))
+
+
+def _spouse_label(member, question_norm="") -> str:
+    role = _role(member)
+    if role in ("mere", "femme", "epouse", "conjointe", "compagne",
+                "cohabitante"):
+        if ("epouse" in question_norm or "femme" in question_norm) and (
+                _marital(member) in ("marie", "mariee")
+                or role in ("epouse", "femme")):
+            return "épouse"
+        return "conjointe"
+    if role in ("pere", "mari", "epoux", "conjoint", "compagnon",
+                "cohabitant"):
+        if ("epoux" in question_norm or "mari" in question_norm) and (
+                _marital(member) in ("marie", "mariee")
+                or role in ("epoux", "mari")):
+            return "époux"
+        return "conjoint"
+    return "conjoint(e)"
+
+
+def _spouse_from_memory(tools, data):
+    """Conjoint retenu après confirmation explicite de l'utilisateur."""
+    patterns = (
+        r"(?:mon conjoint|ma conjointe|mon epouse|mon epoux|ma femme|"
+        r"mon mari|mon partenaire|ma partenaire|mon compagnon|"
+        r"ma compagne)\s+est\s+(.+)$",
+        r"^(.+?)\s+est\s+(?:mon conjoint|ma conjointe|mon epouse|"
+        r"mon epoux|ma femme|mon mari|mon partenaire|ma partenaire)$",
+    )
+    for memory in _memories(data):
+        text = normalize(memory.get("text"))
+        for pattern in patterns:
+            match = re.search(pattern, text)
+            if not match:
+                continue
+            name_norm = match.group(1).strip()
+            member = next(
+                (m for m in tools.composition()
+                 if normalize(m.get("name")) == name_norm
+                 or normalize(m.get("name")).startswith(name_norm)),
+                None)
+            return {"member": member,
+                    "name": (member or {}).get("name") or name_norm.title(),
+                    "memory": memory}
+    return None
+
+
+def _children(tools):
+    return [m for m in tools.composition() if _role(m) in CHILD_ROLES]
+
+
+def _resolve_spouse(tools, data):
+    """Résout le conjoint sans jamais inventer.
+
+    Retourne un dict : status encode/deduit/memoire/inconnu/ambigu/
+    sans_lien, member éventuel, evidence (sources explicites) et,
+    quand le compte n'est lié à aucun membre, couple éventuel du foyer.
+    """
+    members = tools.composition()
+    linked = _linked_member(tools, data)
+    remembered = _spouse_from_memory(tools, data)
+    if remembered:
+        return {"status": "memoire", "member": remembered["member"],
+                "name": remembered["name"], "memory": remembered["memory"],
+                "evidence": ["souvenir confirmé par vous dans le chat"]}
+    spouse_role = [m for m in members if _role(m) in SPOUSE_ROLES]
+    fathers = [m for m in members if _role(m) == "pere"]
+    mothers = [m for m in members if _role(m) == "mere"]
+    couple = None
+    if len(fathers) == 1 and len(mothers) == 1 and (
+            _marital(fathers[0]) in COUPLE_STATUSES
+            and _marital(mothers[0]) in COUPLE_STATUSES):
+        couple = (fathers[0], mothers[0])
+    if linked is None:
+        if len(spouse_role) == 2:
+            return {"status": "sans_lien", "member": None,
+                    "couple": tuple(spouse_role),
+                    "evidence": ["deux membres encodés « Conjoint(e) »"]}
+        if len(spouse_role) == 1:
+            return {"status": "sans_lien", "member": spouse_role[0],
+                    "couple": None,
+                    "evidence": [f"{spouse_role[0].get('name')} est le seul "
+                                 "membre encodé « Conjoint(e) »"]}
+        if couple:
+            return {"status": "sans_lien", "member": None, "couple": couple,
+                    "evidence": ["un membre encodé « Père » et un membre "
+                                 "encodé « Mère », tous deux d'état civil "
+                                 "en couple"]}
+        return {"status": "inconnu", "member": None, "evidence": []}
+    others = [m for m in spouse_role if m.get("id") != linked.get("id")]
+    if len(others) == 1:
+        return {"status": "encode", "member": others[0],
+                "evidence": [f"lien encodé « {others[0].get('relationship')} » "
+                             "dans la fiche du foyer",
+                             f"votre compte est lié à {linked.get('name')} "
+                             "après votre confirmation"]}
+    if len(others) > 1:
+        return {"status": "ambigu", "member": None, "candidates": others,
+                "evidence": ["plusieurs membres encodés « Conjoint(e) »"]}
+    if couple and linked.get("id") in (couple[0].get("id"),
+                                       couple[1].get("id")):
+        partner = couple[1] if linked.get("id") == couple[0].get("id") \
+            else couple[0]
+        evidence = [
+            f"vous êtes encodé « {linked.get('relationship')} » et "
+            f"{partner.get('name')} est encodé(e) "
+            f"« {partner.get('relationship')} »",
+            "état civil encodé en couple des deux côtés",
+        ]
+        if _children(tools):
+            evidence.append("des enfants sont encodés dans le foyer")
+        return {"status": "deduit", "member": partner, "evidence": evidence}
+    # Deux seuls adultes, tous deux d'état civil en couple : déduction
+    # des champs explicites, à confirmer, jamais un fait.
+    adults = [m for m in members if _is_adult(m)]
+    if len(adults) == 2 and _marital(linked) in COUPLE_STATUSES:
+        partner = next((m for m in adults
+                        if m.get("id") != linked.get("id")), None)
+        if partner and _marital(partner) in COUPLE_STATUSES:
+            return {"status": "deduit", "member": partner,
+                    "evidence": [
+                        "vous êtes les deux seuls adultes actifs du foyer",
+                        "état civil encodé en couple des deux côtés"]}
+    if _role(linked) in ("pere", "mere"):
+        opposite = mothers if _role(linked) == "pere" else fathers
+        if len(opposite) == 1:
+            return {"status": "inconnu", "member": opposite[0],
+                    "evidence": [
+                        f"{opposite[0].get('name')} est encodé(e) "
+                        f"« {opposite[0].get('relationship')} », mais "
+                        "l'état civil en couple des deux côtés n'est pas "
+                        "encodé : je ne conclus pas à un lien conjugal"]}
+    return {"status": "inconnu", "member": None, "evidence": []}
+
+
+def _deduction_badge(status, evidence):
+    labels = {
+        "encode": "Fait encodé dans le foyer",
+        "deduit": "Déduction à confirmer",
+        "memoire": "Confirmé par vous, retenu avec votre accord",
+        "inconnu": "Information absente, rien n'est inventé",
+        "ambigu": "Plusieurs possibilités encodées",
+        "sans_lien": "Compte non lié à un membre",
+    }
+    return {"certainty": status,
+            "label": labels.get(status, status),
+            "evidence": list(evidence or [])}
 
 
 class HouseholdTools:
@@ -256,8 +475,23 @@ class HouseholdTools:
         return sorted(result, key=lambda tx: str(tx.get("date") or ""), reverse=True)
 
 
+def _avatar_state_for(intent, proposal=None, explicit=None):
+    """État d'avatar correspondant à la réponse, sobre et transparent."""
+    if explicit in AVATAR_STATES:
+        return explicit
+    if intent == "incompris":
+        return "error"
+    if intent == "accueil":
+        return "greeting"
+    if intent == "au_revoir":
+        return "farewell"
+    if proposal or intent == "clarification":
+        return "question"
+    return "success"
+
+
 def _answer(intent, text, table=None, chart=None, links=None, sources=None,
-            proposal=None, action=None):
+            proposal=None, action=None, avatar_state=None, deduction=None):
     return {
         "intent": intent,
         "text": text,
@@ -271,6 +505,11 @@ def _answer(intent, text, table=None, chart=None, links=None, sources=None,
         "proposal": proposal,
         "action": action,
         "follow_up": None,
+        # État visuel de l'avatar pour cette réponse et, quand la
+        # réponse repose sur un lien familial, son degré de certitude
+        # sourcé : "encode", "deduit", "memoire" ou "inconnu".
+        "avatar_state": _avatar_state_for(intent, proposal, avatar_state),
+        "deduction": deduction,
     }
 
 
@@ -312,7 +551,9 @@ class LocalDeterministicProvider:
             return
         if result.get("intent") in ("identite", "memoire", "souvenir",
                                     "oubli", "accueil", "aide",
-                                    "incompris", "deduction"):
+                                    "incompris", "deduction",
+                                    "relationnel", "clarification",
+                                    "au_revoir", "conversation"):
             return
         if result.get("proposal"):
             return
@@ -356,19 +597,33 @@ class LocalDeterministicProvider:
                 sources=["Milow ne modifie aucune donnée du ménage."],
             )
 
-        if any(w in q for w in ("aide", "que sais tu", "que peux tu",
-                                 "tes competences", "fonctionnalite")):
+        if any(w in q for w in ("aide", "que peux tu",
+                                 "tes competences", "fonctionnalite")) \
+                or ("que sais tu" in q and "de moi" not in q):
             return _answer(
                 "aide",
-                "Je peux vous dire qui compose le ménage, le solde de "
-                "vos comptes, vos recettes et dépenses d'un mois ou "
-                "d'une année, vos dépenses par catégorie, votre plus "
-                "grosse dépense, vos emprunts en cours, l'avancement "
-                "de vos projets et un résumé d'ensemble. Si un module "
-                "(pension, fiscal, voyages…) est activé, je peux aussi "
-                "en résumer l'essentiel. Je reste en lecture seule et "
-                "je cite toujours ma source et ma période.",
+                "Je peux vous dire qui vit dans le foyer, qui est "
+                "votre conjoint ou vos enfants d'après les liens "
+                "encodés, qui paie quoi, le solde de vos comptes, "
+                "vos recettes et dépenses d'un mois ou d'une année, "
+                "vos dépenses par catégorie, votre plus grosse "
+                "dépense, vos emprunts en cours, l'avancement de vos "
+                "projets et un résumé d'ensemble. Si un module "
+                "(pension, fiscal, voyages…) est activé, je peux "
+                "aussi en résumer l'essentiel. Quand un lien n'est "
+                "que déductible, je le présente comme une déduction "
+                "à confirmer, jamais comme un fait. Je reste en "
+                "lecture seule et je cite toujours ma source.",
             )
+
+        # -- conversation et questions relationnelles -----------------
+        # Avant le dialogue identité/mémoire pour « X est mon épouse »
+        # ou « je suis marié avec X », mais le gestionnaire laisse
+        # passer souvenirs explicites, oublis et préférences.
+        relational = self._relational(
+            question, q, tools, data, period, period_label, period_source)
+        if relational is not None:
+            return relational
 
         # -- dialogue : identité, mémoire, déduction ------------------
         dialogue = self._dialogue(question, q, tools, data)
@@ -385,15 +640,18 @@ class LocalDeterministicProvider:
                                "dans le foyer. Vérifiez la fiche Foyer.",
                                links=[{"label": "Ouvrir le foyer", "href": "#household"}])
             rows = [[m.get("name") or "", m.get("relationship") or "—",
+                     m.get("marital_status") or "—",
                      "À charge" if m.get("dependent") else "—"]
                     for m in members]
             names = ", ".join(m.get("name") or "" for m in members)
             return _answer(
                 "composition",
                 f"Le ménage compte {len(members)} membre(s) actif(s) : {names}.",
-                table={"columns": ["Membre", "Lien", "Situation"], "rows": rows},
+                table={"columns": ["Membre", "Lien", "État civil",
+                                   "Situation"], "rows": rows},
                 links=[{"label": "Ouvrir le foyer", "href": "#household"}],
-                sources=["Source : membres actifs du foyer."],
+                sources=["Source : membres actifs du foyer, lien et "
+                         "état civil tels qu'encodés."],
             )
 
         if any(w in q for w in ("projet",)):
@@ -616,12 +874,763 @@ class LocalDeterministicProvider:
         return _answer(
             "incompris",
             "Je n'ai pas encore compris cette question, et je préfère "
-            "vous le dire plutôt qu'inventer une réponse. Essayez par "
-            "exemple une question sur les soldes, les dépenses du "
-            "mois, les emprunts, les projets ou la composition du "
-            "ménage — ou choisissez une suggestion ci-dessous.",
-            sources=["Moteur local du MVP : intentions simples en français."],
+            "vous le dire plutôt qu'inventer une réponse. Vous pouvez "
+            "la reformuler simplement, par exemple : « qui est mon "
+            "conjoint ? », « qui vit ici ? », « qui paie quoi ce "
+            "mois-ci ? », « quel est le solde de nos comptes ? » ou "
+            "« combien avons-nous dépensé ce mois-ci ? » — ou "
+            "choisissez une suggestion ci-dessous.",
+            sources=["Moteur local déterministe : compréhension du "
+                     "français courant du foyer, aucun appel externe."],
         )
+
+    # -- conversation et relations familiales -------------------------
+    def _relational(self, question, q, tools, data, period,
+                    period_label, period_source):
+        """Questions naturelles sur le foyer et ses liens, ou None.
+
+        Lecture seule : réponses sourcées sur les membres actifs, leur
+        lien et leur état civil encodés, le membre lié confirmé et les
+        souvenirs consentis. Une déduction est présentée comme telle
+        et n'est retenue qu'après un Oui explicite dans le chat.
+        """
+        # Souvenirs explicites, oublis et préférences : dialogue.
+        if any(w in q for w in ("souviens", "retiens que", "memorise",
+                                "garde en memoire", "oublie",
+                                "je prefere", "j aime mieux")):
+            return None
+        identity = _identity(data)
+        demo = bool(identity.get("demo"))
+        linked = _linked_member(tools, data)
+        members = tools.composition()
+        is_question = "?" in str(question or "") or q.startswith(
+            ("qui ", "quel", "quelle", "est ce que", "avec qui",
+             "combien", "comment", "pourquoi", "ou ", "quand"))
+
+        # -- conversation courante ------------------------------------
+        if q in ("merci", "merci milow", "merci beaucoup", "super merci"):
+            return _answer(
+                "conversation",
+                "Avec plaisir. Autre chose sur le foyer, les comptes "
+                "ou les projets ?")
+        if any(w in q for w in ("comment vas tu", "comment ca va",
+                                "ca va milow", "tu vas bien")):
+            return _answer(
+                "conversation",
+                "Je vais bien, merci — prêt à regarder les données du "
+                "foyer avec vous, en lecture seule. Et vous, que "
+                "voulez-vous vérifier ?")
+        if any(w in q for w in ("qui es tu", "tu es qui",
+                                "presente toi", "ton nom",
+                                "comment tu t appelles")):
+            return _answer(
+                "conversation",
+                "Je suis Milow, l'assistant du ménage intégré à "
+                "GestiMénage. Je lis uniquement les données du foyer "
+                "actif — membres, liens encodés, comptes, opérations "
+                "et modules activés — avec un moteur local, sans "
+                "appel externe et sans jamais modifier vos données. "
+                "Ce que je retiens de vous ne l'est qu'avec votre "
+                "accord, et reste visible et effaçable.",
+                sources=["Moteur local déterministe, lecture seule."])
+        if any(w in q for w in ("au revoir", "a bientot", "bonne nuit",
+                                "je te laisse", "a plus tard")):
+            preferred = _preferred_name(data)
+            return _answer(
+                "au_revoir",
+                ("À bientôt" + (f" {preferred}" if preferred else "")
+                 + " ! Je reste là, en lecture seule, quand vous "
+                 "voudrez revoir un chiffre ou un lien du foyer."))
+        if q in ("oui", "non", "oui merci", "non merci", "d accord",
+                 "ok", "entendu"):
+            return _answer(
+                "clarification",
+                "Je ne sais pas à quoi vous répondez dans le fil de "
+                "la conversation. Si je vous ai proposé de retenir "
+                "quelque chose, utilisez les boutons Oui / Non sous "
+                "ma proposition ; sinon, dites-moi simplement ce "
+                "que vous voulez vérifier.")
+        if q in ("et elle", "et lui", "et eux", "et elles", "et ca",
+                 "et cela", "pourquoi", "comment ca"):
+            return _answer(
+                "clarification",
+                "De qui ou de quoi parlez-vous exactement ? Nommez "
+                "la personne ou le sujet — par exemple « qui est "
+                "Camille ? » ou « qui paie quoi ce mois-ci ? » — et "
+                "je vous répondrai avec la source.")
+
+        spouse_terms = ("conjoint", "conjointe", "epouse", "epoux",
+                        "ma femme", "mon mari", "partenaire",
+                        "compagnon", "compagne", "ma moitie",
+                        "partage ma vie", "en couple avec qui",
+                        "avec qui suis je marie", "avec qui je suis marie")
+        # Tolérance aux reformulations et petites fautes : un mot
+        # proche d'« épouse » ou « conjoint » dans une question en
+        # « qui » suffit à comprendre l'intention.
+        fuzzy_spouse = False
+        if q.startswith("qui") or "avec qui" in q:
+            for token in q.split():
+                if len(token) >= 5 and any(
+                        difflib.SequenceMatcher(
+                            None, token, target).ratio() >= 0.82
+                        for target in ("epouse", "conjoint", "conjointe")):
+                    fuzzy_spouse = True
+        named = _member_named(tools, q)
+
+        # -- affirmation d'un lien : proposition de retenir -----------
+        statement_member = None
+        if not is_question:
+            if named and any(term in q for term in spouse_terms) and (
+                    " est " in f" {q} " or " c est " in f" {q} "):
+                statement_member = named
+            married_with = re.search(
+                r"(?:marie|mariee|en couple|fiance|fiancee)\s+"
+                r"(?:avec|a)\s+(.+)$", q)
+            if married_with and named:
+                statement_member = named
+        if statement_member is not None:
+            return self._spouse_statement(
+                statement_member, q, tools, data, demo)
+        # -- vérification : « est-ce que X est mon épouse ? » ---------
+        if named and any(term in q for term in spouse_terms) and (
+                q.startswith("est ce que") or " est il " in f" {q} "
+                or " est elle " in f" {q} "):
+            resolved = _resolve_spouse(tools, data)
+            known = resolved.get("member")
+            if known and known.get("id") == named.get("id"):
+                return self._spouse_answer(q, tools, data, demo)
+            if resolved["status"] in ("encode", "memoire") and known:
+                return _answer(
+                    "relationnel",
+                    f"Non, d'après les données dont je dispose : "
+                    f"votre {_spouse_label(known, q)} est "
+                    f"{known.get('name')}, pas {named.get('name')}.",
+                    sources=["; ".join(resolved.get("evidence") or [])],
+                    deduction=_deduction_badge(
+                        resolved["status"], resolved.get("evidence")))
+            return _answer(
+                "clarification",
+                f"Je ne peux pas le confirmer : aucun lien conjugal "
+                f"avec {named.get('name')} n'est encodé dans le "
+                "foyer, et je ne déduis pas un conjoint d'un simple "
+                "nom de famille commun. Si c'est bien votre "
+                f"conjoint(e), dites-moi « {named.get('name')} est "
+                "mon conjoint » et je vous proposerai de le retenir "
+                "avec votre accord ; vous pouvez aussi encoder le "
+                "lien dans la fiche Foyer.",
+                links=[{"label": "Ouvrir le foyer", "href": "#household"}],
+                sources=["Source consultée : liens et états civils "
+                         "encodés des membres actifs."],
+                deduction=_deduction_badge("inconnu", []))
+
+        # -- qui est mon conjoint / mon épouse / mon mari… ------------
+        if any(term in q for term in spouse_terms) or fuzzy_spouse or (
+                "suis je marie" in q or "je suis marie" in q
+                and is_question):
+            return self._spouse_answer(q, tools, data, demo)
+
+        # -- enfants, parents, fratrie --------------------------------
+        if any(w in q for w in ("enfant", "mes fils", "mes filles",
+                                "les petits", "gamin")):
+            children = _children(tools)
+            dependents = [m for m in members if m.get("dependent")
+                          and m not in children]
+            if not children:
+                return _answer(
+                    "relationnel",
+                    "Aucun enfant n'est encodé comme tel dans le foyer "
+                    "(lien Fils, Fille, Beau-fils, Belle-fille ou "
+                    "Autre enfant). "
+                    + (f"{', '.join(m.get('name') or '' for m in dependents)} "
+                       "est/sont à charge, mais je ne les appelle pas "
+                       "enfants sans lien encodé. "
+                       if dependents else "")
+                    + "Encodez le lien dans la fiche Foyer et je "
+                    "pourrai vous répondre précisément.",
+                    links=[{"label": "Ouvrir le foyer",
+                            "href": "#household"}],
+                    sources=["Source : liens encodés des membres actifs."],
+                    deduction=_deduction_badge("inconnu", []),
+                    avatar_state="question")
+            names = ", ".join(m.get("name") or "" for m in children)
+            relation = ""
+            certainty = "encode"
+            if linked and _role(linked) in PARENT_ROLES | SPOUSE_ROLES:
+                relation = (" D'après votre rôle encodé dans le foyer, "
+                            "ce sont vraisemblablement vos enfants : "
+                            "c'est une déduction des rôles, pas un lien "
+                            "parent-enfant encodé nommément.")
+                certainty = "deduit"
+            elif linked and _role(linked) in CHILD_ROLES:
+                relation = (" Vous êtes vous-même encodé(e) comme "
+                            "enfant du foyer : les autres sont "
+                            "vraisemblablement votre fratrie, déduction "
+                            "des rôles encodés.")
+                certainty = "deduit"
+            return _answer(
+                "relationnel",
+                f"Les enfants encodés dans le foyer : {names}."
+                + relation,
+                table={"columns": ["Enfant", "Lien encodé", "Situation"],
+                       "rows": [[m.get("name") or "",
+                                 m.get("relationship") or "—",
+                                 "À charge" if m.get("dependent") else "—"]
+                                for m in children]},
+                links=[{"label": "Ouvrir le foyer", "href": "#household"}],
+                sources=["Source : liens Fils/Fille/Beau-fils/"
+                         "Belle-fille/Autre enfant encodés."],
+                deduction=_deduction_badge(
+                    certainty, ["liens encodés des membres actifs"]))
+        if any(w in q for w in ("mon pere", "ma mere", "les parents",
+                                "mes parents", "qui sont les parents")):
+            fathers = [m for m in members if _role(m) == "pere"]
+            mothers = [m for m in members if _role(m) == "mere"]
+            parents = fathers + mothers
+            if not parents:
+                return _answer(
+                    "relationnel",
+                    "Aucun membre n'est encodé « Père » ou « Mère » "
+                    "dans le foyer, je ne peux donc pas nommer les "
+                    "parents. Encodez le lien dans la fiche Foyer si "
+                    "vous voulez que je le sache.",
+                    links=[{"label": "Ouvrir le foyer",
+                            "href": "#household"}],
+                    deduction=_deduction_badge("inconnu", []),
+                    avatar_state="question")
+            names = ", ".join(
+                f"{m.get('name')} ({m.get('relationship')})"
+                for m in parents)
+            note = ""
+            certainty = "encode"
+            if linked and _role(linked) in CHILD_ROLES:
+                note = (" Comme vous êtes encodé(e) comme enfant du "
+                        "foyer, ce sont vraisemblablement vos parents : "
+                        "déduction des rôles, pas un lien encodé "
+                        "nommément.")
+                certainty = "deduit"
+            elif linked and _role(linked) in PARENT_ROLES:
+                note = (" Attention : ce rôle désigne le parent dans "
+                        "ce foyer — il peut s'agir de vous ou de votre "
+                        "conjoint(e), pas de vos propres parents, qui "
+                        "ne sont pas encodés ici.")
+            return _answer(
+                "relationnel",
+                f"Les parents encodés dans le foyer : {names}." + note,
+                table={"columns": ["Membre", "Lien encodé"],
+                       "rows": [[m.get("name") or "",
+                                 m.get("relationship") or "—"]
+                                for m in parents]},
+                links=[{"label": "Ouvrir le foyer", "href": "#household"}],
+                sources=["Source : liens Père/Mère encodés."],
+                deduction=_deduction_badge(
+                    certainty, ["liens encodés des membres actifs"]))
+        if any(w in q for w in ("frere", "soeur", "fratrie")):
+            children = _children(tools)
+            others = [m for m in children
+                      if not linked or m.get("id") != linked.get("id")]
+            if linked and _role(linked) in CHILD_ROLES and others:
+                names = ", ".join(m.get("name") or "" for m in others)
+                return _answer(
+                    "relationnel",
+                    f"D'après les rôles encodés, votre fratrie dans "
+                    f"le foyer serait : {names}. C'est une déduction "
+                    "(plusieurs enfants encodés dans le même foyer), "
+                    "pas un lien frère/sœur encodé nommément.",
+                    links=[{"label": "Ouvrir le foyer",
+                            "href": "#household"}],
+                    deduction=_deduction_badge(
+                        "deduit", ["rôles Fils/Fille encodés"]))
+            return _answer(
+                "clarification",
+                "Je ne peux pas établir la fratrie : il me faudrait "
+                "savoir quel membre vous êtes (dites « je suis … ») "
+                "et des liens Fils/Fille encodés dans le foyer.",
+                links=[{"label": "Ouvrir le foyer", "href": "#household"}],
+                deduction=_deduction_badge("inconnu", []))
+
+        # -- qui vit ici / combien sommes-nous -------------------------
+        if any(w in q for w in ("qui vit", "qui habite", "vit ici",
+                                "habite ici", "combien sommes nous",
+                                "combien de personnes",
+                                "qui sont les membres",
+                                "qui fait partie du foyer",
+                                "sous le meme toit")):
+            if not members:
+                return _answer(
+                    "relationnel",
+                    "Aucun membre actif n'est encodé dans le foyer.",
+                    links=[{"label": "Ouvrir le foyer",
+                            "href": "#household"}],
+                    deduction=_deduction_badge("inconnu", []),
+                    avatar_state="question")
+            names = ", ".join(m.get("name") or "" for m in members)
+            return _answer(
+                "relationnel",
+                f"Vous êtes {len(members)} dans le foyer : {names}. "
+                "Je me base sur les membres actifs encodés ; ce "
+                "n'est pas une preuve de résidence, juste la "
+                "composition déclarée du ménage.",
+                table={"columns": ["Membre", "Lien encodé",
+                                   "État civil encodé", "Situation"],
+                       "rows": [[m.get("name") or "",
+                                 m.get("relationship") or "—",
+                                 m.get("marital_status") or "—",
+                                 "À charge" if m.get("dependent") else "—"]
+                                for m in members]},
+                links=[{"label": "Ouvrir le foyer", "href": "#household"}],
+                sources=["Source : membres actifs du foyer."],
+                deduction=_deduction_badge(
+                    "encode", ["membres actifs encodés"]))
+
+        # -- liens familiaux d'ensemble --------------------------------
+        if any(w in q for w in ("liens familiaux", "qui est qui",
+                                "relations entre", "liens entre",
+                                "arbre de la famille",
+                                "composition de la famille")):
+            if not members:
+                return _answer(
+                    "relationnel",
+                    "Aucun membre actif n'est encodé, je n'ai aucun "
+                    "lien à décrire.",
+                    links=[{"label": "Ouvrir le foyer",
+                            "href": "#household"}],
+                    deduction=_deduction_badge("inconnu", []),
+                    avatar_state="question")
+            resolved = _resolve_spouse(tools, data)
+            sentences = []
+            certainty = "encode"
+            couple = resolved.get("couple")
+            if resolved["status"] in ("encode", "memoire") \
+                    and resolved.get("member"):
+                sentences.append(
+                    f"Votre {_spouse_label(resolved['member'], q)} est "
+                    f"{resolved['member'].get('name')}.")
+            elif resolved["status"] == "deduit" and resolved.get("member"):
+                certainty = "deduit"
+                sentences.append(
+                    f"Je déduis que votre conjoint(e) est "
+                    f"{resolved['member'].get('name')} "
+                    f"({'; '.join(resolved.get('evidence') or [])}).")
+            elif couple:
+                certainty = "deduit"
+                sentences.append(
+                    f"Le couple du foyer semble être "
+                    f"{couple[0].get('name')} et {couple[1].get('name')} "
+                    f"({'; '.join(resolved.get('evidence') or [])}).")
+            children = _children(tools)
+            if children:
+                sentences.append(
+                    "Enfants encodés : "
+                    + ", ".join(m.get("name") or "" for m in children)
+                    + ".")
+            if not sentences:
+                sentences.append(
+                    "Les liens encodés ne permettent pas encore de "
+                    "décrire un couple ou des enfants ; le tableau "
+                    "montre ce qui est encodé, sans rien inventer.")
+                certainty = "inconnu"
+            return _answer(
+                "relationnel", " ".join(sentences),
+                table={"columns": ["Membre", "Lien encodé",
+                                   "État civil encodé"],
+                       "rows": [[m.get("name") or "",
+                                 m.get("relationship") or "—",
+                                 m.get("marital_status") or "—"]
+                                for m in members]},
+                links=[{"label": "Ouvrir le foyer", "href": "#household"}],
+                sources=["Source : liens et états civils encodés ; "
+                         "toute déduction est signalée comme telle."],
+                deduction=_deduction_badge(
+                    certainty, resolved.get("evidence") or []))
+
+        # -- qui paie quoi / montants par membre -----------------------
+        if any(w in q for w in ("qui paie", "qui a paye", "qui depense",
+                                "qui gagne", "qui contribue",
+                                "qui rapporte", "chacun paie",
+                                "repartition entre", "par membre",
+                                "depenses de chacun",
+                                "revenus de chacun")):
+            return self._who_pays(
+                q, tools, period, period_label, period_source)
+        if named and any(w in q for w in ("depense", "paie", "gagne",
+                                          "recette", "revenu",
+                                          "salaire")):
+            return self._member_amounts(
+                named, tools, period, period_label, period_source)
+
+        # -- qui est X ? ------------------------------------------------
+        if named and any(w in q for w in ("qui est", "parle moi de",
+                                          "que sais tu de",
+                                          "presente moi")) \
+                and "qui suis" not in q:
+            return self._who_is(named, q, tools, data, linked)
+        if q.startswith("qui est ") and not named:
+            wanted = q[len("qui est "):].strip()
+            if wanted and wanted not in ("ce", "la", "le"):
+                return _answer(
+                    "relationnel",
+                    f"Je ne trouve pas « {wanted} » parmi les membres "
+                    "actifs du foyer. Vérifiez l'orthographe, ou "
+                    "encodez cette personne dans la fiche Foyer si "
+                    "elle fait partie du ménage.",
+                    links=[{"label": "Ouvrir le foyer",
+                            "href": "#household"}],
+                    sources=["Source consultée : membres actifs du "
+                             "foyer uniquement, aucun autre foyer."],
+                    deduction=_deduction_badge("inconnu", []),
+                    avatar_state="question")
+        return None
+
+    def _spouse_statement(self, member, q, tools, data, demo):
+        """« X est mon épouse » : proposer de retenir, jamais en silence."""
+        remembered = _spouse_from_memory(tools, data)
+        if remembered and remembered.get("member") \
+                and remembered["member"].get("id") == member.get("id"):
+            return _answer(
+                "relationnel",
+                f"Je le sais déjà : vous m'avez confirmé que "
+                f"{member.get('name')} est votre "
+                f"{_spouse_label(member, q)}, et je l'ai retenu avec "
+                "votre accord.",
+                deduction=_deduction_badge(
+                    "memoire", ["souvenir confirmé par vous"]))
+        label = _spouse_label(member, q)
+        article = "ma" if label == "conjointe" else "mon"
+        text = f"{article} {label} est {member.get('name')}"
+        if demo:
+            return _answer(
+                "relationnel",
+                f"Entendu : {member.get('name')} est votre {label}. "
+                "En démonstration, je ne retiens rien ; dans votre "
+                "foyer, je vous proposerais de le noter avec votre "
+                "accord pour nos prochaines conversations.",
+                deduction=_deduction_badge(
+                    "inconnu", ["démo fictive, rien n'est retenu"]))
+        return _answer(
+            "relationnel",
+            f"Entendu : {member.get('name')} est votre {label}. "
+            "Je retiens ce lien pour nos prochaines conversations ? "
+            "Il restera visible et effaçable dans la vue Milow, et "
+            "je ne l'utiliserai que pour vous répondre.",
+            sources=["Rien n'est retenu sans votre Oui."],
+            proposal=_proposal(
+                "remember", f"Retenir : {text}",
+                {"type": "remember", "text": text, "source": "propose"},
+                confirm_label="Oui, retiens-le"),
+            deduction=_deduction_badge(
+                "inconnu", ["lien affirmé par vous, à confirmer"]))
+
+    def _spouse_answer(self, q, tools, data, demo):
+        resolved = _resolve_spouse(tools, data)
+        status = resolved["status"]
+        member = resolved.get("member")
+        evidence = resolved.get("evidence") or []
+        badge = _deduction_badge(status, evidence)
+        household_link = [{"label": "Ouvrir le foyer", "href": "#household"}]
+        if status == "encode" and member:
+            return _answer(
+                "relationnel",
+                f"Votre {_spouse_label(member, q)} est "
+                f"{member.get('name')}, d'après le lien encodé dans "
+                "le foyer.",
+                links=household_link,
+                sources=["Source : " + "; ".join(evidence) + "."],
+                deduction=badge)
+        if status == "memoire":
+            name = resolved.get("name") or (member or {}).get("name")
+            label = _spouse_label(member, q) if member else "conjoint(e)"
+            extra = ("" if member else
+                     " Cette personne n'apparaît plus parmi les "
+                     "membres actifs du foyer ; dites-moi si je dois "
+                     "oublier ce souvenir.")
+            return _answer(
+                "relationnel",
+                f"D'après ce que vous m'avez confirmé et que j'ai "
+                f"retenu avec votre accord, votre {label} est "
+                f"{name}.{extra}",
+                links=household_link,
+                sources=["Source : souvenir de dialogue confirmé, "
+                         "visible et effaçable dans la vue Milow."],
+                deduction=badge)
+        if status == "deduit" and member:
+            label = _spouse_label(member, q)
+            article = "ma" if label == "conjointe" else "mon"
+            proposal = None
+            closing = ("En démonstration, je ne retiens rien : dans "
+                       "votre foyer, je vous proposerais de le noter "
+                       "après votre confirmation."
+                       if demo else
+                       "C'est bien elle/lui ? Si vous confirmez, je "
+                       "peux retenir ce lien pour ne plus avoir à le "
+                       "déduire ; sinon, encodez le lien exact dans "
+                       "la fiche Foyer.")
+            if not demo:
+                proposal = _proposal(
+                    "remember",
+                    f"Retenir : {article} {label} est "
+                    f"{member.get('name')}",
+                    {"type": "remember",
+                     "text": f"{article} {label} est "
+                             f"{member.get('name')}",
+                     "source": "propose"},
+                    confirm_label="Oui, c'est bien mon conjoint")
+            return _answer(
+                "relationnel",
+                f"Ce n'est pas encodé comme tel, mais je déduis que "
+                f"votre {label} est {member.get('name')} : "
+                + "; ".join(evidence) + ". " + closing,
+                links=household_link,
+                sources=["Déduction présentée comme telle, calculée "
+                         "sur les champs explicites du foyer ; rien "
+                         "n'est retenu sans votre accord."],
+                proposal=proposal, deduction=badge)
+        if status == "ambigu":
+            names = ", ".join(m.get("name") or ""
+                              for m in resolved.get("candidates") or [])
+            return _answer(
+                "clarification",
+                f"Plusieurs membres sont encodés « Conjoint(e) » : "
+                f"{names}. Je ne peux pas trancher seul. Dites-moi "
+                "lequel est votre conjoint, par exemple « X est mon "
+                "conjoint », ou corrigez les liens dans la fiche "
+                "Foyer.",
+                links=household_link,
+                sources=["Source : " + "; ".join(evidence) + "."],
+                deduction=badge)
+        if status == "sans_lien":
+            couple = resolved.get("couple")
+            if couple:
+                intro = (
+                    f"Je vois le couple du foyer — {couple[0].get('name')} "
+                    f"et {couple[1].get('name')} — d'après "
+                    + "; ".join(evidence)
+                    + ". Mais je ne sais pas encore lequel des deux "
+                    "vous êtes, donc je ne peux pas dire qui est "
+                    "votre conjoint(e) sans risquer de me tromper.")
+            elif member:
+                intro = (
+                    f"Un membre est encodé comme conjoint : "
+                    f"{member.get('name')}. Mais je ne sais pas encore "
+                    "quel membre vous êtes, donc je préfère ne pas "
+                    "conclure que c'est votre conjoint(e).")
+            else:
+                intro = ("Je ne sais pas encore quel membre du foyer "
+                         "vous êtes.")
+            demo_note = (" En démonstration, le visiteur n'est lié à "
+                         "aucun membre fictif et rien n'est retenu."
+                         if demo else
+                         " Dites-moi « je suis … » avec votre nom et "
+                         "je vous demanderai confirmation avant de "
+                         "retenir le lien ; ensuite je pourrai "
+                         "répondre directement.")
+            return _answer(
+                "clarification", intro + demo_note,
+                links=household_link,
+                sources=["Source : liens et états civils encodés ; "
+                         "compte non lié à un membre."],
+                deduction=badge)
+        # Inconnu : avouer ce qui manque et proposer d'encoder/retenir.
+        members = tools.composition()
+        adults = [m for m in members if _is_adult(m)]
+        linked = _linked_member(tools, data)
+        others = [m for m in adults
+                  if not linked or m.get("id") != linked.get("id")]
+        candidate_note = ""
+        if member:
+            candidate_note = (" " + "; ".join(evidence) + ".")
+        elif others:
+            candidate_note = (
+                " Les autres adultes encodés sont : "
+                + ", ".join(m.get("name") or "" for m in others)
+                + " — mais aucun lien conjugal n'est encodé pour "
+                "eux, et un nom de famille commun ne suffit pas à "
+                "conclure.")
+        marital_note = ""
+        if linked and _marital(linked) == "celibataire":
+            marital_note = (" Votre état civil encodé est d'ailleurs "
+                            "« Célibataire » ; s'il a changé, mettez-le "
+                            "à jour dans la fiche Foyer.")
+        return _answer(
+            "clarification",
+            "Je ne sais pas qui est votre conjoint(e) : aucun lien "
+            "« Conjoint(e) » n'est encodé dans le foyer et les "
+            "champs explicites ne permettent pas de le déduire "
+            "prudemment." + candidate_note + marital_note
+            + " Vous pouvez encoder le lien dans la fiche Foyer, "
+            "ou me le dire simplement — « X est mon épouse » — et "
+            "je vous proposerai de le retenir avec votre accord.",
+            links=household_link,
+            sources=["Ce qui manque : lien conjugal encodé ou "
+                     "états civils en couple des deux côtés."],
+            deduction=badge)
+
+    def _who_pays(self, q, tools, period, period_label, period_source):
+        # « Qui paie le loyer ? » : attribution des opérations visées.
+        specific = re.search(r"qui (?:a )?(?:paie|paye|depense)\s+"
+                             r"(?:le |la |les |l )?([a-z]{3,})", q)
+        if specific and specific.group(1) not in (
+                "quoi", "combien", "plus", "mois"):
+            found = [tx for tx in tools.search_operations(
+                specific.group(1), period)
+                if tx.get("kind") == "expense" and tx.get("validated", 1)]
+            if found:
+                by_member = {}
+                for tx in found:
+                    name = tx.get("member") or "Non attribué"
+                    by_member[name] = by_member.get(name, 0.0) + abs(
+                        float(tx.get("amount") or 0))
+                detail = ", ".join(
+                    f"{name} ({money(total)})"
+                    for name, total in sorted(
+                        by_member.items(), key=lambda item: -item[1]))
+                return _answer(
+                    "relationnel",
+                    f"En {period_label}, les dépenses « "
+                    f"{specific.group(1)} » sont attribuées à : "
+                    f"{detail}.",
+                    table=_tx_table(found),
+                    links=[{"label": "Ouvrir les opérations",
+                            "href": "#transactions"}],
+                    sources=[period_source,
+                             "Attribution d'après le membre encodé sur "
+                             "chaque opération, pas d'après le titulaire "
+                             "du compte bancaire."])
+        expenses, incomes = {}, {}
+        for tx in tools.operations(period):
+            if not tx.get("validated", 1):
+                continue
+            name = tx.get("member") or "Non attribué"
+            amount = abs(float(tx.get("amount") or 0))
+            if tx.get("kind") == "expense":
+                expenses[name] = expenses.get(name, 0.0) + amount
+            elif tx.get("kind") == "income":
+                incomes[name] = incomes.get(name, 0.0) + amount
+        names = sorted(set(expenses) | set(incomes),
+                       key=lambda name: -expenses.get(name, 0.0))
+        if not names:
+            return _answer(
+                "relationnel",
+                f"Aucune opération validée en {period_label}, je ne "
+                "peux donc pas dire qui paie quoi sur cette période.",
+                sources=[period_source], avatar_state="question")
+        total_expense = round(sum(expenses.values()), 2)
+        rows = [[name, money(expenses.get(name, 0.0)),
+                 (f"{expenses.get(name, 0.0) / total_expense * 100:.1f} %"
+                  .replace(".", ",") if total_expense else "—"),
+                 money(incomes.get(name, 0.0))] for name in names]
+        top = names[0]
+        if top == "Non attribué" and total_expense:
+            intro = (
+                f"En {period_label}, l'essentiel des dépenses "
+                f"({money(expenses.get(top, 0.0))} sur "
+                f"{money(total_expense)}) n'est attribué à aucun "
+                "membre dans les opérations encodées : je ne peux "
+                "donc pas dire qui les a payées. Les recettes, "
+                "elles, sont attribuées par membre dans le tableau.")
+        else:
+            intro = (
+                f"En {period_label}, {top} porte la plus grosse "
+                f"part des dépenses attribuées : "
+                f"{money(expenses.get(top, 0.0))} sur "
+                f"{money(total_expense)}. Le tableau détaille "
+                "dépenses et recettes par membre ; « Non attribué » "
+                "regroupe les opérations sans membre encodé.")
+        return _answer(
+            "relationnel", intro,
+            table={"columns": ["Membre", "Dépenses", "Part",
+                               "Recettes"], "rows": rows},
+            chart={"title": f"Dépenses par membre — {period_label}",
+                   "items": [{"label": name,
+                              "value": round(expenses.get(name, 0.0), 2)}
+                             for name in names[:8]]},
+            links=[{"label": "Ouvrir les opérations",
+                    "href": "#transactions"}],
+            sources=[period_source,
+                     "Attribution d'après le membre encodé sur chaque "
+                     "opération validée ; cela ne prouve pas qui a "
+                     "physiquement payé."])
+
+    def _member_amounts(self, member, tools, period, period_label,
+                        period_source):
+        income = expense = 0.0
+        count = 0
+        for tx in tools.operations(period):
+            if not tx.get("validated", 1):
+                continue
+            if normalize(tx.get("member")) != normalize(member.get("name")):
+                continue
+            count += 1
+            if tx.get("kind") == "income":
+                income += abs(float(tx.get("amount") or 0))
+            elif tx.get("kind") == "expense":
+                expense += abs(float(tx.get("amount") or 0))
+        return _answer(
+            "relationnel",
+            f"En {period_label}, {count} opération(s) validée(s) "
+            f"sont attribuées à {member.get('name')} : "
+            f"{money(round(expense, 2))} de dépenses et "
+            f"{money(round(income, 2))} de recettes.",
+            links=[{"label": "Ouvrir les opérations",
+                    "href": "#transactions"}],
+            sources=[period_source,
+                     "Attribution d'après le membre encodé sur chaque "
+                     "opération."])
+
+    def _who_is(self, member, q, tools, data, linked):
+        facts = []
+        if member.get("relationship"):
+            facts.append(f"lien encodé « {member['relationship']} »")
+        if member.get("marital_status"):
+            facts.append(f"état civil encodé "
+                         f"« {member['marital_status']} »")
+        if member.get("dependent"):
+            facts.append("à charge")
+        relation = ""
+        certainty = "encode"
+        if linked and linked.get("id") == member.get("id"):
+            relation = " C'est vous, d'après le lien que vous m'avez confirmé."
+        elif linked:
+            resolved = _resolve_spouse(tools, data)
+            known = resolved.get("member")
+            if known and known.get("id") == member.get("id"):
+                if resolved["status"] in ("encode", "memoire"):
+                    relation = (f" C'est votre "
+                                f"{_spouse_label(member, q)}.")
+                elif resolved["status"] == "deduit":
+                    certainty = "deduit"
+                    relation = (f" Je déduis que c'est votre "
+                                f"{_spouse_label(member, q)} "
+                                f"({'; '.join(resolved.get('evidence') or [])})"
+                                " — à confirmer.")
+            elif _role(member) in CHILD_ROLES \
+                    and _role(linked) in PARENT_ROLES | SPOUSE_ROLES:
+                certainty = "deduit"
+                relation = (" D'après les rôles encodés, c'est "
+                            "vraisemblablement votre enfant : "
+                            "déduction, pas un lien encodé nommément.")
+            elif _role(member) in PARENT_ROLES \
+                    and _role(linked) in CHILD_ROLES:
+                certainty = "deduit"
+                relation = (" D'après les rôles encodés, c'est "
+                            "vraisemblablement votre parent : "
+                            "déduction, pas un lien encodé nommément.")
+            elif _role(member) in CHILD_ROLES \
+                    and _role(linked) in CHILD_ROLES:
+                certainty = "deduit"
+                relation = (" D'après les rôles encodés, c'est "
+                            "vraisemblablement votre frère ou votre "
+                            "sœur : déduction des rôles du foyer.")
+        fact_text = (" (" + ", ".join(facts) + ")") if facts else (
+            " (aucun lien ni état civil encodé)")
+        return _answer(
+            "relationnel",
+            f"{member.get('name')} est un membre actif du foyer"
+            f"{fact_text}.{relation}",
+            links=[{"label": "Ouvrir le foyer", "href": "#household"}],
+            sources=["Source : fiche membre encodée du foyer actif "
+                     "uniquement."],
+            deduction=_deduction_badge(
+                certainty, facts or ["membre actif encodé"]))
 
     # -- dialogue itératif : identité, mémoire, déduction ------------
     def _dialogue(self, question, q, tools, data):
@@ -839,6 +1848,20 @@ class LocalDeterministicProvider:
             parts.append(
                 f"D'après ce que vous m'avez dit, je vous appelle "
                 f"{preferred}.")
+        if linked.get("name"):
+            resolved = _resolve_spouse(tools, data)
+            spouse = resolved.get("member")
+            if spouse and resolved["status"] in ("encode", "memoire"):
+                parts.append(
+                    f"Votre {_spouse_label(spouse)} est "
+                    f"{spouse.get('name')}.")
+            elif spouse and resolved["status"] == "deduit":
+                parts.append(
+                    f"Je déduis que votre conjoint(e) est "
+                    f"{spouse.get('name')} "
+                    f"({'; '.join(resolved.get('evidence') or [])}) : "
+                    "demandez-moi « qui est mon conjoint ? » pour "
+                    "confirmer et, si vous le souhaitez, le retenir.")
         return _answer(
             "identite", " ".join(parts),
             links=[{"label": "Ouvrir le foyer", "href": "#household"},
@@ -894,6 +1917,21 @@ class LocalDeterministicProvider:
     def _deduction_answer(self, tools, data):
         """Observations sourcées, présentées comme des déductions."""
         observations = []
+        resolved = _resolve_spouse(tools, data)
+        spouse = resolved.get("member")
+        if spouse and resolved["status"] == "deduit":
+            observations.append(
+                f"Votre conjoint(e) semble être {spouse.get('name')} "
+                f"({'; '.join(resolved.get('evidence') or [])}) : "
+                "demandez-moi « qui est mon conjoint ? » pour "
+                "confirmer avant que je retienne quoi que ce soit.")
+        elif resolved.get("couple"):
+            couple = resolved["couple"]
+            observations.append(
+                f"Le couple du foyer semble être "
+                f"{couple[0].get('name')} et {couple[1].get('name')} "
+                f"({'; '.join(resolved.get('evidence') or [])}), "
+                "sans que je sache lequel des deux vous êtes.")
         counts = {}
         for tx in tools.transactions:
             if tx.get("member") and tx.get("validated", 1):

@@ -329,7 +329,8 @@ def create_blueprint(context):
         identity["household_id"] = context.household_id()
         identity["linked_member"] = (
             {"id": linked.get("id"), "name": linked.get("name"),
-             "relationship": linked.get("relationship") or ""}
+             "relationship": linked.get("relationship") or "",
+             "marital_status": linked.get("marital_status") or ""}
             if linked else None)
         identity["memories"] = _memories(db)
         identity["discovery_enabled"] = prefs["discovery_enabled"]

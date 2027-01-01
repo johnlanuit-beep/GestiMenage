@@ -1,10 +1,14 @@
 /* Milow — assistant du ménage, lecture seule.
    Avatar : image exacte de Muse, WebP transparent animé en CSS
-   (flottement doux, plus vif pendant la réponse). Aucune vidéo :
+   selon l'échange (repos vivant, écoute pendant la frappe,
+   réflexion pendant le calcul, réussite, clarification,
+   incompréhension douce, salutation, au revoir). Aucune vidéo :
    les vidéos du MVP avaient perdu leur alpha (carré violet sur
-   iPad/Safari). Panneau de chat intégré au shell, scroll tactile,
-   propositions de souvenir confirmées par Oui/Non dans le chat.
-   Aucune écriture dans les données du ménage. */
+   iPad/Safari). Aucun fond opaque, aucun carré, fond clair comme
+   fond sombre, image statique si mouvement réduit. Panneau de
+   chat intégré au shell, scroll tactile, propositions de souvenir
+   confirmées par Oui/Non dans le chat. Aucune écriture dans les
+   données du ménage. */
 (function () {
   'use strict';
 
@@ -12,20 +16,64 @@
   const AVATAR_IMG = ASSET_BASE + 'milow.webp';
   const AVATAR_ALT = 'Milow, personnage crème pelucheux en pull et short '
     + 'en maille verte, avec des lunettes de soleil noires';
-  const reducedMotion = window.matchMedia
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let reducedMotion = Boolean(window.matchMedia
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  if (window.matchMedia) {
+    const motionQuery = window.matchMedia(
+      '(prefers-reduced-motion: reduce)');
+    const onMotionChange = (event) => { reducedMotion = event.matches; };
+    if (motionQuery.addEventListener) {
+      motionQuery.addEventListener('change', onMotionChange);
+    }
+  }
 
-  /* État global : Milow « travaille » pendant qu'une réponse se
-     prépare ; l'animation CSS de l'image s'accélère, sans vidéo. */
+  /* Machine à états de l'avatar, sobre et transparente : l'image
+     exacte ne change jamais, seuls le geste CSS et un petit accent
+     typographique transparent ( ?, ✓, ··· ) racontent l'échange.
+     Les états transitoires reviennent seuls au repos vivant. */
+  const AVATAR_STATES = ['idle', 'listening', 'thinking', 'success',
+    'question', 'error', 'greeting', 'farewell'];
   let busyCount = 0;
+  let avatarState = 'idle';
+  let avatarStateTimer = null;
+  let listeningTimer = null;
+
+  function applyAvatarState() {
+    document.querySelectorAll('.milow-floating, .milow-chat, .module-milow')
+      .forEach((el) => {
+        el.dataset.milowState = avatarState;
+        el.classList.toggle('is-working', busyCount > 0);
+      });
+  }
+
+  function setAvatarState(state, holdMs) {
+    if (!AVATAR_STATES.includes(state)) state = 'idle';
+    avatarState = state;
+    if (avatarStateTimer) {
+      clearTimeout(avatarStateTimer);
+      avatarStateTimer = null;
+    }
+    applyAvatarState();
+    if (holdMs && state !== 'idle') {
+      avatarStateTimer = setTimeout(() => {
+        avatarStateTimer = null;
+        if (busyCount === 0) setAvatarState('idle');
+      }, holdMs);
+    }
+    return avatarState;
+  }
 
   /* Avatar : image exacte transparente partout, animée en CSS.
-     Aucun fond, aucune bordure, aucun carré, sur tous navigateurs. */
+     Aucun fond, aucune bordure, aucun carré, sur tous navigateurs.
+     L'accent est un glyphe transparent, jamais un badge opaque. */
   function avatarHtml(extraClass) {
     const cls = 'milow-avatar-media milow-avatar-animated'
       + (extraClass ? ' ' + extraClass : '');
-    return `<img class="${cls}" src="${AVATAR_IMG}" alt="" `
-      + `aria-hidden="true" draggable="false">`;
+    return `<span class="milow-avatar-stage" aria-hidden="true">`
+      + `<img class="${cls}" src="${AVATAR_IMG}" alt="" `
+      + `draggable="false">`
+      + `<span class="milow-avatar-accent" aria-hidden="true"></span>`
+      + `</span>`;
   }
 
   function avatarImgHtml(extraClass) {
@@ -34,8 +82,10 @@
 
   function setBusy(delta) {
     busyCount = Math.max(0, busyCount + delta);
-    document.querySelectorAll('.milow-floating, .milow-chat, .module-milow')
-      .forEach((el) => el.classList.toggle('is-working', busyCount > 0));
+    if (delta > 0) setAvatarState('thinking');
+    else if (busyCount === 0 && avatarState === 'thinking') {
+      setAvatarState('idle');
+    } else applyAvatarState();
   }
 
   function esc(value) {
@@ -104,7 +154,15 @@
          </div>` : '';
     const followUp = answer.follow_up
       ? `<p class="milow-follow-up">${esc(answer.follow_up)}</p>` : '';
+    const deduction = answer.deduction && answer.deduction.label
+      ? `<p class="milow-deduction is-${esc(answer.deduction.certainty || 'inconnu')}">`
+        + `<span class="milow-deduction-label">${esc(answer.deduction.label)}</span>`
+        + ((answer.deduction.evidence || []).length
+          ? `<span class="milow-deduction-evidence">${esc(answer.deduction.evidence.join(' ; '))}</span>`
+          : '')
+        + `</p>` : '';
     return `<p class="milow-answer-text">${esc(answer.text)}</p>
+      ${deduction}
       ${tableHtml(answer.table)}${chartHtml(answer.chart)}${sources}
       ${proposal}${followUp}
       <div class="milow-answer-actions">${links}
@@ -248,7 +306,9 @@
         link.click();
         link.remove();
         URL.revokeObjectURL(url);
+        setAvatarState('success', 2000);
       } catch (error) {
+        setAvatarState('error', 2400);
         addMessage('milow', `<p class="milow-answer-text">${esc(error.message)}</p>`);
       } finally {
         button.disabled = false;
@@ -273,6 +333,10 @@
             question: text, discovery_asked: discoveryAsked }),
         });
         const answer = data.answer || {};
+        /* Réussite, clarification, incompréhension douce,
+           salutation ou au revoir : l'état vient du moteur. */
+        setAvatarState(answer.avatar_state
+          || (answer.proposal ? 'question' : 'success'), 2400);
         waiting.querySelector('.milow-bubble').innerHTML = answerHtml(answer, text);
         const pdfButton = waiting.querySelector('[data-milow-pdf]');
         if (pdfButton) {
@@ -285,6 +349,7 @@
             waiting.querySelectorAll('[data-milow-confirm]')
               .forEach((b) => { b.disabled = true; });
             if (!accepted) {
+              setAvatarState('idle');
               addMessage('milow',
                 '<p class="milow-answer-text">Entendu, je ne retiens '
                 + 'rien. Vous pourrez changer d’avis quand vous '
@@ -297,12 +362,14 @@
                 body: JSON.stringify({
                   action: (answer.proposal || {}).payload || {} }),
               });
+              setAvatarState('success', 2000);
               addMessage('milow',
                 `<p class="milow-answer-text">${esc(result.message || 'C’est fait.')}</p>`,
                 { forceScroll: true });
               document.dispatchEvent(new CustomEvent(
                 'milow:memories-changed'));
             } catch (error) {
+              setAvatarState('error', 2400);
               addMessage('milow',
                 `<p class="milow-answer-text">${esc(error.message)}</p>`,
                 { forceScroll: true });
@@ -311,6 +378,7 @@
         });
         if (answer.suggestions) renderSuggestions(answer.suggestions);
       } catch (error) {
+        setAvatarState('error', 2600);
         waiting.querySelector('.milow-bubble').innerHTML =
           `<p class="milow-answer-text">${esc(error.message)}</p>`;
       } finally {
@@ -328,10 +396,34 @@
       ask(input.value);
     });
 
+    /* Écoute : Milow se penche pendant que l'utilisateur écrit,
+       puis revient au repos vivant après une courte pause. */
+    input.addEventListener('input', () => {
+      if (busyCount > 0) return;
+      if (listeningTimer) clearTimeout(listeningTimer);
+      if (input.value.trim()) {
+        setAvatarState('listening');
+        listeningTimer = setTimeout(() => {
+          listeningTimer = null;
+          if (busyCount === 0 && avatarState === 'listening') {
+            setAvatarState('idle');
+          }
+        }, 1600);
+      } else if (avatarState === 'listening') {
+        setAvatarState('idle');
+      }
+    });
+    input.addEventListener('blur', () => {
+      if (avatarState === 'listening' && busyCount === 0) {
+        setAvatarState('idle');
+      }
+    });
+
+    setAvatarState('greeting', 2200);
     addMessage('milow',
       '<p class="milow-answer-text">Bonjour, je suis Milow, l’assistant de votre ménage. ' +
-      'Je réponds en lecture seule, chiffres à l’appui. Posez-moi une question, ' +
-      'ou choisissez-en une ci-dessous.</p>');
+      'Je réponds en lecture seule, chiffres à l’appui — et je connais les liens ' +
+      'encodés du foyer. Posez-moi une question, ou choisissez-en une ci-dessous.</p>');
 
     apiJson('/api/modules/milow/summary')
       .then((data) => {
@@ -346,13 +438,22 @@
         scrollToBottom(false);
       })
       .catch(() => renderSuggestions([
+        'Qui est mon conjoint ?',
+        'Qui vit dans le foyer ?',
         'Quel est le solde total de nos comptes ?',
         'Combien avons-nous dépensé ce mois-ci ?',
-        'Fais-moi un résumé du ménage',
       ]));
 
     return {
       ask,
+      farewell: () => {
+        const last = messages.lastElementChild;
+        if (!last || !last.textContent.includes('À bientôt')) {
+          addMessage('milow',
+            '<p class="milow-answer-text">À bientôt ! Je reste là '
+            + 'quand vous voudrez.</p>');
+        }
+      },
       focus: () => input.focus({ preventScroll: true }),
       saveScroll: () => { savedScrollTop = messages.scrollTop; },
       restoreScroll: () => {
@@ -366,6 +467,8 @@
 
   /* Vue module complète (#module/milow), intégrée au shell. */
   function mount(host, ctx) {
+    host.dataset.milowState = avatarState;
+    setAvatarState('greeting', 2200);
     const chatHost = host.querySelector('[data-milow-page-chat]');
     if (chatHost) buildChat(chatHost, { compact: false });
 
@@ -535,6 +638,7 @@
               aria-label="Ouvrir Milow, assistant du ménage">
         ${avatarHtml()}<span class="milow-fab-label">Milow</span>
       </button>`;
+    floatingRoot.dataset.milowState = avatarState;
     document.body.appendChild(floatingRoot);
     const panel = floatingRoot.querySelector('[data-milow-panel]');
     const fab = floatingRoot.querySelector('[data-milow-fab]');
@@ -546,6 +650,8 @@
       fab.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
       floatingRoot.classList.toggle('is-open', willOpen);
       if (willOpen) {
+        /* Salutation à l'ouverture, petit geste transparent. */
+        setAvatarState('greeting', 2200);
         if (!chat) {
           chat = buildChat(
             floatingRoot.querySelector('[data-milow-floating-chat]'),
@@ -555,8 +661,15 @@
              l'avait laissée, sans relancer de demande. */
           chat.restoreScroll();
         }
+        applyAvatarState();
       } else {
-        if (chat) chat.saveScroll();
+        /* Au revoir à la fermeture : geste sur l'avatar flottant
+           et mot doux retrouvé à la réouverture, sans persistance. */
+        if (chat) {
+          chat.farewell();
+          chat.saveScroll();
+        }
+        setAvatarState('farewell', 2400);
         fab.focus({ preventScroll: true });
       }
     }
@@ -576,7 +689,11 @@
     }
   }
 
-  window.MilowAssistant = { mountFloating, unmountFloating, buildChat };
+  window.MilowAssistant = {
+    mountFloating, unmountFloating, buildChat,
+    setAvatarState, AVATAR_STATES,
+    getAvatarState: () => avatarState,
+  };
 
   function register() {
     if (window.GestiModules) {

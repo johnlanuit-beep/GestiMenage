@@ -1,9 +1,12 @@
 {# Fragment Milow intégré au shell : aucun <html>, aucun style propre. #}
 <div class="module-view module-milow" data-module-view="milow">
   <div class="page-heading milow-page-heading">
-    <img class="milow-avatar-media milow-avatar-animated milow-hero-avatar"
-         src="/modules/milow/assets/milow.webp" draggable="false"
-         alt="Milow, personnage crème pelucheux en pull et short en maille verte, avec des lunettes de soleil noires">
+    <span class="milow-avatar-stage milow-hero-avatar">
+      <img class="milow-avatar-media milow-avatar-animated"
+           src="/modules/milow/assets/milow.webp" draggable="false"
+           alt="Milow, personnage crème pelucheux en pull et short en maille verte, avec des lunettes de soleil noires">
+      <span class="milow-avatar-accent" aria-hidden="true"></span>
+    </span>
     <div>
       <p class="eyebrow">ASSISTANT · LECTURE SEULE</p>
       <h1>Milow — Assistant du ménage</h1>
@@ -74,10 +77,11 @@
   </section>
 
   <section class="panel milow-help-panel" aria-label="Aide Milow">
-    <h2>Ce que Milow sait faire (MVP)</h2>
+    <h2>Ce que Milow sait faire</h2>
     <ul>
       <li>Qui vous êtes : compte connecté, rôle, foyer, et membre lié après votre confirmation (« qui suis-je ? »).</li>
       <li>Souvenirs de dialogue avec votre accord (« souviens-toi que… », « qu'est-ce que tu sais de moi ? », « oublie… »), visibles et effaçables ci-dessus.</li>
+      <li>Liens du foyer : « qui est mon conjoint ? », « qui vit ici ? », « qui sont les enfants ? », « qui paie quoi ? » — fait encodé, déduction présentée comme telle à confirmer, ou aveu de ce qui manque, jamais d'invention ni de conclusion tirée du seul nom de famille.</li>
       <li>Composition du ménage, soldes des comptes, recettes et dépenses d'un mois ou d'une année (mois d'imputation, pivot respecté).</li>
       <li>Dépenses par catégorie avec graphique, plus grosse dépense, recherche d'opérations par mot-clé.</li>
       <li>Emprunts en cours, avancement des projets (estimé, devis, dépenses réelles sans double comptage).</li>
@@ -89,7 +93,7 @@
       <li>Lecture seule : Milow n'encode, ne valide, ne supprime et n'envoie rien.</li>
       <li>Moteur local : compréhension d'intentions simples en français, pas de vraie IA externe pour l'instant.</li>
       <li>Voix et capture d'écran : prévues en phase suivante, le bouton micro est désactivé.</li>
-      <li>Avatar : image transparente fondue dans l'écran, animée en douceur, plus vive pendant la réponse ; statique si votre système demande un mouvement réduit.</li>
+      <li>Avatar : image transparente fondue dans l'écran, jamais de fond opaque ni de carré, fond clair comme fond sombre. Gestes sobres selon l'échange : repos vivant (respiration, léger balancement), écoute pendant que vous écrivez, réflexion pendant le calcul, petit geste de réussite, clarification interrogative, incompréhension douce, salutation à l'ouverture et au revoir à la fermeture ; image statique si votre système demande un mouvement réduit.</li>
       <li>Déductions présentées comme telles, jamais retenues sans votre accord ; aucune inférence sensible.</li>
       <li>Quand l'information est absente, Milow le dit plutôt que d'inventer.</li>
     </ul>

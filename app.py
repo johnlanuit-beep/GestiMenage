@@ -16542,7 +16542,8 @@ def _module_assistant_context(db: sqlite3.Connection) -> dict:
     Aucune écriture, aucun numéro de compte exposé.
     """
     members = [dict(row) for row in db.execute(
-        "SELECT id, name, relationship, dependent, active FROM members "
+        "SELECT id, name, relationship, dependent, active, "
+        "marital_status FROM members "
         "WHERE active = 1 ORDER BY position, name LIMIT 100"
     ).fetchall()]
     accounts = [dict(row) for row in db.execute(
