@@ -50,6 +50,10 @@ ALLOWED_MODULES = {
     "vehicule": "plugins.vehicule",
     "maison": "plugins.maison",
     "energie": "plugins.energie",
+    "entretien_maison": "plugins.entretien_maison",
+    "entretien_vehicule": "plugins.entretien_vehicule",
+    "jardin": "plugins.jardin",
+    "appareils": "plugins.appareils",
 }
 
 

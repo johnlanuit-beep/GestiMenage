@@ -1,0 +1,36 @@
+{# Fragment Entretien véhicule intégré au shell : aucun <html>, aucun style propre. #}
+<div class="module-view module-entretien_vehicule" data-module-view="entretien_vehicule" data-plans-module="entretien_vehicule">
+  <div class="page-heading">
+    <div>
+      <p class="eyebrow">FOYER &amp; PATRIMOINE · ENTRETIEN VÉHICULE</p>
+      <h1>Entretien véhicule</h1>
+      <p class="page-subtitle">Plans d'entretien par véhicule — rythme en temps et/ou kilomètres, prochaine échéance calculée, historique et coûts, sans double comptage avec le budget.</p>
+    </div>
+  </div>
+
+  <div class="pilotage-tabs" role="tablist" aria-label="Entretien véhicule" data-plans-tabs></div>
+
+  <div data-plans-root>
+    <section class="panel property-empty"><div class="empty-state">
+      <div class="empty-illustration">⌂</div><strong>Chargement…</strong>
+      <span>La vue se charge dans GestiMénage.</span>
+    </div></section>
+  </div>
+
+  <dialog class="modal modal-wide" data-plans-dialog aria-labelledby="plansDialogTitle">
+    <form data-plans-form novalidate>
+      <div class="modal-head"><div>
+        <span class="section-kicker">ENTRETIEN VÉHICULE</span>
+        <h2 id="plansDialogTitle" data-plans-dialog-title>Élément</h2>
+      </div><button type="button" class="icon-button" data-plans-close aria-label="Fermer">×</button></div>
+      <div class="modal-body">
+        <div class="form-grid" data-plans-form-fields></div>
+        <p class="form-error" data-plans-form-error role="alert"></p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="button button-quiet" data-plans-close>Annuler</button>
+        <button type="submit" class="button button-primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+</div>

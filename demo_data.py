@@ -25,7 +25,7 @@ import json
 import sqlite3
 from datetime import date, timedelta
 
-DEMO_SEED_VERSION = 15
+DEMO_SEED_VERSION = 16
 
 TABLES_TO_CLEAR = (
     "audit_log", "quality_ignored",
@@ -35,6 +35,10 @@ TABLES_TO_CLEAR = (
     "vehicule_pleins", "vehicule_entretiens", "vehicule_vehicules",
     "maison_entretiens", "maison_equipements",
     "energie_releves", "energie_compteurs",
+    "entretien_maison_realisations", "entretien_maison_plans",
+    "entretien_vehicule_realisations", "entretien_vehicule_plans",
+    "jardin_realisations", "jardin_plans",
+    "appareils_realisations", "appareils_plans",
     "bank_import_items", "bank_import_batches", "bank_import_mappings",
     "categorization_rules", "allocations", "transactions",
     "account_balance_milestones", "recurring", "month_balances",
@@ -1808,7 +1812,9 @@ def seed_demo(conn: sqlite3.Connection, today: date | None = None) -> dict:
         _transversal.init_schema(conn)
         _settings = _transversal.default_settings()
         for _family in ("projets", "protection", "sante", "fiscal", "vacances", "loisirs",
-                        "vehicule", "maison", "energie"):
+                        "vehicule", "maison", "energie",
+                        "entretien_maison", "entretien_vehicule",
+                        "jardin", "appareils"):
             _settings["alert_families"][_family] = True
             _settings["checklist_families"][_family] = True
         _settings["checklist_families"]["locations"] = True
@@ -2091,6 +2097,104 @@ def seed_demo(conn: sqlite3.Connection, today: date | None = None) -> dict:
                 "date": (today - timedelta(days=_days)).isoformat(),
                 "delivered_quantity": _qty, "cost": _cost,
                 "notes": "Livraison fictive."})
+    except Exception:
+        pass
+
+    # Plans d'entretien fictifs (maison, véhicule, jardin,
+    # appareils) : rythmes récurrents et saisonniers, historique et
+    # coûts — lecture seule en démo, aucune donnée réelle. Le plan
+    # chaudière tombe le même jour que l'échéance Maison (Lot 5) :
+    # le Pilotage n'en montre qu'une (déduplication).
+    try:
+        import plans_entretien as _plans
+        _plans.init_schema(conn)
+        def _plan(module, label, target, category, mode, history,
+                  **kw):
+            plan = _plans.save_item(conn, "demo", module, "plans", {
+                "label": label, "target": target,
+                "category": category, "mode": mode, **kw})
+            for days, cost, provider, km in history:
+                _plans.save_item(conn, "demo", module,
+                                 "realisations", {
+                    "plan_id": plan["id"],
+                    "date": (today - timedelta(days=days)).isoformat(),
+                    "result": "fait", "cost": cost,
+                    "provider": provider, "km": km or "",
+                    "notes": "Réalisation fictive."})
+            return plan
+        _due_chaudiere = today + timedelta(days=25)
+        _last_chaudiere = _due_chaudiere.replace(
+            year=_due_chaudiere.year - 1)
+        _plan("entretien_maison", "Entretien annuel chaudière (fictif)",
+              "Chaudière gaz (fictive)", "chauffage", "intervalle",
+              [((today - _last_chaudiere).days, 145.00,
+                "Chauffagiste fictif", None)],
+              interval_value=12, interval_unit="mois",
+              estimated_cost=150, provider="Chauffagiste fictif",
+              notes="Plan fictif ; échéance dédupliquée contre Maison.")
+        _plan("entretien_maison", "Nettoyage des gouttières (fictif)",
+              "Gouttières (fictives)", "toiture_gouttieres",
+              "saisonnier", [(200, 110.00, "Prestataire fictif", None)],
+              season_month=str((today.month % 12) + 1), season_day=15,
+              estimated_cost=110, provider="Prestataire fictif",
+              notes="Plan saisonnier fictif.")
+        _plan("entretien_maison", "Filtres VMC (fictif)",
+              "VMC double flux (fictive)", "ventilation",
+              "intervalle", [(210, 40.00, "Soi-même (fictif)", None)],
+              interval_value=6, interval_unit="mois",
+              estimated_cost=40, provider="Soi-même (fictif)",
+              notes="Plan fictif, en retard pour la démonstration.")
+        _plan("entretien_vehicule", "Révision annuelle (fictive)",
+              "Voiture familiale (fictive)", "revision",
+              "intervalle",
+              [(200, 280.00, "Garage fictif", 40500)],
+              interval_value=12, interval_unit="mois",
+              interval_km=15000, estimated_cost=300,
+              provider="Garage fictif",
+              notes="Plan fictif temps + kilomètres.")
+        _plan("entretien_vehicule", "Permutation pneus (fictive)",
+              "Voiture familiale (fictive)", "pneus", "saisonnier",
+              [(40, 60.00, "Garage fictif", 42900)],
+              season_month=str(((today.month + 2) % 12) + 1),
+              season_day=1, estimated_cost=60,
+              provider="Garage fictif", notes="Plan saisonnier fictif.")
+        _plan("jardin", "Tonte de la pelouse (fictive)",
+              "Pelouse (fictive)", "tonte", "intervalle",
+              [(10, 0, "Soi-même (fictif)", None)],
+              interval_value=2, interval_unit="semaines",
+              estimated_cost=0, provider="Soi-même (fictif)",
+              notes="Plan fictif récurrent.")
+        _plan("jardin", "Taille de la haie (fictive)",
+              "Haie du fond (fictive)", "taille", "saisonnier",
+              [(300, 90.00, "Jardinier fictif", None)],
+              season_month=str(((today.month + 1) % 12) + 1),
+              season_day=10, estimated_cost=90,
+              provider="Jardinier fictif",
+              notes="Plan saisonnier fictif.")
+        _plan("jardin", "Hivernage du potager (fictif)",
+              "Potager (fictif)", "hivernage", "saisonnier",
+              [(60, 25.00, "Soi-même (fictif)", None)],
+              season_month="11", season_day=15,
+              estimated_cost=25, provider="Soi-même (fictif)",
+              notes="Plan saisonnier fictif.")
+        _plan("appareils", "Détartrage lave-linge (fictif)",
+              "Lave-linge (fictif)", "electromenager", "intervalle",
+              [(80, 12.00, "Soi-même (fictif)", None)],
+              interval_value=3, interval_unit="mois",
+              estimated_cost=12, provider="Soi-même (fictif)",
+              notes="Plan fictif.")
+        _plan("appareils", "Filtres hotte et four (fictif)",
+              "Hotte de cuisine (fictive)", "electromenager",
+              "intervalle", [(215, 35.00, "Soi-même (fictif)", None)],
+              interval_value=6, interval_unit="mois",
+              estimated_cost=35, provider="Soi-même (fictif)",
+              notes="Plan fictif, en retard pour la démonstration.")
+        _plan("appareils", "Révision tondeuse (fictive)",
+              "Tondeuse (fictive)", "outillage", "saisonnier",
+              [(320, 75.00, "Atelier fictif", None)],
+              season_month=str(((today.month + 1) % 12) + 1),
+              season_day=5, estimated_cost=75,
+              provider="Atelier fictif", notes="Plan saisonnier fictif.")
     except Exception:
         pass
 

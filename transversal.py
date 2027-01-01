@@ -149,6 +149,39 @@ FAMILIES = {
         "alert_default": False, "checklist_default": False,
         "source": "energie",
     },
+    "entretien_maison": {
+        "label": "Entretien maison",
+        "description": "Plans d'entretien du logement (chaudière, "
+                       "ramonage, VMC, gouttières…) du plugin "
+                       "Entretien maison, dédupliqués contre Maison.",
+        "alert_default": False, "checklist_default": False,
+        "source": "entretien_maison",
+    },
+    "entretien_vehicule": {
+        "label": "Entretien véhicule",
+        "description": "Plans d'entretien des véhicules (révision, "
+                       "vidange, pneus, freins…) du plugin "
+                       "Entretien véhicule, dédupliqués contre "
+                       "Véhicule.",
+        "alert_default": False, "checklist_default": False,
+        "source": "entretien_vehicule",
+    },
+    "jardin": {
+        "label": "Jardin",
+        "description": "Plans de jardin saisonniers ou récurrents "
+                       "(tonte, taille, plantation, hivernage…) "
+                       "du plugin Jardin.",
+        "alert_default": False, "checklist_default": False,
+        "source": "jardin",
+    },
+    "appareils": {
+        "label": "Appareils",
+        "description": "Plans d'entretien des appareils "
+                       "(détartrage, filtres, nettoyage…) du plugin "
+                       "Appareils, dédupliqués contre Maison.",
+        "alert_default": False, "checklist_default": False,
+        "source": "appareils",
+    },
 }
 
 # Types d'alerte historiques du cœur -> famille d'adoption.
