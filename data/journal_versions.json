@@ -1,9 +1,24 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.19.0",
+  "version_actuelle": "1.20.0",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.20.0",
+      "date": "2027-01-01",
+      "type": "evolution",
+      "titre": "Patrimoine approfondi et adresses géolocalisées (à valider)",
+      "resume": "Lot 3 proposé en pull request, non déployé : fiche bien complète (cadastre, urbanisme consigné, raccordements, copropriété), quotes-parts de propriété, registre de documents, actif net historisé, et composant adresse OpenStreetMap réutilisable partout.",
+      "nouveautes": [
+        "Fiche bien en volets : cadastre/CAPAKey, plan de secteur en % et m², parcelle réservée à la construction, zone inondable, raccordements en liste fermée, actes, servitudes, bail à ferme, règles communales — consignés avec source et date, sans conclusion juridique.",
+        "Maison/appartement/copropriété : PEB daté avec échéance, chauffage, toiture, quotes-parts de copropriété, syndic, fonds, charges, assemblées.",
+        "Quotes-parts de propriété (%) et nature du droit par propriétaire ; total différent de 100 % signalé, jamais bloquant.",
+        "Registre de documents du bien (où se trouve chaque document) : aucun fichier hébergé.",
+        "Actif net du foyer historisé, score de complétude de chaque fiche, champs « inconnu » explicites.",
+        "Adresse partout : autocomplétion OpenStreetMap/Nominatim, carte Leaflet vendorisée sans CDN, itinéraire, saisie manuelle toujours possible ; Google Maps reste une option à activer explicitement (clé et facturation)."
+      ]
+    },
     {
       "version": "1.19.0",
       "date": "2027-01-01",

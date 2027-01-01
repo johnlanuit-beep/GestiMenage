@@ -67,6 +67,31 @@ async function api(url, options = {}) {
     throw error;
   }
   const data = await response.json().catch(() => ({}));
+  if (response.ok && !['GET', 'HEAD', 'OPTIONS', 'DELETE'].includes(method)
+      && !url.startsWith('/api/geo')) {
+    // Composant adresse : la localisation choisie dans le formulaire en
+    // cours d'enregistrement est stockée pour l'entité créée/modifiée
+    // (le bien la porte dans sa fiche, entity_type "property" exclu).
+    const form = document.querySelector('form[data-geo-pending][data-geo-submitting]');
+    if (form) {
+      const pendingRaw = form.dataset.geoPending;
+      delete form.dataset.geoPending;
+      delete form.dataset.geoSubmitting;
+      try {
+        const pending = JSON.parse(pendingRaw);
+        const idFromUrl = (url.match(/(\d+)(?:\/|$)/g) || [])
+          .map(part => part.replace(/\D/g, '')).filter(Boolean).pop();
+        const entityId = data.id || idFromUrl;
+        if (pending.entity_type && pending.entity_type !== 'property' && entityId) {
+          fetch('/api/geo-locations', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', 'X-Gesti-CSRF': CSRF_TOKEN },
+            body: JSON.stringify({ ...pending, entity_id: Number(entityId) }),
+          }).catch(() => {});
+        }
+      } catch (e) { /* localisation facultative : jamais bloquante */ }
+    }
+  }
   if (!response.ok) {
     if (response.status === 401 && data.auth_required) {
       // Session expirée ou déconnectée : retour à l’écran de connexion.
@@ -785,6 +810,7 @@ async function loadModulePensionTile() {
 function renderAuthAccount(auth) {
   // Mode démo : le compte « Ghest » est en lecture seule (aucune écriture possible).
   state.readOnly = Boolean(auth && auth.read_only);
+  window.__GM_READONLY = state.readOnly;
   applyReadOnlyMode();
   const block = $('#sidebarAccount');
   if (!block) return;
@@ -1270,6 +1296,8 @@ function bindEvents() {
     input.closest('.equip-option')?.classList.toggle('selected', input.checked);
   }));
   $('#geocodeProperty').addEventListener('click', handleGeocodeProperty);
+  $('#netWorthSnapshot')?.addEventListener('click', () => snapshotNetWorth(false));
+  $('#addPropertyDocument')?.addEventListener('click', addPropertyDocument);
   $('#estimateProperty').addEventListener('click', handleEstimateProperty);
   ['input', 'change'].forEach(type => $('#propertyForm').addEventListener(type, event => {
     if (ESTIMATE_FIELDS.has(event.target.name)) markPropertyMarketStale();
@@ -4179,6 +4207,7 @@ function memberFormPayload(form) {
     birth_date: form.elements.birth_date.value,
     dependent: form.elements.dependent.checked,
     city: form.elements.city.value,
+    address: form.elements.address ? form.elements.address.value : '',
     phone: form.elements.phone.value,
     email: form.elements.email.value,
     social_status: form.elements.social_status.value,
@@ -4233,6 +4262,7 @@ function openMember(member = null, tab = 'identity') {
     form.elements.birth_date.value = member.birth_date || '';
     form.elements.dependent.checked = Boolean(member.dependent);
     form.elements.city.value = member.city || '';
+    if (form.elements.address) form.elements.address.value = member.address || '';
     form.elements.phone.value = member.phone || '';
     form.elements.email.value = member.email || '';
     form.elements.social_since.value = member.social_since || '';
@@ -5389,9 +5419,71 @@ function propertyCardHtml(property) {
   if (property.latitude && property.longitude) locationBits.push(`GPS ${Number(property.latitude).toFixed(4)}, ${Number(property.longitude).toFixed(4)}`);
   const locationLine = locationBits.length ? `<p class="property-address">${locationBits.join(' · ')}</p>` : '';
   const owners = Array.isArray(property.owners) ? property.owners : [];
-  const ownersLine = owners.length > 1
-    ? `<p class="property-owners">👥 ${owners.map(owner => escapeHtml(owner.name)).join(' & ')}${owners.some(owner => owner.relationship) ? ` <small>(${owners.map(owner => escapeHtml(owner.relationship || owner.name)).join(' · ')})</small>` : ''}</p>`
+  const ownerLabel = owner => `${escapeHtml(owner.name)}${owner.share_pct !== null && owner.share_pct !== undefined ? ` (${numberFmt(owner.share_pct, 2)} %${owner.right_type ? `, ${escapeHtml(owner.right_type.toLowerCase())}` : ''})` : (owner.right_type ? ` (${escapeHtml(owner.right_type.toLowerCase())})` : '')}`;
+  const ownersLine = owners.length
+    ? `<p class="property-owners">👥 ${owners.map(ownerLabel).join(' & ')}${property.owners_share?.warning ? ` <small>${escapeHtml(property.owners_share.warning)}</small>` : ''}</p>`
     : '';
+  const detail = property.detail || {};
+  const detailLines = [];
+  const cad = detail.cadastre || {};
+  if (cad.capakey || cad.parcel_number) {
+    detailLines.push(`Cadastre : ${[cad.division, cad.section ? `section ${cad.section}` : '', cad.parcel_number ? `parcelle ${cad.parcel_number}${cad.exponent || ''}` : '', cad.capakey ? `CAPAKey ${cad.capakey}` : '', cad.cadastral_area_m2 ? `${numberFmt(cad.cadastral_area_m2, 2)} m² cadastraux` : ''].filter(Boolean).map(escapeHtml).join(' · ')}${cad.checked_at ? ` (vérifié le ${escapeHtml(cad.checked_at)}${cad.source ? `, ${escapeHtml(cad.source)}` : ''})` : ''}`);
+  }
+  const zones = detail.urbanisme?.zones || [];
+  if (zones.length) {
+    detailLines.push(`Plan de secteur consigné : ${zones.map(zone => `${escapeHtml(zone.kind)}${zone.pct !== null && zone.pct !== undefined ? ` ${numberFmt(zone.pct, 1)} %` : ''}${zone.area_m2 ? ` (${numberFmt(zone.area_m2, 0)} m²)` : ''}`).join(' · ')}${detail.urbanisme.checked_at ? ` — vérifié le ${escapeHtml(detail.urbanisme.checked_at)}${detail.urbanisme.source ? `, ${escapeHtml(detail.urbanisme.source)}` : ''}` : ''}`);
+  }
+  const ter = detail.terrain || {};
+  if (ter.buildable_pct !== null && ter.buildable_pct !== undefined) {
+    detailLines.push(`Part constructible estimée : ${numberFmt(ter.buildable_pct, 1)} %${ter.buildable_area_m2 ? ` (${numberFmt(ter.buildable_area_m2, 0)} m²)` : ''}${ter.reserved_parcel ? ` — réservée : ${escapeHtml(ter.reserved_parcel)}` : ''} (à confirmer auprès de la commune / du notaire)`);
+  }
+  if (ter.green_area_m2) {
+    detailLines.push(`Part verte/agricole : ${numberFmt(ter.green_area_m2, 0)} m²${ter.green_pct ? ` (${numberFmt(ter.green_pct, 1)} %)` : ''}${ter.green_use ? ` — ${escapeHtml(ter.green_use)}` : ''}`);
+  }
+  const floodLabels = {aucun: 'hors zone inondable (consigné)', faible: 'aléa faible', moyen: 'aléa moyen', eleve: 'aléa élevé', inconnu: 'inconnu'};
+  if (detail.urbanisme && (detail.urbanisme.flood_level !== 'inconnu' || detail.urbanisme.flood_checked_at)) {
+    detailLines.push(`Zone inondable : ${escapeHtml(floodLabels[detail.urbanisme.flood_level] || 'inconnu')}${detail.urbanisme.flood_source ? ` (${escapeHtml(detail.urbanisme.flood_source)}${detail.urbanisme.flood_checked_at ? `, ${escapeHtml(detail.urbanisme.flood_checked_at)}` : ''})` : ''}`);
+  }
+  const connLabels = {raccorde: 'raccordé', raccordable_rue: 'raccordable à rue', raccordable_extension: 'raccordable avec extension', non_raccordable: 'non raccordable', inconnu: 'inconnu', non_applicable: 'non applicable'};
+  const connNames = {eau: 'Eau', egouttage: 'Égouttage', electricite: 'Électricité', gaz: 'Gaz', telecom: 'Télécom', voirie: 'Voirie'};
+  const connections = detail.raccordements || {};
+  const knownConnections = Object.entries(connections).filter(([, conn]) => conn.state && conn.state !== 'inconnu');
+  if (knownConnections.length) {
+    detailLines.push(`Raccordements : ${knownConnections.map(([kind, conn]) => `${connNames[kind] || kind} ${connLabels[conn.state] || conn.state}${conn.distance_m ? ` (${numberFmt(conn.distance_m, 0)} m)` : ''}`).join(' · ')}`);
+  }
+  if (detail.actes?.farm_lease && detail.actes.farm_lease !== 'inconnu') {
+    detailLines.push(`Bail à ferme : ${detail.actes.farm_lease === 'oui' ? `oui${detail.actes.farm_lease_occupant ? ` (${escapeHtml(detail.actes.farm_lease_occupant)})` : ''}${detail.actes.farm_lease_end ? `, échéance ${escapeHtml(detail.actes.farm_lease_end)}` : ''}` : 'non (consigné)'}`);
+  }
+  if (property.copro_shares_num && property.copro_shares_den) {
+    detailLines.push(`Copropriété : ${numberFmt(property.copro_shares_num, 0)}/${numberFmt(property.copro_shares_den, 0)} quotes-parts${property.syndic_name ? ` · syndic ${escapeHtml(property.syndic_name)}` : ''}${property.copro_reserve_fund !== null && property.copro_reserve_fund !== undefined ? ` · fonds de réserve ${money(property.copro_reserve_fund)}` : ''}`);
+  }
+  if (property.peb && property.peb_date) {
+    detailLines.push(`PEB ${escapeHtml(property.peb)}${property.peb_value_kwh ? ` (${numberFmt(property.peb_value_kwh, 0)} kWh/m²/an)` : ''} du ${escapeHtml(property.peb_date)}${property.peb_expiry ? `, échéance ${escapeHtml(property.peb_expiry)}` : ''}`);
+  }
+  if (property.heating_type || property.roof_year) {
+    detailLines.push(`Technique : ${[property.heating_type ? `chauffage ${escapeHtml(property.heating_type.toLowerCase())}${property.heating_year ? ` (${property.heating_year})` : ''}` : '', property.roof_year ? `toiture ${property.roof_year}${property.roof_material ? ` (${escapeHtml(property.roof_material.toLowerCase())})` : ''}` : ''].filter(Boolean).join(' · ')}`);
+  }
+  if (property.documents_count) {
+    detailLines.push(`Registre documents : ${property.documents_count} document${property.documents_count > 1 ? 's' : ''} référencé${property.documents_count > 1 ? 's' : ''} (aucun fichier hébergé)`);
+  }
+  const detailHtml = detailLines.length
+    ? `<ul class="property-detail-lines">${detailLines.map(line => `<li>${line}</li>`).join('')}</ul>` : '';
+  const completeness = property.completeness;
+  const completenessHtml = completeness ? `<div class="property-completeness">
+      <div class="property-completeness-bar" role="progressbar" aria-valuenow="${completeness.pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Complétude de la fiche"><i style="width:${completeness.pct}%"></i></div>
+      <small>${escapeHtml(completeness.label)}</small>
+    </div>` : '';
+  const explanation = property.value_explanation || {};
+  const explainHtml = `<details class="property-explain"><summary>D’où vient cette valeur ?</summary>
+      <ul class="property-detail-lines">
+        <li>Valeur actuelle : ${money(property.current_value || 0)}${explanation.current_value_date ? ` au ${escapeHtml(explanation.current_value_date)}` : ' (date non consignée)'} — source : ${escapeHtml(explanation.current_value_source || 'non précisée')}</li>
+        <li>Valeur d’origine (${escapeHtml(property.origin || '')}${property.purchase_year ? ` ${property.purchase_year}` : ''}) : ${money(property.purchase_value || 0)}${explanation.succession_value ? ` · valeur de succession : ${money(explanation.succession_value)}` : ''}</li>
+        ${(explanation.terrain_parts || []).map(part => `<li>${escapeHtml(part.label)} : ${escapeHtml(part.formula)} = ${money(part.amount)}</li>`).join('')}
+        ${explanation.market_estimate ? `<li>Estimation Statbel indicative : ${moneyRound(explanation.market_estimate)}</li>` : ''}
+        <li>${escapeHtml(property.disclaimer || '')}</li>
+      </ul></details>`;
+  const itineraryHtml = property.itinerary_url
+    ? `<p class="property-address"><a href="${escapeHtml(property.itinerary_url)}" target="_blank" rel="noopener">Itinéraire vers ce bien</a>${property.geo_source ? ` · localisation ${escapeHtml(property.geo_source)}${property.geo_checked_at ? ` le ${escapeHtml(property.geo_checked_at)}` : ''}` : ''}</p>` : '';
 
   let occupancyBlock = '';
   if (property.occupancy) {
@@ -5450,8 +5542,11 @@ function propertyCardHtml(property) {
       </div>
     </div>
     ${locationLine}
+    ${itineraryHtml}
     ${ownersLine}
     ${specsHtml}
+    ${detailHtml}
+    ${completenessHtml}
     <div class="property-values">
       <div><span>Valeur d’achat${property.purchase_year ? ` (${escapeHtml(String(property.purchase_year))})` : ''}</span><strong>${money(purchase)}</strong></div>
       <div><span>Valeur actuelle</span><strong>${money(current)}</strong></div>
@@ -5461,6 +5556,7 @@ function propertyCardHtml(property) {
     ${rentalManageButton}
     ${loanBlock}
     ${marketBlock}
+    ${explainHtml}
     ${property.notes ? `<p class="property-notes">${escapeHtml(property.notes)}</p>` : ''}
   </article>`;
 }
@@ -5470,6 +5566,129 @@ async function loadProperties() {
   state.members = members;
   state.properties = properties;
   renderProperties();
+  loadNetWorth();
+}
+
+async function loadNetWorth() {
+  const grid = $('#netWorthGrid');
+  if (!grid) return;
+  try {
+    const data = await api('/api/patrimoine/net-worth');
+    state.netWorth = data;
+    grid.innerHTML = `
+      <div class="net-worth-cell"><span>Biens (valeur actuelle)</span><strong>${money(data.properties_value)}</strong></div>
+      <div class="net-worth-cell"><span>Comptes actifs</span><strong>${money(data.accounts_value)}</strong></div>
+      <div class="net-worth-cell"><span>Emprunts (capital restant dû)</span><strong>− ${money(data.loans_remaining)}</strong></div>
+      <div class="net-worth-cell total"><span>Actif net au ${escapeHtml(data.date)}</span><strong>${money(data.net_worth)}</strong></div>`;
+    const explain = $('#netWorthExplain');
+    if (explain) {
+      explain.textContent = `Formule : ${data.formula}. ${data.limits}`
+        + (data.undated_properties?.length
+            ? ` Valeur sans date consignée : ${data.undated_properties.join(', ')}.` : '');
+    }
+    const history = $('#netWorthHistory');
+    if (history) {
+      history.innerHTML = (data.history || []).map(snap =>
+        `<span>${escapeHtml(snap.snapshot_date)} : <strong>${money(snap.net_worth)}</strong></span>`).join('')
+        || '<span>Aucun instantané historisé pour le moment.</span>';
+    }
+    const snapshotButton = $('#netWorthSnapshot');
+    if (snapshotButton) snapshotButton.disabled = Boolean(state.readOnly);
+  } catch (error) {
+    grid.innerHTML = `<p class="form-hint">Actif net indisponible : ${escapeHtml(error.message)}</p>`;
+  }
+}
+
+async function snapshotNetWorth(replace = false) {
+  try {
+    await api('/api/patrimoine/net-worth/snapshots', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({replace}),
+    });
+    showToast('Actif net du jour historisé.');
+    loadNetWorth();
+  } catch (error) {
+    if (error.status === 409 && confirm(`${error.message} Remplacer l’instantané du jour ?`)) {
+      snapshotNetWorth(true);
+      return;
+    }
+    showToast(error.message, true);
+  }
+}
+
+async function loadPropertyDocuments(propertyId) {
+  const list = $('#propertyDocumentsList');
+  const valuationsBox = $('#propertyValuations');
+  if (!list) return;
+  if (!propertyId) {
+    list.innerHTML = '<p class="form-hint">Enregistrez d’abord le bien pour tenir son registre de documents.</p>';
+    if (valuationsBox) valuationsBox.innerHTML = '';
+    return;
+  }
+  try {
+    const detail = await api(`/api/properties/${propertyId}`);
+    const documents = detail.documents || [];
+    list.innerHTML = documents.length ? documents.map(doc => `
+      <div class="document-row">
+        <div><strong>${escapeHtml(doc.doc_type)}</strong>${doc.title ? ` — ${escapeHtml(doc.title)}` : ''}
+          <small>${[doc.reference, doc.location, doc.doc_date ? `du ${doc.doc_date}` : '',
+            doc.expiry_date ? `échéance ${doc.expiry_date}` : '',
+            doc.informed_person ? `informé : ${doc.informed_person}` : '']
+            .filter(Boolean).map(escapeHtml).join(' · ')}</small>
+          ${doc.summary ? `<small>${escapeHtml(doc.summary)}</small>` : ''}</div>
+        <button type="button" class="row-delete" data-property-document-delete="${doc.id}" aria-label="Retirer du registre" title="Retirer du registre">×</button>
+      </div>`).join('')
+      : '<p class="form-hint">Aucun document au registre pour ce bien.</p>';
+    list.querySelectorAll('[data-property-document-delete]').forEach(button => {
+      button.addEventListener('click', async () => {
+        if (!confirm('Retirer ce document du registre ? Le fichier lui-même n’est pas touché.')) return;
+        try {
+          await api(`/api/properties/${propertyId}/documents/${button.dataset.propertyDocumentDelete}`,
+            {method: 'DELETE'});
+          loadPropertyDocuments(propertyId);
+        } catch (error) { showToast(error.message, true); }
+      });
+    });
+    if (valuationsBox) {
+      const valuations = detail.valuations || [];
+      valuationsBox.innerHTML = valuations.length
+        ? `<p class="form-hint"><strong>Valorisations historisées :</strong> ${valuations.map(v =>
+            `${escapeHtml(v.value_date)} : ${money(v.value)}${v.source ? ` (${escapeHtml(v.source)})` : ''}`).join(' · ')}</p>`
+        : '';
+    }
+  } catch (error) {
+    list.innerHTML = `<p class="form-hint">Registre indisponible : ${escapeHtml(error.message)}</p>`;
+  }
+}
+
+async function addPropertyDocument() {
+  const form = $('#propertyForm');
+  const status = $('#propertyDocumentStatus');
+  const propertyId = state.editingPropertyId;
+  if (!propertyId) {
+    if (status) status.textContent = 'Enregistrez d’abord le bien, puis rouvrez sa fiche pour le registre.';
+    return;
+  }
+  const value = name => form.elements[name] ? form.elements[name].value : '';
+  try {
+    await api(`/api/properties/${propertyId}/documents`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        doc_type: value('doc_type'), title: value('doc_title'),
+        reference: value('doc_reference'), location: value('doc_location'),
+        doc_date: value('doc_date'), expiry_date: value('doc_expiry_date'),
+        summary: value('doc_summary'), informed_person: value('doc_informed_person'),
+      }),
+    });
+    ['doc_title', 'doc_reference', 'doc_location', 'doc_date', 'doc_expiry_date',
+     'doc_summary', 'doc_informed_person'].forEach(name => {
+      if (form.elements[name]) form.elements[name].value = '';
+    });
+    if (status) status.textContent = 'Document ajouté au registre.';
+    loadPropertyDocuments(propertyId);
+  } catch (error) {
+    if (status) status.textContent = error.message;
+  }
 }
 
 function updatePropertyLoanFields() {
@@ -5501,6 +5720,10 @@ function updatePropertyTypeFields() {
   $('#propertyPebField').hidden = !isHome;
   $('#propertyFeaturesSection').hidden = !isHome;
   $('#propertyOccupancySection').hidden = !isHome;
+  const voletTechnique = $('#voletTechnique');
+  if (voletTechnique) voletTechnique.hidden = !isHome;
+  const voletCopro = $('#voletCopropriete');
+  if (voletCopro) voletCopro.hidden = !(isApartment || type === 'Immeuble');
   if (!isHome) {
     form.elements.occupancy.value = '';
     form.elements.standing.value = '';
@@ -5588,7 +5811,7 @@ function initPropertyMap() {
   }
   if (propertyMap) return;
   propertyMap = L.map(container, {scrollWheelZoom: false}).setView([50.5039, 4.4699], 8);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
   }).addTo(propertyMap);
@@ -5601,7 +5824,9 @@ function showPropertyOnMap(latitude, longitude, label = '') {
   if (!propertyMap || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
   const position = [latitude, longitude];
   if (!propertyMarker) {
-    propertyMarker = L.marker(position, {draggable: true}).addTo(propertyMap);
+    propertyMarker = L.marker(position, {draggable: true, icon: L.divIcon({
+      className: 'geo-marker', html: '<span aria-hidden="true">📍</span>',
+      iconSize: [28, 28], iconAnchor: [14, 26]})}).addTo(propertyMap);
     propertyMarker.on('dragend', () => {
       const point = propertyMarker.getLatLng();
       reversePropertyLocation(Number(point.lat.toFixed(7)), Number(point.lng.toFixed(7)));
@@ -5627,8 +5852,19 @@ function applyPropertyLocation(location, options = {}) {
   if (commune) form.elements.commune_name.value = commune;
   if (location.nis_code) form.elements.nis_code.value = location.nis_code;
   if (options.fillAddress && !form.elements.address.value.trim() && location.display_name) {
-    form.elements.address.value = location.display_name;
+    form.elements.address.value = location.address?.label || location.display_name;
   }
+  const structured = location.address || {};
+  [['street', structured.street], ['house_number', structured.house_number],
+   ['postal_code', structured.postal_code || location.postal_code],
+   ['locality', structured.locality || commune],
+   ['country', structured.country],
+   ['geo_source', location.source || 'nominatim'],
+   ['geo_precision', location.precision || ''],
+   ['geo_checked_at', location.checked_at || ''],
+   ['geo_provider', location.provider || 'osm']].forEach(([name, value]) => {
+    if (form.elements[name] && value) form.elements[name].value = value;
+  });
   const displayName = location.display_name || '';
   if (validCoords) showPropertyOnMap(latitude, longitude, displayName || commune);
   const statusParts = [];
@@ -5769,7 +6005,14 @@ function renderPropertyEstimate() {
   container.hidden = false;
 }
 
-function renderPropertyOwners(selectedIds = []) {
+let propertyOwnersDetail = {};
+function renderPropertyOwners(selectedIds = [], ownersDetail = null) {
+  if (ownersDetail) {
+    propertyOwnersDetail = {};
+    ownersDetail.forEach(owner => {
+      propertyOwnersDetail[owner.id] = {share_pct: owner.share_pct, right_type: owner.right_type || ''};
+    });
+  }
   const picker = $('#propertyOwnersPicker');
   if (!picker) return;
   const active = state.members.filter(member => member.active);
@@ -5803,6 +6046,169 @@ function updatePropertyOwnersSelection() {
   }
   const names = checked.map(input => input.closest('.owner-option')?.querySelector('.owner-name')?.textContent || '').filter(Boolean);
   hint.textContent = `${checked.length} propriétaire${checked.length > 1 ? 's' : ''} : ${names.join(' & ')}`;
+  renderPropertyOwnerShares(checked);
+}
+
+const OWNER_RIGHTS = ['', 'Pleine propriété', 'Usufruit', 'Nue-propriété', 'Indivision', 'Superficie', 'Emphytéose', 'Autre', 'Inconnu'];
+function renderPropertyOwnerShares(checkedInputs = null) {
+  const box = $('#propertyOwnerShares');
+  if (!box) return;
+  const checked = checkedInputs || $$('#propertyOwnersPicker input[name="property_owner"]:checked');
+  // Conserve les saisies en cours avant de reconstruire les lignes.
+  $$('[data-owner-share]', box).forEach(input => {
+    const id = input.dataset.ownerShare;
+    propertyOwnersDetail[id] = propertyOwnersDetail[id] || {};
+    propertyOwnersDetail[id].share_pct = input.value === '' ? null : Number(input.value);
+  });
+  $$('[data-owner-right]', box).forEach(select => {
+    const id = select.dataset.ownerRight;
+    propertyOwnersDetail[id] = propertyOwnersDetail[id] || {};
+    propertyOwnersDetail[id].right_type = select.value;
+  });
+  box.innerHTML = checked.map(input => {
+    const id = input.value;
+    const name = input.closest('.owner-option')?.querySelector('.owner-name')?.textContent || '';
+    const detail = propertyOwnersDetail[id] || {};
+    return `<div class="owner-share-row">
+      <strong>${escapeHtml(name)}</strong>
+      <label class="field"><span>Quote-part (%)</span><input type="number" min="0" max="100" step="0.01" data-owner-share="${id}" value="${detail.share_pct ?? ''}" placeholder="Ex. 50"></label>
+      <label class="field"><span>Nature du droit</span><select data-owner-right="${id}">${OWNER_RIGHTS.map(right => `<option value="${escapeHtml(right)}" ${right === (detail.right_type || '') ? 'selected' : ''}>${right || 'Non précisée'}</option>`).join('')}</select></label>
+    </div>`;
+  }).join('');
+  box.querySelectorAll('input, select').forEach(field => field.addEventListener('input', updateOwnersShareWarning));
+  updateOwnersShareWarning();
+}
+
+function collectPropertyOwners() {
+  renderPropertyOwnerShares();
+  return $$('#propertyOwnersPicker input[name="property_owner"]:checked').map(input => ({
+    member_id: Number(input.value),
+    share_pct: propertyOwnersDetail[input.value]?.share_pct ?? null,
+    right_type: propertyOwnersDetail[input.value]?.right_type || '',
+  }));
+}
+
+function updateOwnersShareWarning() {
+  const warning = $('#propertyOwnersShareWarning');
+  if (!warning) return;
+  const shares = $$('[data-owner-share]').map(input => input.value === '' ? null : Number(input.value));
+  const known = shares.filter(value => value !== null && Number.isFinite(value));
+  if (!known.length) { warning.textContent = 'Quotes-parts non précisées : laissez vide si inconnu, plutôt que d’inventer des parts égales.'; return; }
+  const total = Math.round(known.reduce((sum, value) => sum + value, 0) * 100) / 100;
+  warning.textContent = known.length === shares.length
+    ? (Math.abs(total - 100) > 0.01
+        ? `Les quotes-parts totalisent ${total} % au lieu de 100 % (indivision partielle, usufruit… ou saisie à vérifier). Non bloquant.`
+        : 'Quotes-parts : total 100 %.')
+    : `Quotes-parts partiellement précisées (total connu : ${total} %).`;
+}
+
+function detailField(form, name) {
+  return form.querySelector(`[data-detail="${name}"]`);
+}
+function detailValue(form, name) {
+  const field = detailField(form, name);
+  return field ? field.value : '';
+}
+function detailNumber(form, name) {
+  const value = detailValue(form, name);
+  return value === '' ? null : Number(value);
+}
+function setDetailValue(form, name, value) {
+  const field = detailField(form, name);
+  if (field) field.value = value ?? '';
+}
+
+function collectPropertyDetail(form) {
+  const block = (prefix, keys) => Object.fromEntries(keys.map(key => [key, detailValue(form, `${prefix}.${key}`)]));
+  const cadastre = block('cadastre', ['division', 'section', 'parcel_number', 'exponent', 'capakey', 'nature', 'surveyor', 'survey_date', 'division_project', 'source', 'checked_at', 'note']);
+  cadastre.cadastral_area_m2 = detailNumber(form, 'cadastre.cadastral_area_m2');
+  const urbanisme = block('urbanisme', ['flood_level', 'flood_source', 'flood_checked_at', 'landscape_interest', 'reservation_zone', 'redevelopment_site', 'natura2000', 'water_protection', 'classified_nearby', 'preemption_right', 'polluted_soil', 'remarkable_trees', 'power_line', 'communal_scheme', 'communal_rules', 'permit_number', 'permit_date', 'permit_object', 'permit_expiry', 'certificate_kind', 'certificate_date', 'certificate_summary', 'official_opinion', 'official_opinion_date', 'source', 'checked_at']);
+  urbanisme.zones = [0, 1, 2].map(i => ({
+    kind: detailValue(form, `zone_kind_${i}`),
+    pct: detailNumber(form, `zone_pct_${i}`),
+    area_m2: detailNumber(form, `zone_area_${i}`),
+    note: detailValue(form, `zone_note_${i}`),
+  })).filter(zone => zone.kind || zone.pct !== null || zone.area_m2 !== null);
+  const terrain = block('terrain', ['reserved_parcel', 'green_use', 'division_possible', 'value_source', 'value_date']);
+  ['buildable_area_m2', 'buildable_pct', 'reserved_depth_m', 'reserved_width_m',
+   'green_area_m2', 'green_pct', 'price_per_m2_buildable', 'price_per_m2_green']
+    .forEach(key => { terrain[key] = detailNumber(form, `terrain.${key}`); });
+  terrain.dwellings_possible = detailValue(form, 'terrain.dwellings_possible') || 'inconnu';
+  const raccordements = {};
+  ['eau', 'egouttage', 'electricite', 'gaz', 'telecom', 'voirie'].forEach(kind => {
+    raccordements[kind] = {
+      state: detailValue(form, `conn_${kind}_state`) || 'inconnu',
+      distance_m: detailNumber(form, `conn_${kind}_distance_m`),
+      operator: detailValue(form, `conn_${kind}_operator`),
+      estimated_cost: detailNumber(form, `conn_${kind}_estimated_cost`),
+      sewer_kind: kind === 'egouttage' ? detailValue(form, 'conn_egouttage_sewer_kind') : '',
+      note: detailValue(form, `conn_${kind}_note`),
+    };
+  });
+  const actes = block('actes', ['deed_notary', 'deed_date', 'deed_reference', 'indivision', 'indivision_note', 'mortgage', 'mortgage_note', 'farm_lease', 'farm_lease_occupant', 'farm_lease_end', 'land_rental', 'source', 'checked_at']);
+  actes.servitudes = [0, 1].map(i => ({
+    kind: detailValue(form, `serv_kind_${i}`),
+    direction: detailValue(form, `serv_direction_${i}`),
+    other_fund: detailValue(form, `serv_other_${i}`),
+    deed_source: detailValue(form, `serv_deed_${i}`),
+  })).filter(item => item.kind);
+  const travaux = [0, 1].map(i => ({
+    kind: detailValue(form, `work_kind_${i}`),
+    year: detailNumber(form, `work_year_${i}`),
+    company: detailValue(form, `work_company_${i}`),
+    amount: detailNumber(form, `work_amount_${i}`),
+    warranty_until: detailValue(form, `work_warranty_${i}`),
+  })).filter(item => item.kind);
+  const externalOwners = [0, 1].map(i => ({
+    name: detailValue(form, `ext_name_${i}`),
+    share_pct: detailNumber(form, `ext_share_${i}`),
+    right_type: detailValue(form, `ext_right_${i}`),
+  })).filter(item => item.name);
+  return {cadastre, urbanisme, terrain, raccordements, actes, travaux, external_owners: externalOwners};
+}
+
+function fillPropertyDetail(form, detail) {
+  const setBlock = (prefix, values) => Object.entries(values || {}).forEach(([key, value]) => {
+    if (value !== null && typeof value === 'object') return;
+    setDetailValue(form, `${prefix}.${key}`, value);
+  });
+  if (!detail) return;
+  setBlock('cadastre', detail.cadastre);
+  setBlock('urbanisme', detail.urbanisme);
+  setBlock('terrain', detail.terrain);
+  setBlock('actes', detail.actes);
+  (detail.urbanisme?.zones || []).slice(0, 3).forEach((zone, i) => {
+    setDetailValue(form, `zone_kind_${i}`, zone.kind);
+    setDetailValue(form, `zone_pct_${i}`, zone.pct);
+    setDetailValue(form, `zone_area_${i}`, zone.area_m2);
+    setDetailValue(form, `zone_note_${i}`, zone.note);
+  });
+  Object.entries(detail.raccordements || {}).forEach(([kind, conn]) => {
+    setDetailValue(form, `conn_${kind}_state`, conn.state || 'inconnu');
+    setDetailValue(form, `conn_${kind}_distance_m`, conn.distance_m);
+    setDetailValue(form, `conn_${kind}_operator`, conn.operator);
+    setDetailValue(form, `conn_${kind}_estimated_cost`, conn.estimated_cost);
+    setDetailValue(form, `conn_${kind}_note`, conn.note);
+    if (kind === 'egouttage') setDetailValue(form, 'conn_egouttage_sewer_kind', conn.sewer_kind);
+  });
+  (detail.actes?.servitudes || []).slice(0, 2).forEach((item, i) => {
+    setDetailValue(form, `serv_kind_${i}`, item.kind);
+    setDetailValue(form, `serv_direction_${i}`, item.direction);
+    setDetailValue(form, `serv_other_${i}`, item.other_fund);
+    setDetailValue(form, `serv_deed_${i}`, item.deed_source);
+  });
+  (detail.travaux || []).slice(0, 2).forEach((item, i) => {
+    setDetailValue(form, `work_kind_${i}`, item.kind);
+    setDetailValue(form, `work_year_${i}`, item.year);
+    setDetailValue(form, `work_company_${i}`, item.company);
+    setDetailValue(form, `work_amount_${i}`, item.amount);
+    setDetailValue(form, `work_warranty_${i}`, item.warranty_until);
+  });
+  (detail.external_owners || []).slice(0, 2).forEach((item, i) => {
+    setDetailValue(form, `ext_name_${i}`, item.name);
+    setDetailValue(form, `ext_share_${i}`, item.share_pct);
+    setDetailValue(form, `ext_right_${i}`, item.right_type);
+  });
 }
 
 function propertyPayload(form) {
@@ -5812,10 +6218,52 @@ function propertyPayload(form) {
   const type = form.elements.property_type.value;
   const occupancy = HOME_PROPERTY_TYPES.includes(type) ? form.elements.occupancy.value : '';
   const rental = occupancy === 'En location';
-  const memberIds = $$('#propertyOwnersPicker input[name="property_owner"]:checked').map(input => Number(input.value));
+  const owners = collectPropertyOwners();
+  const memberIds = owners.map(owner => owner.member_id);
+  const textOrEmpty = name => form.elements[name] ? form.elements[name].value : '';
+  const numOrNull = name => {
+    const field = form.elements[name];
+    return !field || field.value === '' ? null : Number(field.value);
+  };
   return {
     name: form.elements.name.value,
     member_ids: memberIds,
+    owners,
+    detail: collectPropertyDetail(form),
+    street: textOrEmpty('street'), house_number: textOrEmpty('house_number'),
+    postal_code: textOrEmpty('postal_code'), locality: textOrEmpty('locality'),
+    country: textOrEmpty('country') || 'Belgique',
+    geo_source: textOrEmpty('geo_source'), geo_precision: textOrEmpty('geo_precision'),
+    geo_checked_at: textOrEmpty('geo_checked_at'), geo_provider: textOrEmpty('geo_provider'),
+    origin_date: textOrEmpty('origin_date'),
+    succession_value: numOrNull('succession_value'),
+    current_value_date: textOrEmpty('current_value_date'),
+    current_value_source: textOrEmpty('current_value_source'),
+    cadastral_notified_at: textOrEmpty('cadastral_notified_at'),
+    cadastral_indexed: textOrEmpty('cadastral_indexed') || 'inconnu',
+    construction_year: numOrNull('construction_year'),
+    peb_value_kwh: numOrNull('peb_value_kwh'), peb_date: textOrEmpty('peb_date'),
+    peb_expiry: textOrEmpty('peb_expiry'), peb_certifier: textOrEmpty('peb_certifier'),
+    heating_type: textOrEmpty('heating_type'), heating_year: numOrNull('heating_year'),
+    roof_year: numOrNull('roof_year'), roof_material: textOrEmpty('roof_material'),
+    electrical_date: textOrEmpty('electrical_date'),
+    electrical_expiry: textOrEmpty('electrical_expiry'),
+    electrical_state: textOrEmpty('electrical_state'),
+    oil_tank_check_date: textOrEmpty('oil_tank_check_date'),
+    oil_tank_expiry: textOrEmpty('oil_tank_expiry'),
+    copro_name: textOrEmpty('copro_name'),
+    copro_shares_num: numOrNull('copro_shares_num'),
+    copro_shares_den: numOrNull('copro_shares_den'),
+    copro_lots: textOrEmpty('copro_lots'),
+    syndic_name: textOrEmpty('syndic_name'), syndic_contact: textOrEmpty('syndic_contact'),
+    syndic_email: textOrEmpty('syndic_email'), syndic_phone: textOrEmpty('syndic_phone'),
+    syndic_contract_end: textOrEmpty('syndic_contract_end'),
+    copro_reserve_fund: numOrNull('copro_reserve_fund'),
+    copro_working_fund: numOrNull('copro_working_fund'),
+    copro_monthly_provision: numOrNull('copro_monthly_provision'),
+    copro_last_ag_date: textOrEmpty('copro_last_ag_date'),
+    copro_planned_works: textOrEmpty('copro_planned_works'),
+    copro_notes: textOrEmpty('copro_notes'),
     member_id: memberIds.length ? memberIds[0] : '',
     origin: form.elements.origin.value,
     property_type: type,
@@ -5926,7 +6374,7 @@ function openProperty(property = null) {
   const preselectedOwners = property
     ? propertyOwnerIds(property)
     : (state.propertyMember !== 'all' ? [Number(state.propertyMember)] : []);
-  renderPropertyOwners(preselectedOwners);
+  renderPropertyOwners(preselectedOwners, property?.owners || []);
   const assign = (name, value) => { const field = form.elements[name]; if (field) field.value = value ?? ''; };
   if (property) {
     assign('name', property.name || '');
@@ -5977,7 +6425,27 @@ function openProperty(property = null) {
     assign('longitude', property.longitude ?? '');
     assign('commune_name', property.commune_name || '');
     assign('nis_code', property.nis_code || '');
+    ['street', 'house_number', 'postal_code', 'locality', 'country', 'geo_source',
+     'geo_precision', 'geo_checked_at', 'geo_provider', 'origin_date',
+     'succession_value', 'current_value_date', 'current_value_source',
+     'cadastral_notified_at', 'cadastral_indexed', 'construction_year',
+     'peb_value_kwh', 'peb_date', 'peb_expiry', 'peb_certifier', 'heating_type',
+     'heating_year', 'roof_year', 'roof_material', 'electrical_date',
+     'electrical_expiry', 'electrical_state', 'oil_tank_check_date',
+     'oil_tank_expiry', 'copro_name', 'copro_shares_num', 'copro_shares_den',
+     'copro_lots', 'syndic_name', 'syndic_contact', 'syndic_email',
+     'syndic_phone', 'syndic_contract_end', 'copro_reserve_fund',
+     'copro_working_fund', 'copro_monthly_provision', 'copro_last_ag_date',
+     'copro_planned_works', 'copro_notes'].forEach(name => assign(name, property[name] ?? ''));
+    fillPropertyDetail(form, property.detail);
   }
+  const completenessHint = $('#propertyCompletenessHint');
+  if (completenessHint) {
+    completenessHint.textContent = property?.completeness
+      ? `${property.completeness.label}. ${property.completeness.formula}.`
+      : 'Fiche progressive : nom, type et adresse suffisent pour créer le bien ; complétez les volets ensuite.';
+  }
+  loadPropertyDocuments(property?.id || null);
   updatePropertyTypeFields();
   updatePropertyLoanFields();
   updatePropertyOccupancyFields();
@@ -9919,6 +10387,7 @@ function openProject(project = null) {
     setProjectCategory(project.category || '');
     form.elements.member_id.value = project.member_id === null || project.member_id === undefined ? '' : String(project.member_id);
     form.elements.objective.value = project.objective || '';
+    if (form.elements.address) form.elements.address.value = project.address || '';
     form.elements.budget.value = project.budget ?? '';
     form.elements.spent.value = project.spent ?? '';
     form.elements.priority.value = project.priority || 'Moyenne';
@@ -9946,6 +10415,7 @@ async function saveProject(event) {
     category: projectCategoryValue(),
     member_id: form.elements.member_id.value || null,
     objective: form.elements.objective.value.trim(),
+    address: form.elements.address ? form.elements.address.value.trim() : '',
     budget: Number(form.elements.budget.value || 0),
     spent: Number(form.elements.spent.value || 0),
     priority: form.elements.priority.value,

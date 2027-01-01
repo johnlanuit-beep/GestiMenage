@@ -25,7 +25,7 @@ import json
 import sqlite3
 from datetime import date, timedelta
 
-DEMO_SEED_VERSION = 11
+DEMO_SEED_VERSION = 12
 
 TABLES_TO_CLEAR = (
     "audit_log", "quality_ignored",
@@ -33,6 +33,7 @@ TABLES_TO_CLEAR = (
     "categorization_rules", "allocations", "transactions",
     "account_balance_milestones", "recurring", "month_balances",
     "rent_payments", "rent_year_archives", "property_tenancies", "property_owners", "properties",
+    "property_documents", "property_valuations", "net_worth_snapshots", "geo_locations",
     "loan_payments", "loans", "project_links", "project_events", "project_steps",
     "household_projects", "trips", "health_records", "health_practitioners", "household_pets",
     "insurance_policy_history", "insurance_policies", "insurance_companies",
@@ -423,9 +424,156 @@ def seed_demo(conn: sqlite3.Connection, today: date | None = None) -> dict:
         purchase_year=2021, latitude=50.4669, longitude=4.8675, commune_name="Namur", nis_code="92094",
         market_json="", active=1,
     )
-    for property_id in (maison, appartement, garage):
-        for member_id in (camille, thomas):
-            _insert(conn, "property_owners", property_id=property_id, member_id=member_id)
+    # Terrain fictif complet (Lot 3) : cadastre, plan de secteur en % et m²,
+    # parcelle réservée, inondable, raccordements, actes — tout est fictif,
+    # consigné avec source et date, sans conclusion juridique.
+    terrain_detail = {
+        "cadastre": {"division": "Namur 2e division (fictif)", "section": "C",
+                     "parcel_number": "456", "exponent": "B",
+                     "capakey": "92094C0456/00B000", "cadastral_area_m2": 1980,
+                     "nature": "Terrain à bâtir", "surveyor": "Géomètre fictif",
+                     "survey_date": f"{year - 1}-05-12", "division_project": "inconnu",
+                     "source": "Cadastre fictif", "checked_at": f"{year - 1}-06-01",
+                     "note": "Données fictives de démonstration."},
+        "urbanisme": {"zones": [{"kind": "Habitat", "pct": 60, "area_m2": 1200, "note": "Avant du terrain"},
+                                {"kind": "Agricole", "pct": 40, "area_m2": 800, "note": "Arrière du terrain"}],
+                      "flood_level": "faible", "flood_source": "Géoportail fictif",
+                      "flood_checked_at": f"{year - 1}-06-01",
+                      "landscape_interest": "inconnu", "reservation_zone": "non",
+                      "redevelopment_site": "non", "natura2000": "non",
+                      "water_protection": "inconnu", "classified_nearby": "non",
+                      "preemption_right": "inconnu", "polluted_soil": "inconnu",
+                      "remarkable_trees": "oui", "power_line": "",
+                      "communal_scheme": "Guide communal fictif",
+                      "communal_rules": "Recul avant fictif de 5 m, hauteur fictive max 9 m.",
+                      "permit_number": "", "permit_date": "", "permit_object": "",
+                      "permit_expiry": "", "certificate_kind": "Certificat d'urbanisme n°1",
+                      "certificate_date": f"{year - 1}-07-01",
+                      "certificate_summary": "Conclusion fictive consignée telle quelle.",
+                      "official_opinion": "", "official_opinion_date": "",
+                      "source": "Géoportail fictif", "checked_at": f"{year - 1}-06-01", "note": ""},
+        "terrain": {"buildable_area_m2": 1200, "buildable_pct": 60,
+                    "reserved_parcel": "Les 60 premiers mètres fictifs depuis la rue",
+                    "reserved_depth_m": 60, "reserved_width_m": 20,
+                    "green_area_m2": 800, "green_pct": 40,
+                    "green_use": "Prairie fictive, à vendre séparément ou jardin",
+                    "dwellings_possible": 2, "division_possible": "inconnu",
+                    "price_per_m2_buildable": 120, "price_per_m2_green": 10,
+                    "value_source": "Estimation fictive", "value_date": f"{year - 1}-06-15",
+                    "source": "Estimation fictive", "checked_at": f"{year - 1}-06-15", "note": "",
+                    "value_buildable": 144000, "value_green": 8000},
+        "raccordements": {
+            "eau": {"state": "raccordable_rue", "distance_m": None, "operator": "SWDE (fictif)",
+                    "estimated_cost": 1500, "sewer_kind": "", "note": ""},
+            "egouttage": {"state": "raccordable_extension", "distance_m": 80,
+                          "operator": "Commune fictive", "estimated_cost": 9000,
+                          "sewer_kind": "Égout public",
+                          "note": "Extension fictive à charge de l'acheteur."},
+            "electricite": {"state": "raccordable_rue", "distance_m": None,
+                            "operator": "ORES (fictif)", "estimated_cost": 1200,
+                            "sewer_kind": "", "note": ""},
+            "gaz": {"state": "non_raccordable", "distance_m": None, "operator": "",
+                    "estimated_cost": None, "sewer_kind": "", "note": ""},
+            "telecom": {"state": "inconnu", "distance_m": None, "operator": "",
+                        "estimated_cost": None, "sewer_kind": "", "note": ""},
+            "voirie": {"state": "raccorde", "distance_m": None, "operator": "",
+                       "estimated_cost": None, "sewer_kind": "", "note": "Accès fictif à rue."}},
+        "actes": {"deed_notary": "Notaire fictif", "deed_date": f"{year - 6}-03-15",
+                  "deed_reference": "Répertoire fictif 1234", "servitudes": [
+                      {"kind": "Passage", "direction": "Passive (à charge du bien)",
+                       "other_fund": "Parcelle fictive voisine",
+                       "deed_source": "Acte fictif", "note": ""}],
+                  "indivision": "non", "indivision_note": "", "mortgage": "non",
+                  "mortgage_note": "", "farm_lease": "non", "farm_lease_occupant": "",
+                  "farm_lease_end": "", "land_rental": "",
+                  "source": "Acte fictif", "checked_at": f"{year - 1}-06-01", "note": ""},
+        "travaux": [], "external_owners": [], "notes_by_section": {},
+    }
+    terrain = _insert(
+        conn, "properties", member_id=camille, name="Terrain fictif — rue des Prés",
+        address="Rue des Prés 12, 5000 Namur", origin="Héritage/Succession",
+        property_type="Terrain", purchase_value=90000, current_value=152000, state="Bon",
+        has_loan=0, loan_start="", loan_end="", loan_amount=None, loan_monthly=None,
+        notes="Terrain fictif de démonstration (Lot 3).", surface_m2=2000, bedrooms=0,
+        land_length=100, land_width=20, land_depth=100, land_status="À bâtir",
+        floor_number="", occupancy="", lease_type="", rent_amount=None, rent_charges=None,
+        rent_account="", cadastral_income=85, land_area_m2=0, solar_panels=0, garage=0,
+        pool=0, pool_type="", cellar=0, peb="", energy_sources="", standing="",
+        equipped_kitchen=0, garage_area_m2=0, cellar_area_m2=0, parking_area_m2=0,
+        annexes="", purchase_year=year - 6, latitude=50.4669, longitude=4.8675,
+        commune_name="Namur", nis_code="92094", market_json="", active=1,
+        street="Rue des Prés", house_number="12", postal_code="5000", locality="Namur",
+        country="Belgique", geo_source="manuel", geo_precision="adresse",
+        geo_checked_at=f"{year - 1}-06-01", geo_provider="",
+        origin_date=f"{year - 6}-03-15", succession_value=90000,
+        current_value_date=f"{year - 1}-06-15", current_value_source="Estimation propre",
+        cadastral_notified_at=f"{year - 6}-04-01", cadastral_indexed="oui",
+        detail_json=json.dumps(terrain_detail, ensure_ascii=False),
+    )
+    # Maison et appartement : technique, PEB daté, copropriété fictifs.
+    conn.execute(
+        "UPDATE properties SET street='Avenue des Églises', house_number='12', "
+        "postal_code='1180', locality='Uccle', geo_source='manuel', "
+        "geo_precision='adresse', geo_checked_at=?, current_value_date=?, "
+        "current_value_source='Estimation propre', construction_year=1998, "
+        "peb_value_kwh=180, peb_date=?, peb_expiry=?, peb_certifier='Certificateur fictif', "
+        "heating_type='Chaudière gaz', heating_year=2019, roof_year=2021, "
+        "roof_material='Tuiles', electrical_date=?, electrical_state='Conforme' WHERE id=?",
+        (f"{year - 1}-01-10", f"{year - 1}-01-10", f"{year - 2}-03-01",
+         f"{year + 8}-03-01", f"{year - 3}-06-01", maison))
+    conn.execute(
+        "UPDATE properties SET street='Rue Sainte-Marguerite', house_number='45', "
+        "postal_code='4000', locality='Liège', geo_source='manuel', "
+        "geo_precision='adresse', geo_checked_at=?, current_value_date=?, "
+        "current_value_source='Estimation propre', construction_year=1975, "
+        "peb_value_kwh=320, peb_date=?, peb_expiry=?, heating_type='Collectif (copropriété)', "
+        "copro_name='Résidence fictive Les Tilleuls', copro_shares_num=125, "
+        "copro_shares_den=1000, copro_lots='Lot fictif 12, cave 4', "
+        "syndic_name='Syndic fictif', syndic_email='syndic@example.be', "
+        "copro_reserve_fund=18500, copro_working_fund=3200, "
+        "copro_monthly_provision=145, copro_last_ag_date=?, "
+        "copro_planned_works='Toiture fictive votée, appel de fonds à venir.' WHERE id=?",
+        (f"{year - 1}-02-01", f"{year - 1}-02-01", f"{year - 4}-05-01",
+         f"{year + 6}-05-01", f"{year - 1}-11-20", appartement))
+    for property_id in (maison, appartement, garage, terrain):
+        for member_id, share in ((camille, 50), (thomas, 50)):
+            _insert(conn, "property_owners", property_id=property_id,
+                    member_id=member_id, share_pct=share,
+                    right_type="Pleine propriété")
+    # Registre documents fictif (aucun fichier hébergé) + valorisations.
+    for property_id, doc_type, title, location, doc_date, expiry in (
+        (terrain, "Acte de succession/donation", "Acte fictif du terrain",
+         "Classeur fictif Patrimoine", f"{year - 6}-03-15", ""),
+        (terrain, "Certificat d'urbanisme", "Certificat fictif n°1",
+         "Classeur fictif Patrimoine", f"{year - 1}-07-01", f"{year + 1}-07-01"),
+        (maison, "Certificat PEB", "PEB fictif maison", "Classeur fictif Maison",
+         f"{year - 2}-03-01", f"{year + 8}-03-01"),
+        (appartement, "Acte de base / règlement de copropriété",
+         "Acte de base fictif", "Chez le syndic fictif", f"{year - 10}-01-15", ""),
+        (appartement, "Bail signé", "Bail fictif appartement",
+         "Classeur fictif Locations", f"{year - 3}-09-01", ""),
+    ):
+        _insert(conn, "property_documents", property_id=property_id, doc_type=doc_type,
+                title=title, reference="Référence fictive", location=location,
+                doc_date=doc_date, expiry_date=expiry,
+                summary="Document fictif de démonstration.",
+                informed_person="Camille et Thomas (fictifs)")
+    for property_id, value, value_date, source in (
+        (terrain, 120000, f"{year - 3}-06-15", "Estimation propre"),
+        (terrain, 152000, f"{year - 1}-06-15", "Estimation propre"),
+        (maison, 580000, f"{year - 2}-01-10", "Estimation propre"),
+        (maison, 610000, f"{year - 1}-01-10", "Estimation propre"),
+    ):
+        _insert(conn, "property_valuations", property_id=property_id, value=value,
+                value_date=value_date, source=source, note="Valorisation fictive.")
+    # Actif net historisé fictif (instantanés datés).
+    for months_ago, net in ((12, 812000), (6, 845000), (1, 872000)):
+        snap_year, snap_month = _shift(year, month, -months_ago)
+        _insert(conn, "net_worth_snapshots",
+                snapshot_date=f"{snap_year}-{snap_month:02d}-01",
+                properties_value=net + 210000, accounts_value=180000,
+                loans_remaining=390000, net_worth=net,
+                detail_json="{}", note="Instantané fictif de démonstration.")
 
     # Baux : un bail actif (appartement), un bail terminé (historique), un bail de garage actif.
     _insert(conn, "property_tenancies", property_id=appartement, status="ended", first_name="Marc",

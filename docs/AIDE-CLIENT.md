@@ -90,6 +90,11 @@ L’écran **Patrimoine** suit vos biens immobiliers : achat, valeur estimée, s
 
 - **Estimation de marché** : le bouton d’estimation donne une fourchette à partir de vos caractéristiques et de l’indice santé.
 - **Détail** : chaque bien a sa fiche complète (adresse, commune, caractéristiques).
+- **Fiche approfondie** : volets repliables cadastre, urbanisme et terrain (plan de secteur en % et m², zone inondable, raccordements), actes et servitudes, technique (PEB daté, chauffage, toiture), copropriété (quotes-parts, syndic, fonds). Ces informations sont consignées avec leur source et leur date ; elles ne valent pas conclusion juridique.
+- **Quotes-parts** : chaque propriétaire a sa part (%) et la nature de son droit ; un total différent de 100 % est simplement signalé.
+- **Registre de documents** : notez où se trouve chaque document du bien (acte, PEB, bail…) ; aucun fichier n'est hébergé dans l'application.
+- **Actif net** : en tête de l'écran, biens + comptes − emprunts restants, avec historique daté. Chaque fiche affiche aussi son score de complétude.
+- **Adresses** : partout où une adresse se saisit (bien, membre, projet, voyage, contact…), des suggestions OpenStreetMap peuvent compléter la saisie, avec carte d'aperçu et itinéraire. La saisie manuelle reste toujours possible ; rien n'est envoyé tant que vous ne tapez pas dans le champ.
 
 ### Locations & rentes
 
