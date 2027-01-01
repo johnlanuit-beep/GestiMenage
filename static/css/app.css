@@ -2785,3 +2785,12 @@ button.reconciliation-tile:hover{border-color:#9fc7ae}
   .pilotage-horizons{grid-template-columns:1fr}
   .pilotage-entry-side{align-items:flex-start}
 }
+
+/* Foyer réel (Lot 4) : participants d'une dépense partagée, cibles
+   tactiles 44px, champs 16px (iPad/mobile). Le reste réutilise les
+   patterns Pilotage et modules (panels, cartes, badges). */
+.foyer-participant{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 10px;border:1px solid var(--line,#dfe7e2);border-radius:10px;margin:0 0 8px;background:var(--paper,#fff);cursor:pointer}
+.foyer-participant input[type="checkbox"]{width:22px;height:22px;flex:0 0 auto}
+.foyer-participant span{flex:1 1 auto;font-size:13px;font-weight:700;color:var(--ink,#263d31)}
+.foyer-participant input[type="number"]{flex:0 1 150px;min-height:44px;font-size:16px}
+.module-foyer .module-card{cursor:default}

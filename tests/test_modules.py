@@ -70,7 +70,7 @@ class ModuleVacancesTests(unittest.TestCase):
 
     def test_registre_liste_blanche_et_compatibilite(self):
         self.assertEqual(list(plugins.ALLOWED_MODULES),
-                         ["projets", "vacances", "loisirs", "protection", "sante", "fiscal", "pension", "milow", "entretien", "pilotage"])
+                         ["projets", "vacances", "loisirs", "protection", "sante", "fiscal", "pension", "milow", "entretien", "pilotage", "foyer"])
         manifests = plugins.manifests()
         self.assertEqual(manifests[0]["id"], "projets")
         self.assertEqual(manifests[1]["id"], "vacances")
@@ -2256,11 +2256,11 @@ class ParametresThemesTests(unittest.TestCase):
                       "Connexion et mail", "Données et base"):
             self.assertIn(label, page)
 
-    def test_theme_plugins_dix_modules_et_liens_directs(self):
+    def test_theme_plugins_onze_modules_et_liens_directs(self):
         settings = self.client.get("/api/settings").get_json()
         self.assertEqual([m["id"] for m in settings["modules"]],
                          ["projets", "vacances", "loisirs",
-                          "protection", "sante", "fiscal", "pension", "milow", "entretien", "pilotage"])
+                          "protection", "sante", "fiscal", "pension", "milow", "entretien", "pilotage", "foyer"])
         page = self.client.get("/").get_data(as_text=True)
         for label in ("Projets", "Voyages", "Loisirs &amp; activités",
                       "Protection", "Santé"):

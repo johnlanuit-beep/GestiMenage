@@ -709,9 +709,80 @@ trésorerie 30/60/90, recherche globale v1, engagements récurrents.
   importé par `app.py`, ajouté aux lignes `COPY` du Dockerfile.
 
 
+
+## Plugin Foyer réel (module 0.1.0, Lot 4 foyer réel)
+
+Le foyer tel qu'il vit (audit expert §3.5/§4.6/§4.7/§9 Lot 4) :
+membres et droits par rôle, dépenses partagées et remboursements,
+enfants et garde, animaux, inventaire. Général pour tous les
+foyers, jamais taillé pour un ménage particulier.
+
+- **Noyau ou plugin ?** La logique vit dans `foyer.py` (fichier
+  racine, ajouté aux lignes `COPY` du Dockerfile, comme
+  `transversal.py`) ; le plugin, activable par foyer et **désactivé
+  par défaut**, porte l'écran intégré `#module/foyer` (famille
+  Foyer & patrimoine, six onglets). Désactivé, l'écran disparaît,
+  les données restent, isolées par `household_id` (tables
+  préfixées `foyer_`). Exception `.gitignore` pour
+  `plugins/foyer/__init__.py` dès la création (leçon hotfix
+  Pilotage).
+- **Membres et droits par rôle** : rôle déclaré par membre
+  (gestionnaire, contributeur, lecture seule, enfant, invité
+  temporaire), matrice de droits affichée, statut de présence
+  (résident, hébergé temporaire, rattaché vivant ailleurs, garde
+  alternée, parti) avec période, convention de participation
+  (montant fixe, pourcentage, au réel, parts égales, aucune). Sans
+  déclaration, un rôle proposé est affiché comme tel, rien n'est
+  écrit. Application honnête : dans ce module, un membre déclaré
+  lecture seule / enfant / invité identifié par son e-mail de
+  connexion ne peut pas écrire ; le gestionnaire du compte garde
+  la main sur les rôles. L'application à tous les écrans viendra
+  avec les droits par membre complets (audit §8.9).
+- **Dépenses partagées et remboursements** : qui a avancé (membre
+  ou tiers), répartition parts égales / pondérées / pourcentages /
+  montants libres, **au centime près** (reste aux plus forts
+  restes, somme exacte), remboursements entre membres et tiers,
+  soldes « qui doit quoi » explicables au clic (formule, lignes,
+  somme de tous les soldes = 0 €) et règlement proposé en un
+  minimum de virements — proposition seulement, rien d'encodé
+  automatiquement. Comptage unique : ces montants ne sont jamais
+  additionnés au budget ; le lien facultatif vers une opération
+  est informatif. Archivage distinct de la suppression, hors
+  soldes.
+- **Enfants et garde** : mode et rythme informatifs (semaines
+  paires/impaires, 2-2-3…), autre parent comme tiers, pension
+  alimentaire typée (reçue/versée, montant, jour 1-28), frais
+  partagés convenus, prochaine révision. Constat sobre, aucune
+  conclusion juridique ni arbitrage.
+- **Animaux** : les fiches restent dans le cœur (`household_pets`,
+  Mon ménage) ; le module ajoute le suivi de soins (vétérinaire,
+  puce, stérilisation, vaccins, rendez-vous, assurance) sans
+  dupliquer la fiche.
+- **Inventaire du foyer** : objets par catégorie et pièce,
+  propriétaire, achat, valeur actuelle estimée, numéro de série,
+  garantie jusqu'à, assuré ou non, état ; totaux explicables au
+  clic par catégorie. Estimation du foyer pour l'assurance et la
+  transmission, pas une expertise, pas du budget.
+- **Échéances Pilotage** : fournisseur déclaré, famille « foyer »
+  (adoption opt-in, alertes et checklist) — pension alimentaire
+  mensuelle, révision de garde, vaccins et rendez-vous
+  vétérinaires, fins de garantie, fins de présence temporaire.
+- **Milow** : répond en lecture seule avec sources quand le plugin
+  est actif (qui doit quoi, garde et pension, soins animaux,
+  inventaire, rôles) ; plugin inactif, il le dit et n'invente
+  rien.
+- **Démo** : rôles déclarés, partages avec tiers et règlement
+  proposé, garde alternée et pension reçue, soins animaux,
+  inventaire — fictif, lecture seule, écritures visiblement
+  désactivées (seed version 14).
+- **Limites assumées** : registre documents et procurations
+  transversal non inclus dans ce lot (audit §8.7 temps 1, à
+  décider) ; droits par membre non appliqués hors de ce module ;
+  pas de modèles de situations de vie dans ce lot.
+
 ## Limites du prototype
 
-- Pas de répartition entre participants ni registre documents transversal (Lot 4) ; checklist et alertes sont livrées par le Pilotage (Lot 2).
+- Répartition entre participants livrée par Foyer réel (Lot 4) ; registre documents transversal encore à décider (audit §8.7). Checklist et alertes livrées par le Pilotage (Lot 2).
 - Loisirs : pas de calendrier des séances, présences ni rappels dans ce lot.
 - Projets : pas de Gantt, dépendances entre jalons ni rappels dans ce lot ;
   le baromètre et le ROI sont indicatifs.

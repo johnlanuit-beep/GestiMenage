@@ -22,3 +22,4 @@ _*
 !plugins/milow/__init__.py
 !plugins/entretien/__init__.py
 !plugins/pilotage/__init__.py
+!plugins/foyer/__init__.py

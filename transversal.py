@@ -120,6 +120,13 @@ FAMILIES = {
         "description": "Dates de pension et fins de piliers du plugin Pension.",
         "alert_default": False, "checklist_default": False, "source": "pension",
     },
+    "foyer": {
+        "label": "Foyer réel",
+        "description": "Pension alimentaire, révision de garde, soins "
+                       "animaux, fins de garantie et de présence du "
+                       "plugin Foyer réel.",
+        "alert_default": False, "checklist_default": False, "source": "foyer",
+    },
 }
 
 # Types d'alerte historiques du cœur -> famille d'adoption.
