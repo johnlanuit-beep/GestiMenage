@@ -519,7 +519,7 @@ par membre actif, en préventif, sans reproduire le calcul officiel.
   `household_id` ; contexte foyer en lecture seule via le cœur
   (`list_pension_context` : membres, train de vie, emprunts, comptes).
 
-## Plugin Milow — Assistant (module 0.2.0, lecture seule)
+## Plugin Milow — Assistant (module 0.4.0, écriture confirmée)
 
 Direction validée par John le 30 décembre 2026 : un petit assistant
 « à l'image de Muse », nommé **Milow**, qui aide le gestionnaire à
@@ -538,14 +538,28 @@ répondre à ses questions sur le périmètre du ménage.
   intégré, plus vue module complète `#module/milow` (chat,
   paramètres, aide). Désactivé, avatar et entrée disparaissent sans
   perte ; démo lecture seule sur données fictives.
-- **Lecture seule stricte** : Milow n'écrit jamais dans les données
-  du ménage. Seuls son historique, ses souvenirs de dialogue et ses
-  réglages vivent dans ses tables préfixées (`milow_messages`,
-  `milow_memories`, `milow_user_prefs`, `milow_settings`, isolées
-  par `household_id` ET `user_key`) ; en démo, rien n'est persisté
-  (souvenir fictif de démonstration). Les endpoints `ask` et
-  `export-pdf` sont des calculs lecture seule, exemptés étroitement
-  de la garde démo.
+- **Écriture confirmée** (0.4.0, §7.7 audit) : une demande du
+  périmètre sûr — **opération simple** (recette/dépense, jamais un
+  transfert), **plan d'entretien marqué fait** (modules d'entretien
+  activés), **note ou échéance** (checklist Pilotage) — devient une
+  proposition structurée (`milow_write_proposals`, isolée par foyer
+  ET utilisateur, expiration 30 minutes) affichée sur une **carte de
+  validation** montrant exactement ce qui sera écrit, champs
+  corrigeables au tactile. Rien n'est écrit sans confirmation
+  explicite ; l'écriture passe par les services du cœur
+  (`assistant_write_options` / `assistant_apply_write` /
+  `assistant_undo_write`, mêmes validations que l'interface :
+  catégories fermées par sens, compte des opérations, pivot et
+  statut « à valider »), est journalisée au journal d'audit du
+  Lot 1 (origine `milow`) et annulable, annulation tracée ;
+  « ne rien écrire » annule la proposition, tracé aussi. Double
+  confirmation refusée (409), proposition d'autrui invisible (404).
+  **Jamais** de suppression, de modification de solde, de transfert,
+  de récurrence ni d'envoi externe : refus explicite, ces actions
+  restent dans leurs écrans dédiés. En démo, la carte est fictive
+  et simulée côté client, rien n'est persisté ni écrit ; les
+  endpoints `ask` et `export-pdf` restent exemptés étroitement de
+  la garde démo, les endpoints d'écriture non.
 - **Dialogue itératif consenti** (0.2.0) : Milow connaît le compte
   connecté, son rôle et le foyer (`current_user` du cœur, aucun
   secret) et répond à « qui suis-je ? » ; le lien compte ↔ membre

@@ -8,9 +8,9 @@
       <span class="milow-avatar-accent" aria-hidden="true"></span>
     </span>
     <div>
-      <p class="eyebrow">ASSISTANT · LECTURE SEULE</p>
+      <p class="eyebrow">ASSISTANT · ÉCRITURE CONFIRMÉE</p>
       <h1>Milow — Assistant du ménage</h1>
-      <p class="page-subtitle">Posez une question sur votre ménage : Milow répond chiffres à l'appui, avec sources et période, sans jamais modifier vos données. Il peut aussi apprendre à vous connaître, uniquement avec votre accord.</p>
+      <p class="page-subtitle">Posez une question sur votre ménage : Milow répond chiffres à l'appui, avec sources et période, et peut préparer une écriture simple (opération, plan d'entretien fait, note ou échéance) sur une carte de validation : rien n'est enregistré sans votre confirmation explicite, tout est journalisé et annulable. Il peut aussi apprendre à vous connaître, uniquement avec votre accord.</p>
     </div>
   </div>
 
@@ -43,8 +43,8 @@
     <h2>Paramètres du moteur</h2>
     <p class="milow-settings-text">
       Dans ce MVP, Milow fonctionne avec un <strong>moteur local déterministe</strong> :
-      aucun appel réseau, aucune donnée envoyée à l'extérieur, aucune écriture
-      dans le ménage. Le branchement d'un moteur IA externe demandera une
+      aucun appel réseau, aucune donnée envoyée à l'extérieur. Les écritures
+      confirmées passent par les mêmes validations que l'interface. Le branchement d'un moteur IA externe demandera une
       décision explicite (fournisseur, confidentialité, coût) et un stockage
       sûr de la clé : le champ ci-dessous est prévu, mais désactivé, et aucune
       clé n'est stockée en clair.
@@ -87,10 +87,12 @@
       <li>Emprunts en cours, avancement des projets (estimé, devis, dépenses réelles sans double comptage).</li>
       <li>Résumé des modules activés : pension, fiscal, voyages, loisirs, protection, santé. Un module désactivé reste invisible pour Milow.</li>
       <li>Export PDF d'une réponse, recalculé côté serveur.</li>
+      <li>Écriture confirmée : « ajoute une dépense de 42,50 € courses », « marque l'entretien chaudière fait », « ajoute une échéance contrôle technique le 15 mars » — carte montrant exactement ce qui sera écrit, champs corrigeables, confirmation explicite, journal d'audit, annulation tracée.</li>
     </ul>
     <h2>Limites assumées</h2>
     <ul>
-      <li>Lecture seule : Milow n'encode, ne valide, ne supprime et n'envoie rien.</li>
+      <li>Périmètre sûr uniquement : jamais de suppression, de modification de solde, de transfert, de récurrence ni d'envoi externe ; ces actions restent dans leurs écrans dédiés.</li>
+      <li>En démo, la carte de validation est fictive et simulée : aucune écriture réelle.</li>
       <li>Moteur local : compréhension d'intentions simples en français, pas de vraie IA externe pour l'instant.</li>
       <li>Voix et capture d'écran : prévues en phase suivante, le bouton micro est désactivé.</li>
       <li>Avatar : image transparente fondue dans l'écran, jamais de fond opaque ni de carré, fond clair comme fond sombre. Gestes sobres selon l'échange : repos vivant (respiration, léger balancement), écoute pendant que vous écrivez, réflexion pendant le calcul, petit geste de réussite, clarification interrogative, incompréhension douce, salutation à l'ouverture et au revoir à la fermeture ; image statique si votre système demande un mouvement réduit.</li>

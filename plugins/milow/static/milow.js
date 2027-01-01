@@ -1,4 +1,4 @@
-/* Milow — assistant du ménage, lecture seule.
+/* Milow — assistant du ménage, lecture + écriture confirmée.
    Avatar : image exacte de Muse, WebP transparent animé en CSS
    selon l'échange (repos vivant, écoute pendant la frappe,
    réflexion pendant le calcul, réussite, clarification,
@@ -7,8 +7,11 @@
    iPad/Safari). Aucun fond opaque, aucun carré, fond clair comme
    fond sombre, image statique si mouvement réduit. Panneau de
    chat intégré au shell, scroll tactile, propositions de souvenir
-   confirmées par Oui/Non dans le chat. Aucune écriture dans les
-   données du ménage. */
+   confirmées par Oui/Non dans le chat. Écriture confirmée : carte
+   de validation montrant exactement ce qui sera écrit (opération
+   simple, plan d'entretien fait, note ou échéance), champs
+   corrigeables, confirmation explicite, annulation tracée ; en
+   démo, carte fictive simulée sans aucune écriture. */
 (function () {
   'use strict';
 
@@ -139,6 +142,62 @@
       <thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
   }
 
+
+  /* Carte de validation d'écriture confirmée : exactement ce qui
+     sera écrit, champs corrigeables au tactile (zones >= 44px),
+     confirmation explicite, « ne rien écrire », puis annulation
+     tracée après écriture. En démo, tout est simulé localement :
+     aucun appel d'écriture, rien n'est enregistré. */
+  function writeCardHtml(proposal) {
+    if (!proposal) return '';
+    const fields = (proposal.fields || []).map((field) => {
+      const id = 'milow-write-' + proposal.id + '-' + field.name;
+      let control = '';
+      if (field.type === 'readonly') {
+        control = `<span class="milow-write-readonly">${esc(field.value)}</span>`;
+      } else if (field.type === 'select') {
+        const options = (field.options || []).map((option) =>
+          `<option value="${esc(option.value)}"`
+          + (String(option.value) === String(field.value) ? ' selected' : '')
+          + `>${esc(option.label)}</option>`).join('');
+        control = `<select id="${esc(id)}" data-milow-write-field="${esc(field.name)}">${options}</select>`;
+      } else {
+        const inputType = field.type === 'number' ? 'number'
+          : field.type === 'date' ? 'date' : 'text';
+        const step = field.type === 'number' ? ' step="0.01" min="0" inputmode="decimal"' : '';
+        control = `<input id="${esc(id)}" type="${inputType}"${step} `
+          + `data-milow-write-field="${esc(field.name)}" `
+          + `value="${esc(field.value ?? '')}">`;
+      }
+      const help = field.help
+        ? `<small class="milow-write-help">${esc(field.help)}</small>` : '';
+      return `<div class="milow-write-field">
+        <label for="${esc(id)}">${esc(field.label)}</label>
+        ${control}${help}</div>`;
+    }).join('');
+    const warnings = (proposal.warnings || []).map((warning) =>
+      `<p class="milow-write-warning" role="note">${esc(warning)}</p>`).join('');
+    const demo = proposal.demo
+      ? '<p class="milow-write-demo">Démo fictive : confirmer simule '
+        + 'l’écriture, rien n’est enregistré.</p>' : '';
+    return `<section class="milow-write-card" data-milow-write-card="${esc(proposal.id)}"
+        aria-label="Carte de validation : ${esc(proposal.title || 'écriture Milow')}">
+      <h4>${esc(proposal.title || 'Écriture à valider')}</h4>
+      <p class="milow-write-description">${esc(proposal.description || '')}</p>
+      ${warnings}${demo}
+      <div class="milow-write-fields">${fields}</div>
+      <p class="milow-write-note">Rien n’est écrit sans votre confirmation.
+        L’écriture sera journalisée et annulable.</p>
+      <div class="milow-write-actions">
+        <button type="button" class="button button-primary milow-write-confirm"
+                data-milow-write-confirm>${esc(proposal.confirm_label || 'Confirmer')}</button>
+        <button type="button" class="button button-quiet milow-write-cancel"
+                data-milow-write-cancel>${esc(proposal.cancel_label || 'Ne rien écrire')}</button>
+      </div>
+      <p class="milow-write-status" data-milow-write-status role="status"></p>
+    </section>`;
+  }
+
   function answerHtml(answer, question) {
     const links = (answer.links || []).map((link) =>
       `<a class="button button-quiet milow-link" href="${esc(link.href)}">${esc(link.label)}</a>`).join('');
@@ -164,7 +223,7 @@
     return `<p class="milow-answer-text">${esc(answer.text)}</p>
       ${deduction}
       ${tableHtml(answer.table)}${chartHtml(answer.chart)}${sources}
-      ${proposal}${followUp}
+      ${writeCardHtml(answer.write_proposal)}${proposal}${followUp}
       <div class="milow-answer-actions">${links}
         <button type="button" class="button button-quiet" data-milow-pdf
                 data-question="${esc(question || '')}">Exporter en PDF</button>
@@ -179,7 +238,7 @@
           <span class="milow-head-avatar" aria-hidden="true">${avatarHtml()}</span>
           <div>
             <strong>Milow</strong>
-            <small>Assistant du ménage · lecture seule</small>
+            <small>Assistant du ménage · écriture confirmée</small>
           </div>
         </div>
         <div class="milow-messages-wrap">
@@ -342,6 +401,106 @@
         if (pdfButton) {
           pdfButton.addEventListener('click', () => exportPdf(text, pdfButton));
         }
+
+        const writeCard = waiting.querySelector('[data-milow-write-card]');
+        if (writeCard && answer.write_proposal) {
+          const proposal = answer.write_proposal;
+          const status = writeCard.querySelector('[data-milow-write-status]');
+          const setCardBusy = (busy) => {
+            writeCard.querySelectorAll('button, input, select')
+              .forEach((el) => { el.disabled = busy; });
+          };
+          const collectFields = () => {
+            const fields = {};
+            writeCard.querySelectorAll('[data-milow-write-field]')
+              .forEach((el) => {
+                fields[el.dataset.milowWriteField] =
+                  el.type === 'number' ? Number(el.value) : el.value;
+              });
+            return fields;
+          };
+          const showUndo = () => {
+            const actions = writeCard.querySelector('.milow-write-actions');
+            actions.innerHTML = '<button type="button" '
+              + 'class="button button-quiet milow-write-undo" '
+              + 'data-milow-write-undo>Annuler cette écriture</button>';
+            actions.querySelector('[data-milow-write-undo]')
+              .addEventListener('click', async (event) => {
+                event.target.disabled = true;
+                if (proposal.demo) {
+                  status.textContent = 'Simulation démo : écriture '
+                    + 'annulée, rien n’avait été enregistré.';
+                  setAvatarState('success', 2000);
+                  return;
+                }
+                setAvatarState('thinking');
+                try {
+                  const result = await apiJson(
+                    '/api/modules/milow/write/' + proposal.id + '/undo',
+                    { method: 'POST', body: JSON.stringify({}) });
+                  status.textContent = result.message || 'Écriture annulée.';
+                  setAvatarState('success', 2000);
+                } catch (error) {
+                  event.target.disabled = false;
+                  status.textContent = error.message;
+                  setAvatarState('error', 2400);
+                }
+              });
+          };
+          writeCard.querySelector('[data-milow-write-confirm]')
+            .addEventListener('click', async () => {
+              if (proposal.demo) {
+                setCardBusy(true);
+                status.textContent = 'Simulation démo : « '
+                  + (proposal.description || 'écriture')
+                  + ' » serait enregistrée après confirmation. '
+                  + 'Rien n’a été écrit.';
+                setAvatarState('success', 2000);
+                showUndo();
+                return;
+              }
+              setCardBusy(true);
+              setAvatarState('thinking');
+              try {
+                const result = await apiJson(
+                  '/api/modules/milow/write/' + proposal.id + '/confirm',
+                  { method: 'POST',
+                    body: JSON.stringify({ fields: collectFields() }) });
+                status.textContent = result.message || 'C’est écrit.';
+                setAvatarState('success', 2400);
+                showUndo();
+                document.dispatchEvent(new CustomEvent(
+                  'milow:write-confirmed'));
+              } catch (error) {
+                setCardBusy(false);
+                status.textContent = error.message;
+                setAvatarState('error', 2400);
+              }
+            });
+          writeCard.querySelector('[data-milow-write-cancel]')
+            .addEventListener('click', async () => {
+              if (proposal.demo) {
+                setCardBusy(true);
+                status.textContent = 'Entendu, je n’écris rien '
+                  + '(démo fictive).';
+                setAvatarState('idle');
+                return;
+              }
+              setCardBusy(true);
+              try {
+                const result = await apiJson(
+                  '/api/modules/milow/write/' + proposal.id + '/cancel',
+                  { method: 'POST', body: JSON.stringify({}) });
+                status.textContent = result.message
+                  || 'Proposition annulée.';
+                setAvatarState('idle');
+              } catch (error) {
+                setCardBusy(false);
+                status.textContent = error.message;
+                setAvatarState('error', 2400);
+              }
+            });
+        }
         if (answer.follow_up) discoveryAsked = true;
         waiting.querySelectorAll('[data-milow-confirm]').forEach((button) => {
           button.addEventListener('click', async () => {
@@ -422,8 +581,10 @@
     setAvatarState('greeting', 2200);
     addMessage('milow',
       '<p class="milow-answer-text">Bonjour, je suis Milow, l’assistant de votre ménage. ' +
-      'Je réponds en lecture seule, chiffres à l’appui — et je connais les liens ' +
-      'encodés du foyer. Posez-moi une question, ou choisissez-en une ci-dessous.</p>');
+      'Je réponds chiffres à l’appui, je connais les liens ' +
+      'encodés du foyer, et je peux préparer une écriture simple ' +
+      'que vous validez sur une carte avant tout enregistrement. ' +
+      'Posez-moi une question, ou choisissez-en une ci-dessous.</p>');
 
     apiJson('/api/modules/milow/summary')
       .then((data) => {

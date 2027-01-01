@@ -1,4 +1,4 @@
-"""Moteur de Milow : outils lecture seule + intentions en français.
+"""Moteur de Milow : outils de lecture + intentions en français.
 
 Architecture fournisseur : ``LocalDeterministicProvider`` est le seul
 moteur actif dans le MVP. Il ne fait aucun appel réseau, ne génère
@@ -36,6 +36,8 @@ SUGGESTIONS = [
     "Fais-moi un résumé du ménage",
     "Qui suis-je ?",
     "Qu'est-ce que tu sais de moi ?",
+    "Ajoute une dépense de 42,50 € courses",
+    "Ajoute une échéance contrôle technique le 15 mars",
 ]
 
 # États d'avatar pilotés par l'échange (voir milow.js / app.css) :
@@ -590,11 +592,14 @@ class LocalDeterministicProvider:
                 ("Bonjour " + preferred + ", je suis Milow, "
                  "l'assistant de votre ménage. " if preferred else
                  "Bonjour, je suis Milow, l'assistant de votre ménage. ") +
-                "Je réponds en lecture seule, chiffres à l'appui, sur "
+                "Je réponds chiffres à l'appui, sur "
                 "vos comptes, vos opérations, vos emprunts, vos projets "
-                "et les modules activés. Posez-moi une question, ou "
+                "et les modules activés. Je peux aussi préparer une "
+                "écriture simple (opération, plan d'entretien fait, "
+                "note ou échéance) que vous validez sur une carte "
+                "avant tout enregistrement. Posez-moi une question, ou "
                 "choisissez-en une ci-dessous.",
-                sources=["Milow ne modifie aucune donnée du ménage."],
+                sources=["Milow n'écrit rien sans votre confirmation sur la carte."],
             )
 
         if any(w in q for w in ("aide", "que peux tu",
@@ -620,8 +625,14 @@ class LocalDeterministicProvider:
                 "(pension, fiscal, voyages…) est activé, je peux "
                 "aussi en résumer l'essentiel. Quand un lien n'est "
                 "que déductible, je le présente comme une déduction "
-                "à confirmer, jamais comme un fait. Je reste en "
-                "lecture seule et je cite toujours ma source.",
+                "à confirmer, jamais comme un fait. Je cite toujours ma "
+                "source. Pour écrire : « ajoute une dépense de "
+                "42,50 € courses », « marque l'entretien chaudière "
+                "fait », « ajoute une échéance contrôle technique "
+                "le 15 mars » — je prépare une carte de validation, "
+                "rien n'est écrit sans votre confirmation, tout "
+                "est journalisé et annulable. Jamais de suppression, "
+                "de modification de solde ni de transfert.",
             )
 
         # -- foyer réel (Lot 4) : avant le relationnel et les emprunts,
