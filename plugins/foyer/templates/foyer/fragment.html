@@ -1,0 +1,183 @@
+{# Fragment Foyer réel intégré au shell : aucun <html>, aucun style propre. #}
+<div class="module-view module-foyer" data-module-view="foyer">
+  <div class="page-heading">
+    <div>
+      <p class="eyebrow">FOYER &amp; PATRIMOINE · FOYER RÉEL</p>
+      <h1>Foyer réel</h1>
+      <p class="page-subtitle">Membres et droits par rôle, dépenses partagées et remboursements, enfants et garde, animaux, inventaire — le foyer tel qu'il vit, sans double comptage avec le budget.</p>
+    </div>
+  </div>
+
+  <div class="pilotage-tabs" role="tablist" aria-label="Foyer réel">
+    <button type="button" role="tab" class="button pilotage-tab" data-foyer-tab="apercu" aria-selected="true">Aperçu</button>
+    <button type="button" role="tab" class="button pilotage-tab" data-foyer-tab="membres" aria-selected="false">Membres &amp; rôles</button>
+    <button type="button" role="tab" class="button pilotage-tab" data-foyer-tab="partages" aria-selected="false">Dépenses partagées</button>
+    <button type="button" role="tab" class="button pilotage-tab" data-foyer-tab="enfants" aria-selected="false">Enfants &amp; garde</button>
+    <button type="button" role="tab" class="button pilotage-tab" data-foyer-tab="animaux" aria-selected="false">Animaux</button>
+    <button type="button" role="tab" class="button pilotage-tab" data-foyer-tab="inventaire" aria-selected="false">Inventaire</button>
+  </div>
+
+  <div data-foyer-root>
+    <section class="panel property-empty"><div class="empty-state">
+      <div class="empty-illustration">⌂</div><strong>Chargement du foyer réel…</strong>
+      <span>La vue se charge dans GestiMénage.</span>
+    </div></section>
+  </div>
+
+  <dialog class="modal modal-wide" data-foyer-role-dialog aria-labelledby="foyerRoleTitle">
+    <form data-foyer-role-form novalidate>
+      <div class="modal-head"><div>
+        <span class="section-kicker">MEMBRES &amp; DROITS</span>
+        <h2 id="foyerRoleTitle" data-foyer-role-title>Rôle du membre</h2>
+      </div><button type="button" class="icon-button" data-foyer-close aria-label="Fermer">×</button></div>
+      <div class="modal-body"><div class="form-grid">
+        <input type="hidden" name="member_id">
+        <label class="field"><span>Rôle dans le foyer</span><select name="role" data-foyer-role-select></select></label>
+        <label class="field"><span>Statut de présence</span><select name="presence" data-foyer-presence-select></select></label>
+        <label class="field"><span>Présence depuis</span><input name="presence_start" type="date"></label>
+        <label class="field"><span>Présence jusqu'à</span><input name="presence_end" type="date"></label>
+        <label class="field"><span>Convention de participation</span><select name="participation_mode" data-foyer-participation-select></select></label>
+        <label class="field"><span>Montant fixe mensuel (€)</span><input name="participation_amount" type="number" min="0" step="0.01"></label>
+        <label class="field"><span>Pourcentage des charges (%)</span><input name="participation_percent" type="number" min="0" max="100" step="0.1"></label>
+        <label class="field field-wide"><span>Notes</span><textarea name="notes" maxlength="1000" rows="2" placeholder="Ex. hébergement le temps des travaux, participation revue en septembre…"></textarea></label>
+      </div><p class="form-error" data-foyer-role-error role="alert"></p></div>
+      <div class="modal-foot">
+        <button type="button" class="button button-quiet" data-foyer-close>Annuler</button>
+        <button type="submit" class="button button-primary">Enregistrer le rôle</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal modal-wide" data-foyer-expense-dialog aria-labelledby="foyerExpenseTitle">
+    <form data-foyer-expense-form novalidate>
+      <div class="modal-head"><div>
+        <span class="section-kicker">DÉPENSE PARTAGÉE</span>
+        <h2 id="foyerExpenseTitle" data-foyer-expense-title>Nouvelle dépense partagée</h2>
+      </div><button type="button" class="icon-button" data-foyer-close aria-label="Fermer">×</button></div>
+      <div class="modal-body"><div class="form-grid">
+        <label class="field field-wide"><span>Intitulé</span><input name="label" required maxlength="200" placeholder="Ex. Courses du samedi, cadeau commun, frais de garde…"></label>
+        <label class="field"><span>Date</span><input name="date" type="date"></label>
+        <label class="field"><span>Montant total (€)</span><input name="amount" type="number" min="0.01" step="0.01" required></label>
+        <label class="field"><span>Qui a avancé ?</span><select name="payer" data-foyer-payer-select></select></label>
+        <label class="field"><span>Ou tiers qui a avancé</span><input name="payer_name" maxlength="120" placeholder="Nom du tiers (si pas un membre)"></label>
+        <label class="field"><span>Catégorie libre</span><input name="category" maxlength="80" placeholder="Ex. Courses, Enfants, Maison"></label>
+        <label class="field"><span>Répartition</span><select name="split_mode" data-foyer-split-select></select></label>
+      </div>
+      <p class="pilotage-note">Participants : cochez les membres concernés. Selon la répartition, précisez les parts pondérées, les pourcentages (total 100 %) ou les montants libres (total = montant). Un tiers (autre parent, fratrie…) peut participer sans être membre.</p>
+      <div data-foyer-participants></div>
+      <div class="form-grid">
+        <label class="field"><span>Tiers participant</span><input name="tiers_name" maxlength="120" placeholder="Ex. Autre parent"></label>
+        <label class="field"><span>Part du tiers (parts / % / €)</span><input name="tiers_value" type="number" min="0" step="0.01"></label>
+        <label class="field field-wide"><span>Notes</span><textarea name="notes" maxlength="1000" rows="2"></textarea></label>
+      </div><p class="form-error" data-foyer-expense-error role="alert"></p></div>
+      <div class="modal-foot">
+        <button type="button" class="button button-quiet" data-foyer-close>Annuler</button>
+        <button type="submit" class="button button-primary">Enregistrer la dépense</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal modal-wide" data-foyer-reimbursement-dialog aria-labelledby="foyerReimbursementTitle">
+    <form data-foyer-reimbursement-form novalidate>
+      <div class="modal-head"><div>
+        <span class="section-kicker">REMBOURSEMENT</span>
+        <h2 id="foyerReimbursementTitle">Nouveau remboursement</h2>
+      </div><button type="button" class="icon-button" data-foyer-close aria-label="Fermer">×</button></div>
+      <div class="modal-body"><div class="form-grid">
+        <label class="field"><span>De (membre)</span><select name="from_member" data-foyer-from-select></select></label>
+        <label class="field"><span>Ou de (tiers)</span><input name="from_name" maxlength="120"></label>
+        <label class="field"><span>Vers (membre)</span><select name="to_member" data-foyer-to-select></select></label>
+        <label class="field"><span>Ou vers (tiers)</span><input name="to_name" maxlength="120"></label>
+        <label class="field"><span>Date</span><input name="date" type="date"></label>
+        <label class="field"><span>Montant (€)</span><input name="amount" type="number" min="0.01" step="0.01" required></label>
+        <label class="field"><span>Moyen</span><select name="method" data-foyer-method-select></select></label>
+        <label class="field field-wide"><span>Notes</span><textarea name="notes" maxlength="1000" rows="2"></textarea></label>
+      </div><p class="form-error" data-foyer-reimbursement-error role="alert"></p></div>
+      <div class="modal-foot">
+        <button type="button" class="button button-quiet" data-foyer-close>Annuler</button>
+        <button type="submit" class="button button-primary">Enregistrer le remboursement</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal modal-wide" data-foyer-child-dialog aria-labelledby="foyerChildTitle">
+    <form data-foyer-child-form novalidate>
+      <div class="modal-head"><div>
+        <span class="section-kicker">ENFANTS &amp; GARDE</span>
+        <h2 id="foyerChildTitle" data-foyer-child-title>Fiche enfant</h2>
+      </div><button type="button" class="icon-button" data-foyer-close aria-label="Fermer">×</button></div>
+      <div class="modal-body"><div class="form-grid">
+        <label class="field"><span>Membre du foyer (si encodé)</span><select name="member_id" data-foyer-child-member-select></select></label>
+        <label class="field"><span>Prénom</span><input name="name" maxlength="120" placeholder="Prénom de l'enfant"></label>
+        <label class="field"><span>Naissance</span><input name="birth_date" type="date"></label>
+        <label class="field"><span>École / crèche</span><input name="school" maxlength="160"></label>
+        <label class="field"><span>Mode de garde</span><select name="garde_mode" data-foyer-garde-select></select></label>
+        <label class="field"><span>Rythme (informatif)</span><select name="garde_rythme" data-foyer-rythme-select></select></label>
+        <label class="field"><span>Autre parent (tiers)</span><input name="other_parent_name" maxlength="120"></label>
+        <label class="field"><span>Prochaine révision</span><input name="next_review_date" type="date"></label>
+        <label class="field"><span>Pension alimentaire</span><select name="pension_direction" data-foyer-pension-select></select></label>
+        <label class="field"><span>Montant mensuel (€)</span><input name="pension_amount" type="number" min="0" step="0.01"></label>
+        <label class="field"><span>Jour du mois (1-28)</span><input name="pension_day" type="number" min="1" max="28" step="1" value="1"></label>
+        <label class="field field-wide"><span>Frais partagés convenus</span><textarea name="frais_partages" maxlength="1000" rows="2" placeholder="Ex. frais extraordinaires 50/50, activités à charge du foyer…"></textarea></label>
+        <label class="field field-wide"><span>Notes</span><textarea name="notes" maxlength="1000" rows="2"></textarea></label>
+      </div>
+      <p class="pilotage-note">Constat sobre, jamais un arbitrage : le rythme et la pension sont informatifs, les échéances alimentent le Pilotage si la famille « Foyer réel » y est adoptée.</p>
+      <p class="form-error" data-foyer-child-error role="alert"></p></div>
+      <div class="modal-foot">
+        <button type="button" class="button button-quiet" data-foyer-close>Annuler</button>
+        <button type="submit" class="button button-primary">Enregistrer la fiche</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal modal-wide" data-foyer-pet-dialog aria-labelledby="foyerPetTitle">
+    <form data-foyer-pet-form novalidate>
+      <div class="modal-head"><div>
+        <span class="section-kicker">ANIMAUX · SUIVI DE SOINS</span>
+        <h2 id="foyerPetTitle" data-foyer-pet-title>Suivi de soins</h2>
+      </div><button type="button" class="icon-button" data-foyer-close aria-label="Fermer">×</button></div>
+      <div class="modal-body"><div class="form-grid">
+        <input type="hidden" name="pet_id">
+        <label class="field"><span>Vétérinaire</span><input name="vet_name" maxlength="160"></label>
+        <label class="field"><span>Numéro de puce</span><input name="chip_number" maxlength="60"></label>
+        <label class="field"><span>Prochain vaccin</span><input name="next_vaccine_date" type="date"></label>
+        <label class="field"><span>Prochain rendez-vous</span><input name="next_vet_date" type="date"></label>
+        <label class="field"><span>Référence assurance</span><input name="insurance_ref" maxlength="120"></label>
+        <label class="field"><span>Stérilisé</span><select name="sterilized"><option value="0">Non / inconnu</option><option value="1">Oui</option></select></label>
+        <label class="field field-wide"><span>Alimentation / soins courants</span><textarea name="food_notes" maxlength="1000" rows="2"></textarea></label>
+        <label class="field field-wide"><span>Notes</span><textarea name="notes" maxlength="1000" rows="2"></textarea></label>
+      </div><p class="form-error" data-foyer-pet-error role="alert"></p></div>
+      <div class="modal-foot">
+        <button type="button" class="button button-quiet" data-foyer-close>Annuler</button>
+        <button type="submit" class="button button-primary">Enregistrer le suivi</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal modal-wide" data-foyer-inventory-dialog aria-labelledby="foyerInventoryTitle">
+    <form data-foyer-inventory-form novalidate>
+      <div class="modal-head"><div>
+        <span class="section-kicker">INVENTAIRE DU FOYER</span>
+        <h2 id="foyerInventoryTitle" data-foyer-inventory-title>Objet d'inventaire</h2>
+      </div><button type="button" class="icon-button" data-foyer-close aria-label="Fermer">×</button></div>
+      <div class="modal-body"><div class="form-grid">
+        <label class="field field-wide"><span>Objet</span><input name="label" required maxlength="200" placeholder="Ex. Canapé 3 places, lave-linge, vélo électrique…"></label>
+        <label class="field"><span>Catégorie</span><select name="category" data-foyer-category-select></select></label>
+        <label class="field"><span>Pièce</span><input name="room" maxlength="80"></label>
+        <label class="field"><span>Propriétaire</span><select name="owner_member_id" data-foyer-owner-select></select></label>
+        <label class="field"><span>Date d'achat</span><input name="purchase_date" type="date"></label>
+        <label class="field"><span>Prix d'achat (€)</span><input name="purchase_value" type="number" min="0" step="0.01"></label>
+        <label class="field"><span>Valeur actuelle estimée (€)</span><input name="current_value" type="number" min="0" step="0.01"></label>
+        <label class="field"><span>Numéro de série</span><input name="serial_number" maxlength="120"></label>
+        <label class="field"><span>Garantie jusqu'au</span><input name="warranty_until" type="date"></label>
+        <label class="field"><span>État</span><select name="condition" data-foyer-condition-select></select></label>
+        <label class="field"><span>Assuré</span><select name="insured"><option value="0">Non / inconnu</option><option value="1">Oui, couvert par une assurance</option></select></label>
+        <label class="field field-wide"><span>Notes</span><textarea name="notes" maxlength="1000" rows="2" placeholder="Ex. facture chez le vendeur, garantie prolongée…"></textarea></label>
+      </div><p class="form-error" data-foyer-inventory-error role="alert"></p></div>
+      <div class="modal-foot">
+        <button type="button" class="button button-quiet" data-foyer-close>Annuler</button>
+        <button type="submit" class="button button-primary">Enregistrer l'objet</button>
+      </div>
+    </form>
+  </dialog>
+</div>

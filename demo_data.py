@@ -25,11 +25,13 @@ import json
 import sqlite3
 from datetime import date, timedelta
 
-DEMO_SEED_VERSION = 13
+DEMO_SEED_VERSION = 14
 
 TABLES_TO_CLEAR = (
     "audit_log", "quality_ignored",
     "transversal_checklist_items", "transversal_alert_memory", "transversal_settings",
+    "foyer_shared_shares", "foyer_shared_expenses", "foyer_reimbursements",
+    "foyer_children", "foyer_pet_care", "foyer_inventory", "foyer_member_roles",
     "bank_import_items", "bank_import_batches", "bank_import_mappings",
     "categorization_rules", "allocations", "transactions",
     "account_balance_milestones", "recurring", "month_balances",
@@ -1853,6 +1855,104 @@ def seed_demo(conn: sqlite3.Connection, today: date | None = None) -> dict:
                 conn, household_id="demo", actor="camille.renard@example.be",
                 domain=domain, action=action, object_type=object_type,
                 object_label=label, before=before, after=after)
+    except Exception:
+        pass
+
+
+    # Foyer réel fictif (Lot 4) : rôles déclarés, dépenses partagées
+    # et remboursements (soldes non soldés, règlement proposé),
+    # garde et pension alimentaire, soins animaux, inventaire —
+    # lecture seule en démo, aucune donnée réelle.
+    try:
+        import foyer as _foyer
+        _foyer.init_schema(conn)
+        for _member, _role, _presence, _mode, _amount, _percent in (
+            (camille, "gestionnaire", "resident", "parts_egales", 0, 0),
+            (thomas, "contributeur", "resident", "parts_egales", 0, 0),
+            (lea, "enfant", "garde_alternee", "aucune", 0, 0),
+            (hugo, "enfant", "resident", "aucune", 0, 0),
+        ):
+            _foyer.upsert_role(conn, "demo", {
+                "member_id": _member, "role": _role,
+                "presence": _presence, "participation_mode": _mode,
+                "participation_amount": _amount,
+                "participation_percent": _percent,
+                "notes": "Rôle fictif de démonstration."})
+        _courses = _foyer.save_expense(conn, "demo", {
+            "label": "Courses du samedi (fictif)",
+            "date": (today - timedelta(days=6)).isoformat(),
+            "amount": 96.40, "payer_member_id": camille,
+            "category": "Courses", "split_mode": "egal",
+            "participants": [{"member_id": camille},
+                             {"member_id": thomas}],
+            "notes": "Donnée fictive de démonstration."})
+        _foyer.save_expense(conn, "demo", {
+            "label": "Frais de garde partagés (fictif)",
+            "date": (today - timedelta(days=12)).isoformat(),
+            "amount": 180.00, "payer_member_id": thomas,
+            "category": "Enfants", "split_mode": "pourcentage",
+            "participants": [
+                {"member_id": camille, "percent": 50},
+                {"name": "Autre parent (fictif)", "percent": 50}],
+            "notes": "Tiers fictif : l'autre parent partage les frais."})
+        _foyer.save_reimbursement(conn, "demo", {
+            "from_member_id": thomas, "to_member_id": camille,
+            "date": (today - timedelta(days=3)).isoformat(),
+            "amount": 20.00, "method": "Virement",
+            "expense_id": _courses["id"],
+            "notes": "Remboursement partiel fictif."})
+        _foyer.save_child(conn, "demo", {
+            "member_id": lea, "name": "Léa",
+            "school": "Collège fictif des Tilleuls",
+            "garde_mode": "alternee", "garde_rythme": "semaines_paires",
+            "other_parent_name": "Autre parent (fictif)",
+            "pension_direction": "recue", "pension_amount": 150.00,
+            "pension_day": 5,
+            "frais_partages": "Frais extraordinaires partagés 50/50 "
+                              "(fictif).",
+            "next_review_date": (today + timedelta(days=45)).isoformat(),
+            "notes": "Fiche fictive de démonstration."})
+        _foyer.save_child(conn, "demo", {
+            "member_id": hugo, "name": "Hugo",
+            "school": "École fictive du Centre",
+            "garde_mode": "principale", "garde_rythme": "",
+            "pension_direction": "aucune",
+            "notes": "Fiche fictive de démonstration."})
+        for _pet_name, _vet, _chip, _vaccin, _rdv in (
+            ("Nala", "Clinique fictive des Tilleuls", "356097001234567",
+             today + timedelta(days=24), today + timedelta(days=24)),
+            ("Pixel", "Clinique fictive des Tilleuls", "356097007654321",
+             today + timedelta(days=52), today + timedelta(days=10)),
+        ):
+            _pet = conn.execute(
+                "SELECT id FROM household_pets WHERE name=?",
+                (_pet_name,)).fetchone()
+            if _pet:
+                _foyer.save_pet_care(conn, "demo", _pet[0], {
+                    "vet_name": _vet, "chip_number": _chip,
+                    "sterilized": True,
+                    "next_vaccine_date": _vaccin.isoformat(),
+                    "next_vet_date": _rdv.isoformat(),
+                    "food_notes": "Alimentation fictive de démonstration.",
+                    "notes": "Suivi fictif."})
+        for _label, _cat, _room, _owner, _buy, _value, _warranty in (
+            ("Canapé 3 places (fictif)", "Mobilier", "Salon", None,
+             1299.00, 700.00, ""),
+            ("Lave-linge (fictif)", "Électroménager", "Buanderie", None,
+             649.00, 420.00, (today + timedelta(days=38)).isoformat()),
+            ("Vélo électrique (fictif)", "Sport & loisirs", "Garage",
+             thomas, 1899.00, 1250.00,
+             (today + timedelta(days=120)).isoformat()),
+            ("Ordinateur portable (fictif)", "Informatique & hi-fi",
+             "Bureau", camille, 1149.00, 650.00, ""),
+        ):
+            _foyer.save_inventory(conn, "demo", {
+                "label": _label, "category": _cat, "room": _room,
+                "owner_member_id": _owner,
+                "purchase_value": _buy, "current_value": _value,
+                "warranty_until": _warranty, "insured": True,
+                "condition": "Bon état",
+                "notes": "Objet fictif de démonstration."})
     except Exception:
         pass
 

@@ -46,6 +46,7 @@ ALLOWED_MODULES = {
     "milow": "plugins.milow",
     "entretien": "plugins.entretien",
     "pilotage": "plugins.pilotage",
+    "foyer": "plugins.foyer",
 }
 
 

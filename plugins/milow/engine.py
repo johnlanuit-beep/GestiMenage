@@ -608,13 +608,23 @@ class LocalDeterministicProvider:
                 "vos recettes et dépenses d'un mois ou d'une année, "
                 "vos dépenses par catégorie, votre plus grosse "
                 "dépense, vos emprunts en cours, l'avancement de vos "
-                "projets et un résumé d'ensemble. Si un module "
+                "projets, qui doit quoi dans les dépenses partagées, "
+                "la garde et la pension alimentaire, les soins des "
+                "animaux, l'inventaire et les rôles du foyer réel, "
+                "et un résumé d'ensemble. Si un module "
                 "(pension, fiscal, voyages…) est activé, je peux "
                 "aussi en résumer l'essentiel. Quand un lien n'est "
                 "que déductible, je le présente comme une déduction "
                 "à confirmer, jamais comme un fait. Je reste en "
                 "lecture seule et je cite toujours ma source.",
             )
+
+        # -- foyer réel (Lot 4) : avant le relationnel et les emprunts,
+        # « qui doit quoi » et « remboursements entre membres » ne sont
+        # ni une question de lien ni un crédit.
+        foyer_answer = self._foyer(q, tools)
+        if foyer_answer is not None:
+            return foyer_answer
 
         # -- conversation et questions relationnelles -----------------
         # Avant le dialogue identité/mémoire pour « X est mon épouse »
@@ -885,6 +895,178 @@ class LocalDeterministicProvider:
         )
 
     # -- conversation et relations familiales -------------------------
+    def _foyer(self, q, tools):
+        """Foyer réel (Lot 4) : lecture seule, sources citées.
+
+        Ne répond que si le plugin est actif pour le foyer ; sinon le
+        dit et indique où l'activer, sans inventer de chiffres.
+        """
+        triggers = (
+            "qui doit quoi", "doit quoi", "depenses partagees",
+            "depense partagee", "remboursement entre", "remboursements entre",
+            "soldes entre", "solde entre", "reglement propose",
+            "pension alimentaire", "garde alternee", "rythme de garde",
+            "inventaire", "garanties des objets", "vaccin",
+            "veterinaire", "roles du foyer", "droits des membres",
+            "foyer reel", "participation aux charges",
+        )
+        if not any(w in q for w in triggers):
+            return None
+        foyer = (tools.data.get("modules") or {}).get("foyer")
+        if foyer is None:
+            return _answer(
+                "foyer",
+                "Le module Foyer réel n'est pas activé pour ce foyer : "
+                "je ne peux donc pas répondre sur les dépenses "
+                "partagées, la garde, les soins des animaux ou "
+                "l'inventaire. Activez-le dans Paramètres > Plugins, "
+                "encodez-y vos données, et je répondrai chiffres à "
+                "l'appui.",
+                links=[{"label": "Ouvrir les paramètres",
+                        "href": "#parametres"}],
+                sources=["Source : activation des plugins du foyer."],
+            )
+        link = [{"label": "Ouvrir Foyer réel", "href": "#module/foyer"}]
+        if any(w in q for w in ("pension alimentaire", "garde")):
+            children = foyer.get("children") or []
+            if not children:
+                return _answer(
+                    "foyer_garde",
+                    "Aucune fiche enfant n'est encodée dans Foyer réel : "
+                    "ni rythme de garde, ni pension alimentaire à "
+                    "suivre pour l'instant.",
+                    links=link,
+                    sources=["Source : fiches enfants du module "
+                             "Foyer réel."])
+            rows = [[
+                c.get("name") or "",
+                c.get("garde_label") or "—",
+                c.get("rythme_label") or "—",
+                (money(c.get("pension_amount"))
+                 + (" reçue" if c.get("pension_direction") == "recue"
+                    else " versée")
+                 + f", le {c.get('pension_day')}")
+                if c.get("pension_direction") in ("recue", "versee")
+                else "—",
+                c.get("next_review_date") or "—",
+            ] for c in children]
+            return _answer(
+                "foyer_garde",
+                f"{len(children)} fiche(s) enfant dans Foyer réel. "
+                "Rythmes et pensions sont informatifs : je constate, "
+                "je n'arbitre pas.",
+                table={"columns": ["Enfant", "Garde", "Rythme",
+                                   "Pension alimentaire", "Révision"],
+                       "rows": rows},
+                links=link,
+                sources=["Source : fiches enfants et garde du module "
+                         "Foyer réel, telles qu'encodées."])
+        if any(w in q for w in ("vaccin", "veterinaire", "animal",
+                                "animaux")):
+            pets = foyer.get("pets") or []
+            if not pets:
+                return _answer(
+                    "foyer_animaux",
+                    "Aucun animal n'est encodé dans le foyer : "
+                    "ajoutez-les dans Mon ménage, leur suivi de soins "
+                    "vivra dans Foyer réel.",
+                    links=link,
+                    sources=["Source : animaux du foyer et suivi de "
+                             "soins Foyer réel."])
+            rows = [[p.get("name") or "", p.get("species") or "—",
+                     p.get("vet_name") or "—",
+                     p.get("next_vaccine_date") or "—",
+                     p.get("next_vet_date") or "—"] for p in pets]
+            return _answer(
+                "foyer_animaux",
+                f"{len(pets)} animal(aux) suivi(s) dans le foyer.",
+                table={"columns": ["Animal", "Espèce", "Vétérinaire",
+                                   "Prochain vaccin",
+                                   "Prochain rendez-vous"],
+                       "rows": rows},
+                links=link,
+                sources=["Source : fiches animaux du foyer et suivi "
+                         "de soins du module Foyer réel."])
+        if "inventaire" in q or "garanties des objets" in q:
+            inv = foyer.get("inventory") or {}
+            rows = [[c.get("category") or "", str(c.get("count") or 0),
+                     money(c.get("current_value"))]
+                    for c in inv.get("by_category") or []]
+            return _answer(
+                "foyer_inventaire",
+                f"L'inventaire du foyer compte {inv.get('count') or 0} "
+                f"objet(s), pour une valeur actuelle estimée de "
+                f"{money(inv.get('current_total'))} "
+                f"({inv.get('insured_count') or 0} assuré(s)).",
+                table={"columns": ["Catégorie", "Objets",
+                                   "Valeur estimée"], "rows": rows}
+                if rows else None,
+                links=link,
+                sources=[inv.get("formula") or
+                         "Source : inventaire du module Foyer réel."])
+        if any(w in q for w in ("roles du foyer", "droits des membres",
+                                "participation aux charges")):
+            members = foyer.get("members") or []
+            rows = [[m.get("name") or "", m.get("role_label") or "—",
+                     m.get("presence_label") or "—",
+                     m.get("participation_label") or "—",
+                     "déclaré" if m.get("declared") else "proposé"]
+                    for m in members]
+            return _answer(
+                "foyer_roles",
+                "Rôles, présences et participations tels que déclarés "
+                "dans Foyer réel. Un rôle « proposé » n'a pas encore "
+                "été tranché par le gestionnaire.",
+                table={"columns": ["Membre", "Rôle", "Présence",
+                                   "Participation", "État"],
+                       "rows": rows},
+                links=link,
+                sources=["Source : membres du foyer et rôles déclarés "
+                         "dans le module Foyer réel."])
+        # Par défaut : qui doit quoi.
+        persons = foyer.get("persons") or []
+        open_persons = [p for p in persons
+                        if abs(float(p.get("balance") or 0)) >= 0.01]
+        if not persons:
+            return _answer(
+                "foyer_soldes",
+                "Aucune dépense partagée n'est encodée dans Foyer "
+                "réel : personne ne doit rien à personne pour "
+                "l'instant, du moins dans l'outil.",
+                links=link,
+                sources=["Source : dépenses partagées et "
+                         "remboursements du module Foyer réel."])
+        if not open_persons:
+            return _answer(
+                "foyer_soldes",
+                "Tout le monde est à jour : les soldes des dépenses "
+                "partagées sont à 0 € pour chaque membre et tiers.",
+                links=link,
+                sources=[foyer.get("formula") or
+                         "Source : module Foyer réel."])
+        rows = [[p.get("name") or ""
+                 + (" (tiers)" if p.get("is_tiers") else ""),
+                 money(p.get("advanced")), money(p.get("owed")),
+                 money(p.get("balance")),
+                 "on lui doit" if float(p.get("balance") or 0) > 0
+                 else "il/elle doit"] for p in open_persons]
+        settlements = foyer.get("settlements") or []
+        proposal = ""
+        if settlements:
+            proposal = " Règlement proposé en un minimum de " \
+                "virements : " + " ; ".join(
+                    f"{s.get('from_name')} → {s.get('to_name')} : "
+                    f"{money(s.get('amount'))}" for s in settlements) + "."
+        return _answer(
+            "foyer_soldes",
+            "Voici qui doit quoi dans les dépenses partagées."
+            + proposal,
+            table={"columns": ["Personne", "Avancé", "Parts dues",
+                               "Solde", "Sens"], "rows": rows},
+            links=link,
+            sources=[foyer.get("formula") or
+                     "Source : module Foyer réel."])
+
     def _relational(self, question, q, tools, data, period,
                     period_label, period_source):
         """Questions naturelles sur le foyer et ses liens, ou None.

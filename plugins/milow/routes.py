@@ -24,7 +24,7 @@ MODULE_ID = "milow"
 
 # Modules que Milow peut résumer s'ils sont activés pour le foyer.
 SUMMARY_MODULES = ("pension", "fiscal", "vacances", "loisirs",
-                   "protection", "sante")
+                   "protection", "sante", "foyer")
 
 DEMO_MEMORIES = [
     {"id": 0, "text": "je préfère les tableaux (souvenir fictif de démonstration)",
@@ -240,6 +240,46 @@ def _module_summaries(db, household_id, enabled):
             ] if practitioners else [],
             "table": None,
         }
+    if "foyer" in enabled:
+        # Foyer réel (Lot 4) : soldes partagés, garde, soins animaux,
+        # inventaire, rôles — lecture seule, sources citées par Milow.
+        try:
+            import foyer as _foyer
+            _foyer.init_schema(db)
+            soldes = _foyer.balances(db, household_id)
+            summaries["foyer"] = {
+                "persons": [
+                    {k: p[k] for k in ("name", "is_tiers", "advanced",
+                                       "owed", "reimbursed_out",
+                                       "reimbursed_in", "balance")}
+                    for p in soldes["persons"]],
+                "settlements": soldes["settlements"],
+                "formula": soldes["formula"],
+                "members": [
+                    {k: m[k] for k in ("name", "role_label",
+                                       "presence_label",
+                                       "participation_label", "declared")}
+                    for m in _foyer.list_members(db, household_id)],
+                "children": [
+                    {k: c[k] for k in ("name", "garde_label",
+                                       "rythme_label", "other_parent_name",
+                                       "pension_direction",
+                                       "pension_amount", "pension_day",
+                                       "next_review_date")}
+                    for c in _foyer.list_children(db, household_id)],
+                "pets": [
+                    {"name": p["name"], "species": p["species"],
+                     "vet_name": p["care"]["vet_name"],
+                     "next_vaccine_date": p["care"]["next_vaccine_date"],
+                     "next_vet_date": p["care"]["next_vet_date"]}
+                    for p in _foyer.list_pets(db, household_id)],
+                "inventory": _foyer.inventory_totals(
+                    _foyer.list_inventory(db, household_id)),
+                "lines": [],
+                "table": None,
+            }
+        except Exception:
+            summaries["foyer"] = {"lines": [], "table": None}
     return summaries
 
 
