@@ -16622,6 +16622,340 @@ def _module_assistant_context(db: sqlite3.Connection) -> dict:
 
 
 
+# ---------------------------------------------------------------------------
+# Écriture confirmée Milow (§7.7 audit) : services du cœur.
+#
+# Milow ne prépare que des propositions structurées du périmètre sûr
+# v1 (opération simple, plan d'entretien fait, note ou échéance).
+# L'écriture, après confirmation explicite sur la carte, passe par
+# ces services — mêmes validations que l'interface (compte des
+# opérations, catégories fermées par sens, pivot et statut « à
+# valider », plans et checklist des modules activés) — jamais par
+# une écriture directe du plugin dans les tables du cœur. Chaque
+# écriture et chaque annulation est journalisée dans le journal
+# d'audit du Lot 1, origine « milow », dans la même transaction.
+# Jamais de suppression d'une donnée existante, jamais de
+# modification de solde, jamais de transfert : hors périmètre v1.
+# L'annulation ne retire que l'enregistrement créé par la
+# proposition confirmée, s'il est inchangé depuis.
+# ---------------------------------------------------------------------------
+
+_MILOW_PLAN_MODULES = ("entretien_maison", "entretien_vehicule",
+                       "jardin", "appareils")
+
+
+def _module_assistant_write_options(db: sqlite3.Connection) -> dict:
+    """Options de proposition pour Milow, modules activés seulement."""
+    household_id = _module_household_id()
+    members = [dict(row) for row in db.execute(
+        "SELECT id, name FROM members WHERE active = 1 "
+        "ORDER BY position, name LIMIT 100").fetchall()]
+    accounts = [
+        {"id": account["id"], "name": account["name"],
+         "member_name": account.get("member_name") or ""}
+        for account in _transaction_accounts(db)]
+    plans = []
+    try:
+        import plans_entretien as _plans
+        _plans.init_schema(db)
+        for module_id in _MILOW_PLAN_MODULES:
+            if not _module_enabled(db, module_id):
+                continue
+            for plan in _plans.list_items(
+                    db, household_id, module_id, "plans"):
+                if not plan.get("active", 1):
+                    continue
+                plans.append({
+                    "id": plan["id"], "module_id": module_id,
+                    "module_label": _plans.LABELS[module_id],
+                    "label": plan.get("label") or "",
+                    "target": plan.get("target") or "",
+                    "provider": plan.get("provider") or "",
+                    "estimated_cost": round(
+                        float(plan.get("estimated_cost") or 0), 2),
+                })
+    except Exception:
+        plans = []
+    recent = [dict(row) for row in db.execute(
+        "SELECT date, kind, label, amount FROM transactions "
+        "WHERE date >= date('now', '-62 days') "
+        "ORDER BY date DESC, id DESC LIMIT 300").fetchall()]
+    return {
+        "categories": _operation_categories(db),
+        "accounts": accounts,
+        "default_account_id": _default_transaction_account_id(db),
+        "members": members,
+        "plans": plans,
+        "pilotage_enabled": _module_enabled(db, "pilotage"),
+        "pivot_day": _pivot_day(db),
+        "recent_operations": recent,
+    }
+
+
+def _milow_write_date(value: object, label: str = "date") -> str:
+    text = clean_text(value, 10)
+    try:
+        parsed = datetime.strptime(text, "%Y-%m-%d").date()
+    except ValueError:
+        raise ValueError(f"La {label} n'est pas valide.")
+    if not 1900 <= parsed.year <= 2200:
+        raise ValueError(f"La {label} n'est pas valide.")
+    return parsed.isoformat()
+
+
+def _module_assistant_apply_write(db: sqlite3.Connection,
+                                  write: dict) -> dict:
+    """Applique une proposition confirmée, journalisée, annulable.
+
+    Lève ValueError avec un message présentable si la proposition
+    corrigée sur la carte sort du périmètre ou des validations de
+    l'interface. Ne committe pas : l'appelant committe proposition
+    et écriture ensemble.
+    """
+    if _demo_mode():
+        raise ValueError(
+            "Mode démo : aucune écriture réelle n'est enregistrée.")
+    write = dict(write or {})
+    write_type = write.get("type")
+    household_id = _module_household_id()
+    proposal_id = write.get("proposal_id")
+
+    if write_type == "operation":
+        kind = write.get("kind")
+        if kind not in ("income", "expense"):
+            raise ValueError(
+                "Milow ne prépare que des recettes et dépenses "
+                "simples, jamais de transfert.")
+        label = clean_text(write.get("label"))
+        if not label:
+            raise ValueError("Donnez un libellé à l'opération.")
+        try:
+            amount = round(abs(float(write.get("amount"))), 2)
+        except (TypeError, ValueError):
+            raise ValueError("Le montant n'est pas valide.")
+        if not 0 < amount < 100_000_000:
+            raise ValueError("Le montant n'est pas valide.")
+        date_value = _milow_write_date(write.get("date"))
+        category = clean_text(write.get("category")) or "À classer"
+        known = _operation_categories(db).get(kind) or []
+        if category != "À classer" and category not in known:
+            raise ValueError(
+                f"La catégorie « {category} » n'existe pas pour "
+                f"les {'dépenses' if kind == 'expense' else 'recettes'} "
+                f"de ce foyer : choisissez-en une de la liste.")
+        member = clean_text(write.get("member"))
+        if member:
+            names = {row["name"] for row in db.execute(
+                "SELECT name FROM members WHERE active = 1")}
+            if member not in names:
+                raise ValueError(
+                    "Le membre choisi n'est pas un membre actif "
+                    "du foyer.")
+        account_id = _resolve_transaction_account(
+            db, {"account_id": write.get("account_id")})
+        imputation_month = _imputation_month(
+            date_value, _pivot_day(db), False)
+        validated_value = _transaction_starts_pending(
+            db, imputation_month, 0)
+        cursor = db.execute(
+            "INSERT INTO transactions(date, kind, label, origin, "
+            "member, amount, notes, account_id, validated, "
+            "imputation_month, next_month) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+            (date_value, kind, label, clean_text(write.get("origin")),
+             member, amount, clean_text(write.get("notes"), 500),
+             account_id, validated_value, imputation_month))
+        db.execute(
+            "INSERT INTO allocations(transaction_id, category, amount) "
+            "VALUES(?, ?, ?)", (cursor.lastrowid, category, amount))
+        saved = db.execute(
+            "SELECT * FROM transactions WHERE id=?",
+            (cursor.lastrowid,)).fetchone()
+        _audit(db, "operations", "creation", "operation",
+               saved["id"], saved["label"],
+               after={**_audit_summary(saved, _TX_AUDIT_FIELDS),
+                      "allocations": [{"category": category,
+                                       "amount": amount}],
+                      "via": "milow", "proposal_id": proposal_id},
+               origin="milow")
+        account_name = ""
+        if account_id is not None:
+            row = db.execute(
+                "SELECT name FROM savings_accounts WHERE id=?",
+                (account_id,)).fetchone()
+            account_name = row["name"] if row else ""
+        return {"type": "operation", "id": saved["id"],
+                "label": label, "kind": kind, "amount": amount,
+                "date": date_value, "category": category,
+                "member": member, "account_id": account_id,
+                "account_name": account_name,
+                "imputation_month": imputation_month,
+                "validated": validated_value}
+
+    if write_type == "plan_fait":
+        module_id = clean_text(write.get("module_id"), 40)
+        if module_id not in _MILOW_PLAN_MODULES \
+                or not _module_enabled(db, module_id):
+            raise ValueError(
+                "Ce module d'entretien n'est pas activé pour ce "
+                "foyer : le plan ne peut pas être marqué fait.")
+        try:
+            plan_id = int(write.get("plan_id"))
+        except (TypeError, ValueError):
+            raise ValueError("Plan d'entretien introuvable.")
+        date_value = _milow_write_date(
+            write.get("date"), "date de réalisation")
+        try:
+            cost = round(abs(float(write.get("cost") or 0)), 2)
+        except (TypeError, ValueError):
+            raise ValueError("Le coût n'est pas valide.")
+        import plans_entretien as _plans
+        item = _plans.mark_done(db, household_id, module_id, plan_id, {
+            "date": date_value, "cost": cost,
+            "provider": clean_text(write.get("provider")),
+            "notes": clean_text(write.get("notes"), 500),
+        })
+        _audit(db, module_id, "creation", "realisations",
+               item["id"], item.get("plan_label") or "",
+               after={"plan_id": plan_id, "date": date_value,
+                      "cost": cost, "via": "milow",
+                      "proposal_id": proposal_id},
+               origin="milow")
+        return {"type": "plan_fait", "id": item["id"],
+                "module_id": module_id, "plan_id": plan_id,
+                "plan_label": item.get("plan_label") or
+                clean_text(write.get("plan_label")),
+                "date": date_value, "cost": cost}
+
+    if write_type == "note_echeance":
+        if not _module_enabled(db, "pilotage"):
+            raise ValueError(
+                "Le Pilotage n'est pas activé pour ce foyer : la "
+                "note ou l'échéance ne peut pas être ajoutée.")
+        title = clean_text(write.get("title"), 200)
+        if not title:
+            raise ValueError("Donnez un titre à la note.")
+        due_date = clean_text(write.get("due_date"), 10)
+        if due_date:
+            due_date = _milow_write_date(due_date, "échéance")
+        year, month = _current_period(db)
+        item = transversal.add_manual_item(
+            db, household_id, title,
+            clean_text(write.get("detail"), 500), due_date,
+            period_key=f"{year}-{month:02d}")
+        _audit(db, "pilotage", "creation", "checklist", item["id"],
+               item["title"],
+               after={"due_date": due_date, "via": "milow",
+                      "proposal_id": proposal_id},
+               origin="milow")
+        return {"type": "note_echeance", "id": item["id"],
+                "title": title, "due_date": due_date}
+
+    raise ValueError(
+        "Cette écriture est hors du périmètre confirmé de Milow "
+        "(opération simple, plan d'entretien fait, note ou échéance).")
+
+
+def _module_assistant_undo_write(db: sqlite3.Connection, write: dict,
+                                 result: dict) -> dict:
+    """Annule l'écriture créée par une proposition, tracée.
+
+    Ne retire que l'enregistrement créé par la proposition, et
+    seulement s'il est inchangé depuis (sinon, refus explicite :
+    la correction se fait dans l'écran concerné). Aucun solde de
+    compte n'est touché : les opérations simples n'en modifient
+    pas, seuls les transferts le font et ils sont hors périmètre.
+    """
+    if _demo_mode():
+        raise ValueError(
+            "Mode démo : aucune écriture réelle à annuler.")
+    write = dict(write or {})
+    result = dict(result or {})
+    household_id = _module_household_id()
+    proposal_id = write.get("proposal_id")
+    write_type = result.get("type") or write.get("type")
+
+    if write_type == "operation":
+        row = db.execute(
+            "SELECT * FROM transactions WHERE id=?",
+            (result.get("id"),)).fetchone()
+        if row is None:
+            raise ValueError("Opération déjà absente : rien à annuler.")
+        if _pointage_status(row) == "rapprochee":
+            raise ValueError(
+                "Opération rapprochée depuis : elle est incluse "
+                "dans un jalon de solde confirmé, l'annulation "
+                "se fait dans Comptes → Rapprochement.")
+        if row["kind"] != result.get("kind") \
+                or row["label"] != result.get("label") \
+                or round(float(row["amount"] or 0), 2) \
+                != round(float(result.get("amount") or 0), 2) \
+                or row["date"] != result.get("date"):
+            raise ValueError(
+                "L'opération a été modifiée depuis sa création "
+                "par Milow : annulez-la dans l'écran Opérations.")
+        before = _audit_summary(row, _TX_AUDIT_FIELDS)
+        db.execute("DELETE FROM allocations WHERE transaction_id=?",
+                   (row["id"],))
+        db.execute("DELETE FROM transactions WHERE id=?", (row["id"],))
+        _audit(db, "operations", "annulation", "operation",
+               row["id"], row["label"], before=before,
+               after={"via": "milow", "proposal_id": proposal_id},
+               origin="milow")
+        return {"type": "operation", "id": row["id"],
+                "label": row["label"]}
+
+    if write_type == "plan_fait":
+        module_id = clean_text(result.get("module_id"), 40)
+        if module_id not in _MILOW_PLAN_MODULES:
+            raise ValueError("Réalisation introuvable.")
+        table = f"{module_id}_realisations"
+        row = db.execute(
+            f"SELECT * FROM {table} WHERE id=? AND household_id=?",
+            (result.get("id"), household_id)).fetchone()
+        if row is None:
+            raise ValueError("Réalisation déjà absente : rien à annuler.")
+        if int(row["plan_id"] or 0) != int(result.get("plan_id") or 0) \
+                or row["date"] != result.get("date"):
+            raise ValueError(
+                "La réalisation a été modifiée depuis : corrigez-la "
+                "dans l'écran du plan.")
+        db.execute(
+            f"DELETE FROM {table} WHERE id=? AND household_id=?",
+            (row["id"], household_id))
+        _audit(db, module_id, "annulation", "realisations",
+               row["id"], result.get("plan_label") or "",
+               before={"plan_id": row["plan_id"], "date": row["date"],
+                       "cost": row["cost"]},
+               after={"via": "milow", "proposal_id": proposal_id},
+               origin="milow")
+        return {"type": "plan_fait", "id": row["id"],
+                "plan_label": result.get("plan_label") or ""}
+
+    if write_type == "note_echeance":
+        row = db.execute(
+            "SELECT * FROM transversal_checklist_items "
+            "WHERE id=? AND household_id=?",
+            (result.get("id"), household_id)).fetchone()
+        if row is None:
+            raise ValueError("Note déjà absente : rien à annuler.")
+        if not row["manual"] or row["title"] != result.get("title"):
+            raise ValueError(
+                "L'élément a été modifié depuis : gérez-le dans "
+                "le Pilotage.")
+        transversal.delete_manual_item(
+            db, household_id, int(result["id"]))
+        _audit(db, "pilotage", "annulation", "checklist",
+               result["id"], row["title"],
+               before={"due_date": row["due_date"]},
+               after={"via": "milow", "proposal_id": proposal_id},
+               origin="milow")
+        return {"type": "note_echeance", "id": result["id"],
+                "title": row["title"]}
+
+    raise ValueError("Annulation hors du périmètre confirmé de Milow.")
+
+
 # Modules internes en liste blanche (voir plugins/__init__.py et docs/MODULES.md).
 # Un module qui échoue à se charger est signalé et n'empêche pas le démarrage.
 plugins.register_modules(app, plugins.ModuleContext(
@@ -16648,6 +16982,9 @@ plugins.register_modules(app, plugins.ModuleContext(
     create_sante_history=_module_create_sante_history,
     list_pension_context=_module_pension_context,
     list_assistant_context=_module_assistant_context,
+    assistant_write_options=_module_assistant_write_options,
+    assistant_apply_write=_module_assistant_apply_write,
+    assistant_undo_write=_module_assistant_undo_write,
     current_user=_module_current_user,
     audit_log=_audit,
     documents_key_dir=lambda: _active_db_path().parent,

@@ -101,6 +101,14 @@ class ModuleContext:
     # Instantané lecture seule pour l'assistant Milow : membres,
     # comptes avec soldes, opérations ventilées, emprunts, pivot.
     list_assistant_context: Callable = lambda db: {}
+    # Écriture confirmée Milow (§7.7) : options de proposition,
+    # application après confirmation explicite et annulation tracée,
+    # par les services du cœur (mêmes validations que l'interface,
+    # journal d'audit origine « milow »). Périmètre sûr uniquement :
+    # opération simple, plan d'entretien fait, note ou échéance.
+    assistant_write_options: Callable = lambda db: {}
+    assistant_apply_write: Callable = None
+    assistant_undo_write: Callable = None
     # Utilisateur connecté (compte, méthode, rôle, libellé du foyer),
     # pour que l'assistant sache à qui il parle. Aucun secret exposé.
     current_user: Callable = lambda: {}
