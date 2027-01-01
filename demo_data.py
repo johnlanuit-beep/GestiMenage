@@ -25,9 +25,10 @@ import json
 import sqlite3
 from datetime import date, timedelta
 
-DEMO_SEED_VERSION = 10
+DEMO_SEED_VERSION = 11
 
 TABLES_TO_CLEAR = (
+    "audit_log", "quality_ignored",
     "bank_import_items", "bank_import_batches", "bank_import_mappings",
     "categorization_rules", "allocations", "transactions",
     "account_balance_milestones", "recurring", "month_balances",
@@ -1642,6 +1643,36 @@ def seed_demo(conn: sqlite3.Connection, today: date | None = None) -> dict:
                 label="Robinetterie — achat carte Visa", date="2026-06-12",
                 amount=349.90,
                 note="Achat carte hors opération courante (fictif).")
+    except Exception:
+        pass
+
+    # Journal d'audit fictif (Entretien du foyer) : qui, quand, quoi,
+    # avant/après résumé, sans secret ni numéro de compte complet.
+    try:
+        import maintenance as _maintenance
+        _maintenance.init_schema(conn)
+        for domain, action, object_type, label, before, after in (
+            ("operations", "creation", "operation", "Courses fictives",
+             None, {"amount": 86.40, "kind": "expense"}),
+            ("comptes", "modification", "compte", "Compte courant fictif",
+             {"balance": 2400.00}, {"balance": 2450.00}),
+            ("jalons", "confirmation", "jalon_solde", "Jalon de solde fictif",
+             {"confirmed": 0}, {"confirmed": 1, "reconciled_count": 12}),
+            ("imports", "creation", "lot_import", "extrait-fictif.csv",
+             None, {"counts": {"create": 18, "ignore": 2}}),
+            ("projets", "reouverture", "jalon_projet", "Devis cuisiniste",
+             {"closed": 1}, {"closed": 0, "note": "Réouverture fictive"}),
+            ("parametres", "modification", "parametres", "Paramètres du foyer",
+             {"pivot_day": 23}, {"pivot_day": 25}),
+            ("plugins", "activation", "plugin", "Entretien du foyer",
+             {"enabled": False}, {"enabled": True}),
+            ("export", "restauration_test", "export_foyer",
+             "Export actuel du foyer", None, {"ok": True, "gaps": []}),
+        ):
+            _maintenance.record(
+                conn, household_id="demo", actor="camille.renard@example.be",
+                domain=domain, action=action, object_type=object_type,
+                object_label=label, before=before, after=after)
     except Exception:
         pass
 

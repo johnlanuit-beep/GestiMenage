@@ -395,8 +395,9 @@ ouvert à la fois, cartes de vue d'ensemble et recherche d'un réglage :
   l'application, Palette de couleurs.
 - **Produit et budget** : Début du mois budgétaire (pivot), Natures
   d'opération, Gestion des lettres et documents location.
-- **Plugins** : activation par foyer des sept modules (Projets,
-  Voyages, Loisirs & activités, Protection, Santé, Fiscal, Pension).
+- **Plugins** : activation par foyer des modules (Projets,
+  Voyages, Loisirs & activités, Protection, Santé, Fiscal, Pension,
+  Milow, Entretien du foyer).
 - **Connexion et mail** : Configuration Email (SMTP), Connexion à
   l'application (Google OAuth et mot de passe de secours).
 - **Données et base** : Sauvegarde de la base de données
@@ -587,6 +588,65 @@ répondre à ses questions sur le périmètre du ménage.
 - Hors MVP, documenté : voix (bouton micro désactivé « Bientôt »),
   capture d'écran, écriture confirmée, vraie IA externe.
 
+## Plugin Entretien du foyer (module 0.1.0, Lot 1 finalisation)
+
+Maintenance applicative visible dans l'app (audit expert §8) :
+journal d'audit des changements (§8.3), export complet du foyer et
+restauration de test (§8.2), qualité des données v1 (§8.4, contrôles
+§6.4). Dernier volet du Lot 1 « Confiance dans les chiffres », après
+le pointage/jalons et l'import CSV bancaire.
+
+- **Noyau ou plugin ?** La journalisation et l'export sont du noyau
+  (`maintenance.py`, toujours actifs) : un foyer qui désactive le
+  plugin continue d'être journalisé et peut exporter via l'API du
+  cœur. Le plugin, activable par foyer et **actif par défaut**, porte
+  l'écran intégré `#module/entretien` (famille Foyer & Patrimoine) :
+  trois onglets Qualité des données, Journal des changements, Export
+  et restauration. Désactivé, l'écran et les constats disparaissent,
+  les données (journal, constats ignorés) restent en base.
+- **Journal d'audit** (`audit_log`, isolé par `household_id`) : qui
+  (compte connecté), quand (UTC), quoi, avant/après résumé, sur les
+  écritures sensibles — opérations (création, modification,
+  validation, pointage, suppression), comptes et jalons de solde
+  (confirmation, réouverture), imports et annulations de lots,
+  projets et jalons (dont réouvertures, via `context.audit_log`),
+  membres, paramètres, règles de catégorisation, activations de
+  plugins, export et restauration de test, constats ignorés.
+  Journalisé dans la même transaction que l'écriture. **Ajout seul** :
+  aucune route ne modifie ni ne supprime une entrée. Aucun secret,
+  mot de passe, jeton ni numéro de compte complet (masqué, 4
+  derniers chiffres). Consultation filtrée (période, domaine,
+  acteur, recherche) et export CSV.
+- **Export complet du foyer** : archive ZIP en formats ouverts —
+  `manifest.json` (versions application/cœur/schéma/plugins, date,
+  compteurs par domaine et par table, empreintes SHA-256),
+  `donnees/<domaine>.json`, `csv/<table>.csv`, `LISEZ-MOI.txt`.
+  Sans secrets : authentification, SMTP et sauvegardes exclus,
+  numéros de compte masqués. L'export est journalisé et **jamais
+  disponible en démo** (manifeste consultable sur données fictives).
+- **Restauration de test** : import de l'archive (actuelle ou
+  déposée) dans un foyer isolé en mémoire, schéma recopié, rapport
+  de contrôle compteurs manifeste vs restauré, écarts, intégrité et
+  clés étrangères. **Aucun écrasement de la production** : cet écran
+  ne propose pas de restauration de production (la restauration de
+  sauvegarde existante reste le parcours de reprise, avec copie de
+  sécurité préalable). Autorisée en démo car sans écriture.
+- **Qualité des données v1** : doublons probables d'opérations
+  (même compte/montant/libellé normalisé, dates à 3 jours près),
+  opérations orphelines ou sans compte/catégorie/membre, comptes
+  sans jalon depuis 60 jours, écarts de rapprochement non nuls
+  (formule du cœur réutilisée), épargne négative, fiches incomplètes
+  (membres, biens, comptes). Chaque constat : sévérité, explication,
+  lien vers l'écran de correction, **ignorer avec mémoire**
+  (`quality_ignored`, clé + empreinte des données : le constat ne
+  réapparaît que si les données changent). Aucune correction
+  automatique sans validation humaine.
+- **Démo** : journal fictif consultable, manifeste et restauration
+  de test sur données fictives, écritures refusées (lecture seule).
+- **Docker** : `maintenance.py` est un nouveau fichier racine
+  importé par `app.py`, ajouté aux lignes `COPY` du Dockerfile
+  (incident du 31/12 avec `bank_import.py`).
+
 ## Limites du prototype
 
 - Pas de répartition entre participants, documents, checklist ni rappels.
@@ -624,3 +684,21 @@ répondre à ses questions sur le périmètre du ménage.
    entre foyers, mode démo, parcours principal, fragment intégré sans
    page autonome et redirections des anciennes URL.
 5. Documenter le module ici et dans le journal des versions.
+
+
+## Santé / monitoring (Administration, Lot 1 maintenance)
+
+Page « Santé / monitoring » dans **Administration de l'installation**,
+réservée au super-admin (`GET /api/admin/sante`, rapport daté
+`GET /api/admin/sante/rapport.md`) : lignes de code par type et plus gros
+fichiers, routes/API par domaine, temps de réponse application mesurés côté
+serveur (médiane, p95, routes les plus lentes, fenêtre récente, agrégats en
+mémoire sans donnée personnelle, remis à zéro au redémarrage), taille des
+bases par espace et compteurs par table, versions app/cœur/plugins,
+démarrage du processus (dernier déploiement connu), erreurs 5xx récentes
+sans données sensibles, sauvegardes et dernier export journalisé, inventaire
+de code mort candidat (aucune suppression automatique : suppression seulement
+après preuve d'inutilisation et tests verts, par petits commits réversibles).
+Le temps réseau/NAS de bout en bout se mesure depuis le navigateur et n'est
+pas confondu avec le temps application. `monitoring.py` est copié dans
+l'image Docker.

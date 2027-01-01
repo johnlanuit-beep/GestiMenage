@@ -20,3 +20,4 @@ _*
 !plugins/fiscal/__init__.py
 !plugins/pension/__init__.py
 !plugins/milow/__init__.py
+!plugins/entretien/__init__.py

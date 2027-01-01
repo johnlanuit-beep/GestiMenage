@@ -30,6 +30,8 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import bank_import
+import maintenance
+import monitoring
 import marche
 import aide
 import courrier_pdf
@@ -648,6 +650,25 @@ def _tenant_router():
         g.tenant = cle
     else:
         g.tenant = None
+
+
+@app.before_request
+def _monitoring_start():
+    g.monitoring_started = time.monotonic()
+
+
+@app.after_request
+def _monitoring_record(response):
+    """Agrégats de temps de réponse pour la page Santé (super-admin).
+
+    Aucune donnée personnelle : route modèle, méthode, statut, durée.
+    """
+    started = getattr(g, "monitoring_started", None)
+    if started is not None and request.url_rule is not None:
+        monitoring.record_request(
+            request.url_rule.rule, request.method, response.status_code,
+            (time.monotonic() - started) * 1000)
+    return response
 
 
 def _migrate_transactions_transfer_kind(db: sqlite3.Connection) -> None:
@@ -1450,7 +1471,8 @@ def init_db() -> None:
             )""")
         db.execute("CREATE INDEX IF NOT EXISTS ix_milestones_account_date "
                    "ON account_balance_milestones(account_id, date, id)")
-        db.execute("CREATE INDEX IF NOT EXISTS ix_transactions_pointage "
+        db.execute("CREATE INDEX IF NOT EXISTS ix_transactions_pointage "
+
                    "ON transactions(pointage_status, account_id, date)")
         # Import bancaire CSV (Lot 1, §6.2/§6.3/§8.5) : lots annulables,
         # mapping mémorisé par compte, règles de catégorisation inspectables.
@@ -1545,6 +1567,10 @@ def init_db() -> None:
         if default_account_id is not None:
             db.execute("UPDATE transactions SET account_id=? WHERE account_id IS NULL", (default_account_id,))
             db.execute("UPDATE recurring SET account_id=? WHERE account_id IS NULL", (default_account_id,))
+        # Maintenance du foyer (Lot 1, §8.2/§8.3/§8.4) : journal d'audit
+        # en ajout seul et mémoire des constats qualité ignorés. Migration
+        # douce : tables nouvelles, aucune donnée existante modifiée.
+        maintenance.init_schema(db)
         # Modules internes : chaque module crée ses tables préfixées dans la
         # base du foyer. Un module en erreur est signalé, jamais bloquant.
         for erreur in plugins.init_schemas(db):
@@ -1554,6 +1580,61 @@ def init_db() -> None:
 
 def clean_text(value: object, limit: int = 160) -> str:
     return str(value or "").strip()[:limit]
+
+
+def _audit_actor() -> str:
+    """Acteur du journal : compte connecté, sinon « Gestionnaire ».
+
+    En démo, identité fictive. Aucun secret : seulement l'e-mail de
+    session quand il existe.
+    """
+    try:
+        identity = _module_current_user()
+    except Exception:
+        identity = {}
+    return str(identity.get("email") or "") or "Gestionnaire"
+
+
+def _audit(db: sqlite3.Connection, domain: str, action: str,
+           object_type: str = "", object_id: object = "",
+           object_label: str = "", before=None, after=None,
+           origin: str = "interface") -> None:
+    """Journalise une écriture sensible, dans la même transaction.
+
+    Noyau toujours actif (§8.3) : même si le plugin Entretien est
+    désactivé, l'écriture laisse sa trace. ``maintenance.sanitize``
+    retire secrets et masque les numéros de compte.
+    """
+    if _demo_mode():
+        return
+    maintenance.record(
+        db, household_id=_module_household_id(), actor=_audit_actor(),
+        domain=domain, action=action, object_type=object_type,
+        object_id=object_id, object_label=object_label,
+        before=before, after=after, origin=origin)
+
+
+def _audit_summary(row, fields: tuple = ()) -> dict | None:
+    """Résumé avant/après d'une ligne, champs sensibles exclus par sanitize."""
+    if row is None:
+        return None
+    item = dict(row)
+    if fields:
+        item = {key: item.get(key) for key in fields if key in item}
+    return item
+
+
+_TX_AUDIT_FIELDS = ("date", "kind", "label", "origin", "member", "amount",
+                    "account_id", "transfer_account_id", "validated",
+                    "imputation_month", "pointage_status")
+_ACCOUNT_AUDIT_FIELDS = ("name", "bank", "member_id", "account_type",
+                         "balance", "target", "invested", "account_number",
+                         "status", "operations_account",
+                         "default_operations_account", "active")
+_MILESTONE_AUDIT_FIELDS = ("account_id", "date", "bank_balance", "source",
+                           "note", "confirmed")
+_MEMBER_AUDIT_FIELDS = ("name", "active", "relationship", "dependent",
+                        "marital_status", "birth_date")
 
 
 def current_period() -> tuple[int, int]:
@@ -3042,11 +3123,18 @@ def set_month_opening():
     if abs(opening) > 1_000_000_000:
         return jsonify(error="Le solde de départ est trop élevé."), 400
     with connect_db() as db:
+        previous = db.execute(
+            "SELECT opening_balance FROM month_balances WHERE year=? AND month=?",
+            (year, month)).fetchone()
         db.execute(
             "INSERT INTO month_balances(year, month, opening_balance, updated_at) VALUES(?, ?, ?, CURRENT_TIMESTAMP) "
             "ON CONFLICT(year, month) DO UPDATE SET opening_balance=excluded.opening_balance, updated_at=CURRENT_TIMESTAMP",
             (year, month, opening),
         )
+        _audit(db, "comptes", "modification", "solde_ouverture",
+               f"{year}-{month:02d}", f"Montant sur compte {month:02d}/{year}",
+               before={"opening_balance": previous["opening_balance"] if previous else None},
+               after={"opening_balance": opening})
     return jsonify(year=year, month=month, opening_balance=opening, opening_recorded=True)
 
 
@@ -3164,6 +3252,8 @@ def create_transaction():
                 _apply_transfer_balances(db, from_account, to_account, amount, sign=1)
             saved = db.execute("SELECT * FROM transactions WHERE id=?", (cursor.lastrowid,)).fetchone()
             result = serialize_transaction(db, saved)
+            _audit(db, "operations", "creation", "operation", saved["id"],
+                   saved["label"], after=_audit_summary(saved, _TX_AUDIT_FIELDS))
         return jsonify(result), 201
     if kind not in ("income", "expense") or not label or not (-100000000 < amount < 100000000):
         return jsonify(error="Vérifiez le type, le libellé et le montant."), 400
@@ -3195,6 +3285,10 @@ def create_transaction():
         db.executemany("INSERT INTO allocations(transaction_id, category, amount) VALUES(?, ?, ?)", [(cursor.lastrowid, item["category"], item["amount"]) for item in normalized])
         saved = db.execute("SELECT * FROM transactions WHERE id=?", (cursor.lastrowid,)).fetchone()
         result = serialize_transaction(db, saved)
+        _audit(db, "operations", "creation", "operation", saved["id"],
+               saved["label"],
+               after={**_audit_summary(saved, _TX_AUDIT_FIELDS),
+                      "allocations": normalized})
     return jsonify(result), 201
 
 
@@ -3218,6 +3312,10 @@ def update_transaction_account(transaction_id: int):
         db.execute("UPDATE transactions SET account_id=? WHERE id=?", (account_id, transaction_id))
         saved = db.execute("SELECT * FROM transactions WHERE id=?", (transaction_id,)).fetchone()
         result = serialize_transaction(db, saved)
+        _audit(db, "operations", "modification", "operation", transaction_id,
+               saved["label"],
+               before={"account_id": row["account_id"]},
+               after={"account_id": account_id})
     return jsonify(result)
 
 
@@ -3239,6 +3337,7 @@ def update_transaction(transaction_id: int):
         existing = db.execute("SELECT * FROM transactions WHERE id=?", (transaction_id,)).fetchone()
         if existing is None:
             return jsonify(error="Opération introuvable."), 404
+        _before_tx = _audit_summary(existing, _TX_AUDIT_FIELDS)
         if _pointage_status(existing) == "rapprochee":
             return jsonify(error="Opération rapprochée : elle est incluse dans un jalon de solde confirmé. Rouvrez d’abord ce jalon (Comptes → Rapprochement) pour la modifier."), 409
         next_month = _flag(data.get("next_month")) if "next_month" in data else int(existing["next_month"] or 0)
@@ -3302,6 +3401,9 @@ def update_transaction(transaction_id: int):
             )
             saved = db.execute("SELECT * FROM transactions WHERE id=?", (transaction_id,)).fetchone()
             result = serialize_transaction(db, saved)
+        _audit(db, "operations", "modification", "operation", transaction_id,
+               saved["label"], before=_before_tx,
+               after=_audit_summary(saved, _TX_AUDIT_FIELDS))
     return jsonify(result)
 
 
@@ -3319,6 +3421,10 @@ def validate_transaction(transaction_id: int):
             _apply_transfer_balances(db, row["account_id"], row["transfer_account_id"], row["amount"], sign=1)
         saved = db.execute("SELECT * FROM transactions WHERE id=?", (transaction_id,)).fetchone()
         result = serialize_transaction(db, saved)
+        if was_pending:
+            _audit(db, "operations", "validation", "operation", transaction_id,
+                   saved["label"], before={"validated": 0},
+                   after={"validated": 1})
     return jsonify(result)
 
 
@@ -3326,7 +3432,7 @@ def validate_transaction(transaction_id: int):
 def delete_transaction(transaction_id: int):
     with connect_db() as db:
         row = db.execute(
-            "SELECT kind, account_id, transfer_account_id, amount, validated, pointage_status FROM transactions WHERE id=?",
+            "SELECT * FROM transactions WHERE id=?",
             (transaction_id,),
         ).fetchone()
         if row is not None and _pointage_status(row) == "rapprochee":
@@ -3335,6 +3441,10 @@ def delete_transaction(transaction_id: int):
             # Supprimer un transfert rend le montant au compte source et le retire au destinataire.
             _apply_transfer_balances(db, row["account_id"], row["transfer_account_id"], row["amount"], sign=-1)
         cursor = db.execute("DELETE FROM transactions WHERE id=?", (transaction_id,))
+        if cursor.rowcount and row is not None:
+            _audit(db, "operations", "suppression", "operation", transaction_id,
+                   row["label"],
+                   before=_audit_summary(row, _TX_AUDIT_FIELDS))
     if not cursor.rowcount:
         return jsonify(error="Opération introuvable."), 404
     return jsonify(ok=True)
@@ -4916,6 +5026,8 @@ def create_member():
             member_id = cursor.lastrowid
             row = db.execute("SELECT * FROM members WHERE id=?", (member_id,)).fetchone()
             record = _member_record(db, row)
+            _audit(db, "membres", "creation", "membre", member_id, row["name"],
+                   after=_audit_summary(row, _MEMBER_AUDIT_FIELDS))
     except sqlite3.IntegrityError:
         return jsonify(error="Ce membre existe déjà."), 409
     return jsonify(record), 201
@@ -4931,7 +5043,7 @@ def update_member(member_id: int):
     assignments = ", ".join(f"{column}=?" for column in MEMBERS_BASE_COLUMNS)
     try:
         with connect_db() as db:
-            previous = db.execute("SELECT name FROM members WHERE id=? AND active=1", (member_id,)).fetchone()
+            previous = db.execute("SELECT * FROM members WHERE id=? AND active=1", (member_id,)).fetchone()
             cursor = db.execute(
                 f"UPDATE members SET {assignments} WHERE id=? AND active=1",
                 (*(fields[column] for column in MEMBERS_BASE_COLUMNS), member_id),
@@ -4942,6 +5054,11 @@ def update_member(member_id: int):
                 db.execute("UPDATE recurring SET member=? WHERE member=?", (fields["name"], previous["name"]))
             row = db.execute("SELECT * FROM members WHERE id=?", (member_id,)).fetchone() if updated else None
             record = _member_record(db, row) if row is not None else None
+            if updated and row is not None:
+                _audit(db, "membres", "modification", "membre", member_id,
+                       row["name"],
+                       before=_audit_summary(previous, _MEMBER_AUDIT_FIELDS),
+                       after=_audit_summary(row, _MEMBER_AUDIT_FIELDS))
     except sqlite3.IntegrityError:
         return jsonify(error="Un membre porte déjà ce nom."), 409
     if not updated:
@@ -5127,6 +5244,8 @@ def delete_member(member_id: int):
                 (date.today().isoformat(), f"Archivage — {member_name}", member_id, member_name,
                  "Membre retiré du foyer depuis la liste des membres."),
             )
+            _audit(db, "membres", "suppression", "membre", member_id,
+                   member_name, before={"active": 1}, after={"active": 0})
     if not archived:
         return jsonify(error="Membre introuvable."), 404
     return jsonify(ok=True)
@@ -6244,6 +6363,10 @@ def member_departure(member_id: int):
         )
         member = db.execute("SELECT * FROM members WHERE id=?", (member_id,)).fetchone()
         record = _member_record(db, member)
+        _audit(db, "membres", "modification", "membre", member_id, row["name"],
+               before=_audit_summary(row, _MEMBER_AUDIT_FIELDS),
+               after={"active": 0, "departure_kind": kind,
+                      "departed_at": date_value})
         event = next((item for item in _household_event_rows(db) if item["id"] == cursor.lastrowid), None)
     return jsonify({"member": record, "event": event, "ok": True})
 
@@ -6310,6 +6433,9 @@ def set_operations_accounts():
             default_id = _preferred_operations_account_id(db, ids)
         if default_id is not None:
             db.execute("UPDATE savings_accounts SET default_operations_account=1 WHERE id=?", (default_id,))
+        _audit(db, "comptes", "modification", "comptes_operations", "",
+               "Comptes des opérations",
+               after={"ids": ids, "default_id": default_id})
     return jsonify(ok=True, ids=ids, default_id=default_id)
 
 
@@ -6656,6 +6782,8 @@ def create_savings():
         )
         _normalize_default_operations_account(db)
         row = db.execute("SELECT * FROM savings_accounts WHERE id=?", (cursor.lastrowid,)).fetchone()
+        _audit(db, "comptes", "creation", "compte", row["id"], row["name"],
+               after=_audit_summary(row, _ACCOUNT_AUDIT_FIELDS))
     return jsonify(dict(row)), 201
 
 
@@ -6690,7 +6818,7 @@ def update_savings(savings_id: int):
             return jsonify(error=owner_error), 400
         assignments = ", ".join(f"{column}=?" for column in SAVINGS_COLUMNS)
         previous = db.execute(
-            "SELECT member_id FROM savings_accounts WHERE id=? AND active=1", (savings_id,)
+            "SELECT * FROM savings_accounts WHERE id=? AND active=1", (savings_id,)
         ).fetchone()
         position_clause = ""
         position_values: tuple = ()
@@ -6706,6 +6834,11 @@ def update_savings(savings_id: int):
         if updated:
             _normalize_default_operations_account(db)
         row = db.execute("SELECT * FROM savings_accounts WHERE id=?", (savings_id,)).fetchone() if updated else None
+        if updated and row is not None:
+            _audit(db, "comptes", "modification", "compte", savings_id,
+                   row["name"],
+                   before=_audit_summary(previous, _ACCOUNT_AUDIT_FIELDS),
+                   after=_audit_summary(row, _ACCOUNT_AUDIT_FIELDS))
     if not updated:
         return jsonify(error="Compte d’épargne introuvable."), 404
     return jsonify(dict(row))
@@ -6714,10 +6847,17 @@ def update_savings(savings_id: int):
 @app.delete("/api/savings/<int:savings_id>")
 def delete_savings(savings_id: int):
     with connect_db() as db:
+        previous = db.execute(
+            "SELECT * FROM savings_accounts WHERE id=? AND active=1", (savings_id,)
+        ).fetchone()
         cursor = db.execute("UPDATE savings_accounts SET active=0 WHERE id=? AND active=1", (savings_id,))
         deleted = cursor.rowcount
         if deleted:
             _normalize_default_operations_account(db)
+            _audit(db, "comptes", "suppression", "compte", savings_id,
+                   previous["name"] if previous else "",
+                   before=_audit_summary(previous, _ACCOUNT_AUDIT_FIELDS),
+                   after={"active": 0})
     if not deleted:
         return jsonify(error="Compte d’épargne introuvable."), 404
     return jsonify(ok=True)
@@ -6756,6 +6896,9 @@ def sync_savings_balance(savings_id: int):
         closing = round(opening + balance, 2)
         previous_balance = round(float(account["balance"] or 0), 2)
         db.execute("UPDATE savings_accounts SET balance=? WHERE id=?", (closing, savings_id))
+        _audit(db, "comptes", "synchronisation", "compte", savings_id,
+               account["name"], before={"balance": previous_balance},
+               after={"balance": closing})
         db.commit()
         row = db.execute("SELECT * FROM savings_accounts WHERE id=?", (savings_id,)).fetchone()
     return jsonify({
@@ -7068,6 +7211,10 @@ def transaction_pointage(transaction_id: int):
             return jsonify(error=error), 409
         saved = db.execute("SELECT * FROM transactions WHERE id=?", (transaction_id,)).fetchone()
         result = serialize_transaction(db, saved)
+        _audit(db, "operations", "pointage", "operation", transaction_id,
+               saved["label"],
+               before={"pointage_status": _pointage_status(row)},
+               after={"pointage_status": _pointage_status(saved)})
     return jsonify(result)
 
 
@@ -7101,6 +7248,10 @@ def transactions_pointage_batch():
                 continue
             saved = db.execute("SELECT * FROM transactions WHERE id=?", (transaction_id,)).fetchone()
             updated.append(serialize_transaction(db, saved))
+            _audit(db, "operations", "pointage", "operation", transaction_id,
+                   saved["label"],
+                   before={"pointage_status": _pointage_status(row)},
+                   after={"pointage_status": _pointage_status(saved)})
     return jsonify({"ok": True, "action": action, "updated": updated,
                     "updated_count": len(updated), "skipped": skipped})
 
@@ -7180,6 +7331,11 @@ def create_milestone(savings_id: int):
             milestone = db.execute(
                 "SELECT * FROM account_balance_milestones WHERE id=?", (cursor.lastrowid,)).fetchone()
         result = _serialize_milestone(milestone)
+        _audit(db, "jalons", "confirmation" if reconciled or int(milestone["confirmed"] or 0) else "creation",
+               "jalon_solde", milestone["id"],
+               f"Jalon {milestone['date']} — compte {savings_id}",
+               after={**_audit_summary(milestone, _MILESTONE_AUDIT_FIELDS),
+                      "reconciled_count": reconciled})
     return jsonify({**result, "reconciled_count": reconciled}), 201
 
 
@@ -7205,6 +7361,10 @@ def update_milestone(milestone_id: int):
         saved = db.execute(
             "SELECT * FROM account_balance_milestones WHERE id=?", (milestone_id,)).fetchone()
         result = _serialize_milestone(saved)
+        _audit(db, "jalons", "modification", "jalon_solde", milestone_id,
+               f"Jalon {saved['date']} — compte {saved['account_id']}",
+               before=_audit_summary(milestone, _MILESTONE_AUDIT_FIELDS),
+               after=_audit_summary(saved, _MILESTONE_AUDIT_FIELDS))
     return jsonify(result)
 
 
@@ -7219,6 +7379,9 @@ def delete_milestone(milestone_id: int):
             return jsonify(error="Jalon confirmé : rouvrez-le d'abord pour le supprimer "
                                  "(les opérations rapprochées repasseront pointées)."), 409
         db.execute("DELETE FROM account_balance_milestones WHERE id=?", (milestone_id,))
+        _audit(db, "jalons", "suppression", "jalon_solde", milestone_id,
+               f"Jalon {milestone['date']} — compte {milestone['account_id']}",
+               before=_audit_summary(milestone, _MILESTONE_AUDIT_FIELDS))
     return jsonify(ok=True)
 
 
@@ -7233,6 +7396,11 @@ def confirm_milestone(milestone_id: int):
         saved = db.execute(
             "SELECT * FROM account_balance_milestones WHERE id=?", (milestone_id,)).fetchone()
         result = _serialize_milestone(saved)
+        _audit(db, "jalons", "confirmation", "jalon_solde", milestone_id,
+               f"Jalon {saved['date']} — compte {saved['account_id']}",
+               before=_audit_summary(milestone, _MILESTONE_AUDIT_FIELDS),
+               after={**_audit_summary(saved, _MILESTONE_AUDIT_FIELDS),
+                      "reconciled_count": reconciled})
     return jsonify({**result, "reconciled_count": reconciled})
 
 
@@ -7260,6 +7428,11 @@ def reopen_milestone(milestone_id: int):
         saved = db.execute(
             "SELECT * FROM account_balance_milestones WHERE id=?", (milestone_id,)).fetchone()
         result = _serialize_milestone(saved)
+        _audit(db, "jalons", "reouverture", "jalon_solde", milestone_id,
+               f"Jalon {saved['date']} — compte {saved['account_id']}",
+               before=_audit_summary(milestone, _MILESTONE_AUDIT_FIELDS),
+               after={**_audit_summary(saved, _MILESTONE_AUDIT_FIELDS),
+                      "released_count": released})
     return jsonify({**result, "released_count": released})
 
 
@@ -7395,6 +7568,8 @@ def create_categorization_rule():
         saved = db.execute("SELECT * FROM categorization_rules WHERE id=?",
                            (cursor.lastrowid,)).fetchone()
         result = _serialize_rule(saved)
+        _audit(db, "regles", "creation", "regle_categorisation", saved["id"],
+               saved["pattern"], after=dict(saved))
     return jsonify(result), 201
 
 
@@ -7420,13 +7595,20 @@ def update_categorization_rule(rule_id: int):
              fields["amount_min"], fields["amount_max"], fields["active"], rule_id))
         saved = db.execute("SELECT * FROM categorization_rules WHERE id=?", (rule_id,)).fetchone()
         result = _serialize_rule(saved)
+        _audit(db, "regles", "modification", "regle_categorisation", rule_id,
+               saved["pattern"], before=dict(existing), after=dict(saved))
     return jsonify(result)
 
 
 @app.delete("/api/categorization-rules/<int:rule_id>")
 def delete_categorization_rule(rule_id: int):
     with connect_db() as db:
+        existing = db.execute("SELECT * FROM categorization_rules WHERE id=?",
+                              (rule_id,)).fetchone()
         cursor = db.execute("DELETE FROM categorization_rules WHERE id=?", (rule_id,))
+        if cursor.rowcount and existing is not None:
+            _audit(db, "regles", "suppression", "regle_categorisation", rule_id,
+                   existing["pattern"], before=dict(existing))
     if not cursor.rowcount:
         return jsonify(error="Règle de catégorisation introuvable."), 404
     return jsonify(ok=True)
@@ -7877,6 +8059,12 @@ def bank_import_commit():
             batch = db.execute("SELECT * FROM bank_import_batches WHERE id=?",
                                (batch_id,)).fetchone()
             result = _serialize_import_batch(batch, account["name"])
+            _audit(db, "imports", "creation", "lot_import", batch_id,
+                   parsed["filename"],
+                   after={"account_id": account["id"], "counts": counts,
+                          "milestone_id": milestone_id,
+                          "lines_total": len(parsed["lines"])},
+                   origin="import")
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
     return jsonify({"ok": True, "batch": result, "counts": counts,
@@ -7960,7 +8148,198 @@ def bank_import_cancel(batch_id: int):
         account = db.execute("SELECT name FROM savings_accounts WHERE id=?",
                              (batch["account_id"],)).fetchone()
         result = _serialize_import_batch(saved, account["name"] if account else "")
+        _audit(db, "imports", "annulation", "lot_import", batch_id,
+               batch["filename"],
+               before={"status": batch["status"]},
+               after={"status": "cancelled", "removed": removed,
+                      "restored": restored},
+               origin="import")
     return jsonify({"ok": True, "batch": result, "removed": removed, "restored": restored})
+
+
+# ---------------------------------------------------------------------------
+# Entretien du foyer (Lot 1, §8.2/§8.3/§8.4) : journal, export, qualité
+# ---------------------------------------------------------------------------
+# Noyau toujours actif : journalisation et export ne dépendent pas du
+# plugin. L'écran intégré « Entretien du foyer » (plugin activable,
+# actif par défaut) consulte ces routes ; la qualité des données est
+# gardée par l'activation du plugin. Aucune route ne modifie ni ne
+# supprime une entrée du journal. La restauration proposée est une
+# restauration de TEST dans un foyer isolé : pas d'écrasement de la
+# production depuis cet écran.
+
+def _entretien_plugins_payload(db: sqlite3.Connection) -> list[dict]:
+    return [{"id": item["id"], "version": item["version"]}
+            for item in _modules_payload(db)]
+
+
+def _entretien_household_label() -> str:
+    identity = _module_current_user()
+    return identity.get("household_label") or "Foyer"
+
+
+def _entretien_manifest(db: sqlite3.Connection) -> dict:
+    collected = maintenance.collect_export(
+        db, household_id=_module_household_id())
+    return maintenance.build_manifest(
+        app_version=str(versions.charger().get("version_actuelle") or ""),
+        core_version=plugins.CORE_VERSION,
+        plugins=_entretien_plugins_payload(db),
+        household_label=_entretien_household_label(),
+        counters=collected["counters"])
+
+
+@app.get("/api/entretien/journal")
+def entretien_journal():
+    """Consultation filtrée du journal d'audit, isolée par foyer."""
+    with connect_db() as db:
+        result = maintenance.query_audit(
+            db, household_id=_module_household_id(),
+            date_from=clean_text(request.args.get("from"), 10),
+            date_to=clean_text(request.args.get("to"), 10),
+            domain=clean_text(request.args.get("domain"), 60),
+            action=clean_text(request.args.get("action"), 60),
+            actor=clean_text(request.args.get("actor"), 160),
+            search=clean_text(request.args.get("q"), 160),
+            limit=request.args.get("limit", 200, type=int) or 200,
+            offset=request.args.get("offset", 0, type=int) or 0)
+    result["demo"] = _demo_mode()
+    return jsonify(result)
+
+
+@app.get("/api/entretien/journal/export.csv")
+def entretien_journal_export():
+    """Export CSV du journal (mêmes filtres). Lecture seule."""
+    with connect_db() as db:
+        content = maintenance.audit_csv(
+            db, household_id=_module_household_id(),
+            date_from=clean_text(request.args.get("from"), 10),
+            date_to=clean_text(request.args.get("to"), 10),
+            domain=clean_text(request.args.get("domain"), 60),
+            action=clean_text(request.args.get("action"), 60),
+            actor=clean_text(request.args.get("actor"), 160),
+            search=clean_text(request.args.get("q"), 160))
+    return app.response_class(
+        content, mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition":
+                 "attachment; filename=journal-changements.csv"})
+
+
+@app.get("/api/entretien/export/manifeste")
+def entretien_export_manifest():
+    """Manifeste de l'export complet : versions, compteurs, exclusions."""
+    with connect_db() as db:
+        manifest = _entretien_manifest(db)
+    return jsonify({"manifest": manifest, "demo": _demo_mode()})
+
+
+@app.get("/api/entretien/export")
+def entretien_export_download():
+    """Archive ZIP de l'export complet du foyer, sans secrets.
+
+    Jamais en démo (§8.2) ; journalisée avant construction pour que
+    l'archive contienne sa propre trace d'export.
+    """
+    if _demo_mode():
+        return jsonify(
+            error="L'export complet du foyer n'est pas disponible en mode "
+                  "démo (données fictives) ; le manifeste et la "
+                  "restauration de test restent consultables.",
+            demo_readonly=True), 403
+    with connect_db() as db:
+        _audit(db, "export", "export", "export_foyer", "",
+               "Export complet du foyer")
+        content, manifest = maintenance.build_export_zip(
+            db, household_id=_module_household_id(),
+            app_version=str(versions.charger().get("version_actuelle") or ""),
+            core_version=plugins.CORE_VERSION,
+            plugins=_entretien_plugins_payload(db),
+            household_label=_entretien_household_label())
+    stamp = manifest["generated_at"][:10]
+    return send_file(
+        io.BytesIO(content), mimetype="application/zip",
+        as_attachment=True,
+        download_name=f"gestimenage-export-foyer-{stamp}.zip")
+
+
+@app.post("/api/entretien/restauration-test")
+def entretien_restore_test():
+    """Restauration de test : archive importée dans un foyer isolé.
+
+    Deux sources : l'export actuel du foyer (``source=actuel``) ou une
+    archive déposée. Aucune écriture dans la base en service, donc
+    autorisée en démo sur données fictives. Rapport de contrôle :
+    compteurs manifeste vs restauré, écarts, intégrité.
+    """
+    upload = request.files.get("archive")
+    with connect_db() as db:
+        if upload is not None and upload.filename:
+            content = upload.read()
+            source_label = clean_text(upload.filename, 160)
+        else:
+            content, _manifest = maintenance.build_export_zip(
+                db, household_id=_module_household_id(),
+                app_version=str(versions.charger().get("version_actuelle") or ""),
+                core_version=plugins.CORE_VERSION,
+                plugins=_entretien_plugins_payload(db),
+                household_label=_entretien_household_label())
+            source_label = "Export actuel du foyer"
+        try:
+            report = maintenance.restore_test(db, content)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        _audit(db, "export", "restauration_test", "export_foyer", "",
+               source_label,
+               after={"ok": report["ok"], "gaps": report["gaps"],
+                      "total_rows": report["manifest"]["total_rows"]})
+    report["demo"] = _demo_mode()
+    return jsonify(report)
+
+
+def _entretien_quality_guard(db: sqlite3.Connection):
+    if _module_enabled(db, "entretien"):
+        return None
+    return jsonify(
+        error="L'option Entretien du foyer n'est pas activée pour ce "
+              "foyer. Activez-la dans Paramètres > Plugins.",
+        module_disabled=True), 403
+
+
+@app.get("/api/entretien/qualite")
+def entretien_quality():
+    """Constats qualité v1 (§8.4), écarts de rapprochement du cœur inclus."""
+    with connect_db() as db:
+        blocked = _entretien_quality_guard(db)
+        if blocked:
+            return blocked
+        accounts = _active_savings_accounts(db)
+        summaries = [_reconciliation(db, account) for account in accounts]
+        result = maintenance.compute_findings(
+            db, household_id=_module_household_id(),
+            reconciliation=summaries)
+    result["demo"] = _demo_mode()
+    return jsonify(result)
+
+
+@app.post("/api/entretien/qualite/ignorer")
+def entretien_quality_ignore():
+    """Ignore un constat avec mémoire (clé + empreinte des données)."""
+    data = request.get_json(silent=True) or {}
+    key = clean_text(data.get("key"), 200)
+    fingerprint = clean_text(data.get("fingerprint"), 64)
+    if not key or not fingerprint:
+        return jsonify(error="Constat à ignorer non identifié."), 400
+    with connect_db() as db:
+        blocked = _entretien_quality_guard(db)
+        if blocked:
+            return blocked
+        result = maintenance.ignore_finding(
+            db, household_id=_module_household_id(), finding_key=key,
+            fingerprint=fingerprint, actor=_audit_actor(),
+            note=clean_text(data.get("note"), 300))
+        _audit(db, "qualite", "ignorer", "constat_qualite", key,
+               key, after={"fingerprint": fingerprint})
+    return jsonify(result)
 
 
 def _property_number(value, label: str, maximum: float | None = None, allow_zero: bool = False) -> float | None:
@@ -10388,6 +10767,48 @@ def admin_overview():
     })
 
 
+def _admin_sante_rapport() -> dict:
+    espaces = []
+    for societe_dict in tenancy.societes_lister():
+        cle = societe_dict["cle"]
+        espaces.append({
+            "cle": cle,
+            "database": monitoring.database_stats(Path(tenancy.chemin_base(cle))),
+            "backups": monitoring.backups_stats(Path(tenancy.dossier_sauvegardes(cle))),
+        })
+    return monitoring.health_report(
+        Path(__file__).resolve().parent, app.url_map,
+        app_version=str(versions.charger().get("version_actuelle") or ""),
+        core_version=plugins.CORE_VERSION,
+        plugins=[{"id": str(manifest.get("id") or ""),
+                  "version": str(manifest.get("version") or "")}
+                 for manifest in plugins.manifests()],
+        espaces=espaces)
+
+
+@app.get("/api/admin/sante")
+def admin_sante():
+    """Santé / monitoring de l'installation (super-admin uniquement)."""
+    refus = _admin_refus()
+    if refus:
+        return refus
+    return jsonify(_admin_sante_rapport())
+
+
+@app.get("/api/admin/sante/rapport.md")
+def admin_sante_rapport():
+    """Rapport technique daté, exportable (super-admin uniquement)."""
+    refus = _admin_refus()
+    if refus:
+        return refus
+    texte = monitoring.report_markdown(_admin_sante_rapport())
+    horodatage = datetime.now().strftime("%Y%m%d-%H%M")
+    return app.response_class(
+        texte, mimetype="text/markdown; charset=utf-8",
+        headers={"Content-Disposition":
+                 f'attachment; filename="gestimenage-rapport-technique-{horodatage}.md"'})
+
+
 @app.get("/api/admin/espaces")
 def admin_espaces():
     refus = _admin_refus()
@@ -11221,6 +11642,16 @@ def get_settings():
 def update_settings():
     data = request.get_json(silent=True) or {}
     with connect_db() as db:
+        _settings_before = {
+            key: _get_setting(db, key, None)
+            for key in ("theme", "palette", "palette_custom", "pivot_day",
+                        "email", "rental_letters", "sidebar_options",
+                        "modules_enabled", "backup")
+            if key in data
+        }
+        _modules_before = {
+            item["id"]: item["enabled"] for item in _modules_payload(db)
+        } if "modules_enabled" in data else {}
         if "theme" in data:
             theme = clean_text(data.get("theme"), 10) or "light"
             if theme not in SETTINGS_THEMES:
@@ -11378,6 +11809,23 @@ def update_settings():
                 _backup_prune(current_backup["keep"])
             except OSError:
                 pass
+        # Journal (§8.3) : paramètres et activations de plugins, secrets
+        # retirés par sanitize (mot de passe SMTP jamais journalisé).
+        _settings_after = {
+            key: _get_setting(db, key, None) for key in _settings_before
+        }
+        if _settings_before != _settings_after:
+            _audit(db, "parametres", "modification", "parametres", "",
+                   "Paramètres du foyer",
+                   before=_settings_before, after=_settings_after)
+        if "modules_enabled" in data:
+            for item in _modules_payload(db):
+                if _modules_before.get(item["id"]) != item["enabled"]:
+                    _audit(db, "plugins",
+                           "activation" if item["enabled"] else "desactivation",
+                           "plugin", item["id"], item["label"],
+                           before={"enabled": _modules_before.get(item["id"])},
+                           after={"enabled": item["enabled"]})
         payload = _settings_payload(db)
     return jsonify(payload)
 
@@ -11413,6 +11861,8 @@ def add_setting_category():
         custom = _custom_categories(db)
         custom[kind].append(name)
         _set_setting(db, "operation_categories", custom)
+        _audit(db, "parametres", "creation", "nature_operation", kind, name,
+               after={"kind": kind, "name": name})
         db.commit()
         payload = _settings_payload(db)
     payload["added"] = name
@@ -11438,6 +11888,8 @@ def delete_setting_category():
             return jsonify(error="Seules les natures que vous avez ajoutées peuvent être retirées."), 400
         custom[kind] = kept
         _set_setting(db, "operation_categories", custom)
+        _audit(db, "parametres", "suppression", "nature_operation", kind, name,
+               before={"kind": kind, "name": name})
         db.commit()
         payload = _settings_payload(db)
     return jsonify(payload)
@@ -14435,6 +14887,7 @@ def _auth_guard():
     # Seules la connexion invitée et la déconnexion traversent cette garde.
     if _demo_mode() and request.method not in ("GET", "HEAD", "OPTIONS"):
         if request.endpoint in ("auth_demo", "auth_logout", "bank_import_preview",
+                                "entretien_restore_test",
                                 "milow.milow_ask", "milow.milow_export_pdf"):
             return None
         if request.path.startswith("/api/"):
@@ -15545,6 +15998,7 @@ plugins.register_modules(app, plugins.ModuleContext(
     list_pension_context=_module_pension_context,
     list_assistant_context=_module_assistant_context,
     current_user=_module_current_user,
+    audit_log=_audit,
 ))
 
 init_db_all()

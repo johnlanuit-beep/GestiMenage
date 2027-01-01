@@ -1,0 +1,59 @@
+{# Fragment Entretien du foyer intégré au shell : aucun <html>, aucun style propre. #}
+<div class="module-view module-entretien" data-module-view="entretien">
+  <div class="page-heading">
+    <div>
+      <p class="eyebrow">FOYER &amp; PATRIMOINE · ENTRETIEN</p>
+      <h1>Entretien du foyer</h1>
+      <p class="page-subtitle">Confiance dans les chiffres : qualité des données, journal des changements et export complet du foyer avec restauration de test.</p>
+    </div>
+  </div>
+
+  <div class="entretien-tabs" role="tablist" aria-label="Entretien du foyer">
+    <button type="button" role="tab" class="button entretien-tab" data-entretien-tab="qualite" aria-selected="true">Qualité des données</button>
+    <button type="button" role="tab" class="button entretien-tab" data-entretien-tab="journal" aria-selected="false">Journal des changements</button>
+    <button type="button" role="tab" class="button entretien-tab" data-entretien-tab="export" aria-selected="false">Export et restauration</button>
+  </div>
+
+  <section class="panel entretien-panel" data-entretien-panel="qualite" aria-label="Qualité des données">
+    <div class="panel-heading"><div>
+      <div class="section-kicker">CONTRÔLES §6.4</div>
+      <h2>Constats à traiter</h2>
+    </div><span class="entretien-badge" data-entretien-quality-count>…</span></div>
+    <p class="entretien-note" data-entretien-quality-note>Chargement des contrôles…</p>
+    <div data-entretien-findings></div>
+  </section>
+
+  <section class="panel entretien-panel" data-entretien-panel="journal" aria-label="Journal des changements" hidden>
+    <div class="panel-heading"><div>
+      <div class="section-kicker">JOURNAL D'AUDIT · AJOUT SEUL</div>
+      <h2>Qui a changé quoi, quand</h2>
+    </div><span class="entretien-badge" data-entretien-audit-count>…</span></div>
+    <p class="entretien-note">Écritures sensibles journalisées avec avant/après résumé, sans secret ni numéro de compte complet. Aucune entrée ne peut être modifiée ni supprimée depuis l'interface.</p>
+    <form class="entretien-filters" data-entretien-audit-filters>
+      <label class="field"><span>Du</span><input type="date" name="from"></label>
+      <label class="field"><span>Au</span><input type="date" name="to"></label>
+      <label class="field"><span>Domaine</span><select name="domain"><option value="">Tous</option></select></label>
+      <label class="field"><span>Acteur</span><select name="actor"><option value="">Tous</option></select></label>
+      <label class="field entretien-search"><span>Recherche</span><input type="search" name="q" placeholder="Libellé, objet, valeur…"></label>
+      <button type="submit" class="button button-primary">Filtrer</button>
+      <button type="button" class="button" data-entretien-audit-export>Exporter en CSV</button>
+    </form>
+    <div data-entretien-audit-list></div>
+  </section>
+
+  <section class="panel entretien-panel" data-entretien-panel="export" aria-label="Export et restauration" hidden>
+    <div class="panel-heading"><div>
+      <div class="section-kicker">EXPORT COMPLET · FORMATS OUVERTS</div>
+      <h2>Quitter ou reprendre ses données</h2>
+    </div><span class="entretien-badge" data-entretien-export-count>…</span></div>
+    <p class="entretien-note">Archive ZIP : manifeste (versions, date, compteurs par domaine), JSON par domaine et CSV par table. Sans secrets : aucun mot de passe, jeton, configuration mail ni numéro de compte complet.</p>
+    <div data-entretien-manifest></div>
+    <div class="entretien-actions">
+      <button type="button" class="button button-primary" data-entretien-download>Télécharger l'export du foyer</button>
+      <button type="button" class="button" data-entretien-restore-current>Tester la restauration de l'export actuel</button>
+      <label class="button entretien-upload">Tester une archive…<input type="file" accept=".zip,application/zip" data-entretien-restore-file hidden></label>
+    </div>
+    <p class="entretien-note">La restauration de test importe l'archive dans un foyer isolé et compare les compteurs : les données en service ne sont jamais écrasées, et cet écran ne propose pas de restauration de production.</p>
+    <div data-entretien-restore-report></div>
+  </section>
+</div>

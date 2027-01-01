@@ -365,6 +365,12 @@ def create_blueprint(context):
              context.clean_text(note, 600), _now()),
         )
 
+    def _audit(db, action, object_type, object_id, label, before=None,
+               after=None):
+        """Journal d'audit du noyau (§8.3), même transaction."""
+        context.audit_log(db, "projets", action, object_type, object_id,
+                          label, before=before, after=after)
+
     def _apply_closure(db, projet_id, jalon_id, household, actor, note=""):
         """Pose le verrou définitif et journalise la clôture."""
         db.execute(
@@ -1147,6 +1153,8 @@ def create_blueprint(context):
                 f"VALUES(?, {', '.join('?' for _ in columns)}, ?)",
                 (context.household_id(), *fields.values(), core_id),
             )
+            _audit(db, "creation", "projet", cursor.lastrowid,
+                   fields.get("title", ""), after=dict(fields))
             return jsonify({"project": _payload(db, _get(db, cursor.lastrowid))}), 201
 
     @blueprint.get("/api/modules/projets/projects/<int:projet_id>")
@@ -1270,6 +1278,10 @@ def create_blueprint(context):
                 "updated_at = CURRENT_TIMESTAMP WHERE id = ? AND household_id = ?",
                 (*fields.values(), projet_id, context.household_id()),
             )
+            _audit(db, "modification", "projet", projet_id,
+                   fields.get("title", ""),
+                   before={k: current[k] for k in fields if k in current.keys()},
+                   after=dict(fields))
             return jsonify({"project": _payload(db, _get(db, projet_id))})
 
     @blueprint.patch("/api/modules/projets/projects/<int:projet_id>")
@@ -1314,7 +1326,8 @@ def create_blueprint(context):
             blocked = _guard(db)
             if blocked:
                 return blocked
-            if _get(db, projet_id) is None:
+            current = _get(db, projet_id)
+            if current is None:
                 return jsonify(error="Projet introuvable."), 404
             household = context.household_id()
             # Supprimer le projet ne doit pas contourner le verrou
@@ -1340,6 +1353,10 @@ def create_blueprint(context):
                 "DELETE FROM projets_projets WHERE id = ? AND household_id = ?",
                 (projet_id, household),
             )
+            _audit(db, "suppression", "projet", projet_id, current["title"],
+                   before={"title": current["title"],
+                           "status": current["status"],
+                           "budget": current["budget"]})
             return jsonify({"deleted": True})
 
     @blueprint.post("/api/modules/projets/projects/<int:projet_id>/expenses")
@@ -1406,6 +1423,9 @@ def create_blueprint(context):
                 f"VALUES(?, ?, {', '.join('?' for _ in columns)})",
                 (context.household_id(), projet_id, *fields.values()),
             )
+            _audit(db, "creation", "jalon_projet", cursor.lastrowid,
+                   fields.get("label", ""),
+                   after={**dict(fields), "projet_id": projet_id})
             return jsonify({"id": cursor.lastrowid,
                             "project": _payload(db, _get(db, projet_id))}), 201
 
@@ -1547,6 +1567,10 @@ def create_blueprint(context):
                 "WHERE id = ? AND projet_id = ? AND household_id = ?",
                 (child_id, projet_id, context.household_id()),
             )
+            _audit(db, "validation", "jalon_projet", child_id,
+                   current["label"], before={"validated": 0},
+                   after={"validated": 1, "quote_state": "valide",
+                          "projet_id": projet_id})
             return jsonify({"project": _payload(db, _get(db, projet_id))})
 
     @blueprint.post("/api/modules/projets/projects/<int:projet_id>/jalons/<int:child_id>/payer")
@@ -1621,6 +1645,10 @@ def create_blueprint(context):
             else:
                 _refresh_closure(db, projet_id, child_id,
                                  context.household_id(), _actor())
+            _audit(db, "creation", "paiement_jalon", cursor.lastrowid,
+                   fields["label"] or current["label"],
+                   after={"projet_id": projet_id, "jalon_id": child_id,
+                          "amount": fields["amount"], "closed": closed})
             return jsonify({"id": cursor.lastrowid, "closed": closed,
                             "closed_label": CLOSED_LABEL if closed else "",
                             "project": _payload(db, _get(db, projet_id))}), 201
@@ -1700,6 +1728,9 @@ def create_blueprint(context):
             )
             _journal(db, projet_id, child_id, context.household_id(),
                      "reouverture", actor, note)
+            _audit(db, "reouverture", "jalon_projet", child_id,
+                   current["label"], before={"closed": 1},
+                   after={"closed": 0, "projet_id": projet_id, "note": note})
             return jsonify({"reopened": True,
                             "project": _payload(db, _get(db, projet_id))})
 
@@ -1737,6 +1768,9 @@ def create_blueprint(context):
                 db, projet_id, child_id, context.household_id(), _actor(),
                 context.clean_text(data.get("note"), 600)
                 or "Reclôture explicite après réouverture.")
+            _audit(db, "confirmation", "jalon_projet", child_id,
+                   current["label"], before={"closed": 0},
+                   after={"closed": 1, "projet_id": projet_id})
             return jsonify({"closed": True, "closed_label": CLOSED_LABEL,
                             "project": _payload(db, _get(db, projet_id))})
 
@@ -1812,6 +1846,11 @@ def create_blueprint(context):
             # conditions deviennent vraies, clôture automatique.
             closed_now = _refresh_closure(
                 db, projet_id, child_id, context.household_id(), _actor())
+            _audit(db, "modification", "jalon_projet", child_id,
+                   fields.get("label", ""),
+                   before={k: current[k] for k in fields if k in current.keys()},
+                   after={**dict(fields), "projet_id": projet_id,
+                          "closed": closed_now})
             return jsonify({"closed": closed_now,
                             "closed_label": CLOSED_LABEL if closed_now else "",
                             "project": _payload(db, _get(db, projet_id))})
@@ -1882,6 +1921,12 @@ def create_blueprint(context):
             )
             if cursor.rowcount == 0:
                 return jsonify(error="Jalon introuvable."), 404
+            _audit(db, "suppression", "jalon_projet", child_id,
+                   current["label"],
+                   before={"label": current["label"],
+                           "amount": current["amount"],
+                           "state": current["state"],
+                           "projet_id": projet_id})
             return jsonify({"project": _payload(db, _get(db, projet_id))})
 
     @blueprint.post("/api/modules/projets/projects/<int:projet_id>/financements")
