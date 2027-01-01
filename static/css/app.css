@@ -2572,3 +2572,50 @@ button.reconciliation-tile:hover{border-color:#9fc7ae}
   .bank-import-form,.bank-import-panel .settings-actions,#bankImportJournal,#bankImportPreview{padding-left:14px;padding-right:14px}
   .bank-import-table{min-width:640px}
 }
+
+/* Entretien du foyer (Lot 1) : journal, export, qualité des données.
+   Cibles tactiles 44px, champs 16px (iPad/mobile, pas de zoom forcé). */
+.entretien-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.entretien-tab{min-height:44px;padding:0 16px}
+.entretien-panel{padding:18px 20px}
+.entretien-panel .panel-heading{margin-bottom:8px}
+.entretien-badge{font-size:11px;font-weight:800;color:var(--green,#14856b);white-space:nowrap}
+.entretien-note{color:var(--muted,#687770);font-size:12px;line-height:1.55;margin:6px 0 14px}
+.entretien-finding{border:1px solid var(--line,#dfe7e2);border-left:4px solid var(--muted,#98a29d);border-radius:12px;padding:14px 16px;margin:0 0 12px;background:var(--paper,#fff)}
+.entretien-finding p{margin:6px 0;font-size:12px;line-height:1.55;color:var(--ink,#263d31)}
+.entretien-sev-haute{border-left-color:#cf6d5a}
+.entretien-sev-moyenne{border-left-color:#d9a441}
+.entretien-sev-basse{border-left-color:#7aa5c4}
+.entretien-sev-ok{border-left-color:var(--green,#14856b)}
+.entretien-finding-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.entretien-severity{font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#687770)}
+.entretien-object{font-weight:700}
+.entretien-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.entretien-actions .button{min-height:44px;padding:0 16px;text-decoration:none}
+.entretien-upload{cursor:pointer}
+.entretien-filters{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin:0 0 14px}
+.entretien-filters .field{flex:1 1 140px}
+.entretien-filters .entretien-search{flex:2 1 200px}
+.entretien-filters input,.entretien-filters select{min-height:44px;font-size:16px;width:100%}
+.entretien-filters .button{min-height:44px;padding:0 16px}
+.entretien-table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.entretien-table{width:100%;border-collapse:collapse;font-size:11px;min-width:640px}
+.entretien-table th,.entretien-table td{padding:8px;border-bottom:1px solid var(--line,#e6ede8);vertical-align:top;text-align:left}
+.entretien-table small{display:block;color:var(--muted,#687770)}
+@media(max-width:760px){
+  .entretien-panel{padding:14px}
+  .entretien-tab{flex:1 1 auto}
+  .entretien-table{min-width:560px}
+}
+
+/* Sidebar : le bouton Paramètres actif reste dans son emplacement.
+   Hauteur et largeur contenues, aucun débordement ni chevauchement
+   avec « Administration de l'installation » ni le bloc utilisateur,
+   même quand la navigation défile (hauteur réduite). */
+.sidebar{overflow:hidden}
+.main-nav{min-height:0}
+.nav-groups{min-height:0}
+.nav-settings{flex:0 0 auto;position:relative;z-index:1}
+.nav-settings .nav-item{width:100%;height:44px;max-height:44px;flex:none;box-sizing:border-box;overflow:hidden}
+.sidebar-bottom{flex:0 0 auto;position:relative;z-index:2;margin-top:10px}
+.sidebar-admin,.sidebar-account{box-sizing:border-box;max-width:100%}

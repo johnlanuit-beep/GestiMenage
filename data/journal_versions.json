@@ -1,9 +1,24 @@
 {
   "produit": "GestiMénage",
   "editeur": "LJInformatic",
-  "version_actuelle": "1.18.0",
+  "version_actuelle": "1.19.0",
   "mise_en_production_le": "2026-12-23",
   "mises_a_jour": [
+    {
+      "version": "1.19.0",
+      "date": "2027-01-01",
+      "type": "evolution",
+      "titre": "Entretien du foyer : journal, export complet et qualité des données",
+      "resume": "Finalisation du Lot 1 « Confiance dans les chiffres » : journal d'audit des changements, export complet du foyer avec restauration de test, et contrôles qualité des données, dans le nouvel écran intégré Entretien du foyer.",
+      "nouveautes": [
+        "Journal des changements : qui a modifié quoi, quand, avec avant/après résumé sur les écritures sensibles (opérations, comptes, jalons, imports, projets, membres, paramètres, règles, plugins). Filtres période/domaine/acteur/recherche, export CSV, aucune entrée modifiable ni supprimable depuis l'interface, aucun secret ni numéro de compte complet.",
+        "Export complet du foyer en archive ZIP ouverte : manifeste (versions, date, compteurs par domaine), JSON par domaine et CSV par table, sans secrets. Restauration de test dans un foyer isolé avec rapport de compteurs, sans jamais écraser les données en service.",
+        "Qualité des données : doublons probables, opérations orphelines ou incomplètes, comptes sans jalon depuis 60 jours, écarts de rapprochement, épargne négative, fiches incomplètes — sévérité, explication, lien de correction, ignorer avec mémoire, aucune correction automatique.",
+        "Plugin Entretien du foyer activable par foyer (actif par défaut) ; journalisation et export restent actifs même plugin désactivé. Démo lecture seule avec journal fictif.",
+        "Administration : page Santé / monitoring réservée à l'administrateur de l'installation (code, routes, temps de réponse, bases, sauvegardes, erreurs, code mort candidat) avec rapport technique daté exportable.",
+        "Correctif visuel : le bouton Paramètres sélectionné reste dans son emplacement, sans chevaucher Administration de l'installation ni le bloc utilisateur."
+      ]
+    },
     {
       "version": "1.18.0",
       "date": "2026-12-31",

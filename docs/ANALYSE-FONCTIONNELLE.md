@@ -71,7 +71,7 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Indicateur | Valeur |
 | --- | --- |
 | Écrans de l’application | 18 |
-| Routes HTTP / API | 198 |
+| Routes HTTP / API | 207 |
 | Tables SQL | 35 |
 | Colonnes SQL | 463 |
 | Natures par défaut | 27 (9 recettes, 18 dépenses) |
@@ -82,7 +82,7 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Ligne de paiement proposée avant l’échéance | 3 jours ouvrables |
 | Base par défaut de l’indice santé | 2013 |
 | Durée maximale d’un renting | 60 mois |
-| Lignes de code | `app.py` : 15559 · `static/js/app.js` : 13704 · `templates/index.html` : 2072 · `static/css/app.css` : 2574 · `tests/` : 8514 |
+| Lignes de code | `app.py` : 16012 · `static/js/app.js` : 13707 · `templates/index.html` : 2072 · `static/css/app.css` : 2621 · `tests/` : 8514 |
 <!-- AUTO:CONSTATS:END -->
 
 ## 2. Glossaire
@@ -1635,6 +1635,8 @@ Toutes les routes renvoient du JSON, sauf `/` et `/login` (HTML) et les redirect
 | `GET` | `/admin` | `admin_page` | Écran d’administration de l’éditeur (super-admin uniquement). |
 | `POST` | `/api/admin/entrer-espace` | `admin_entrer_espace` | Le super-administrateur ouvre SON espace ménage (celui de son compte). |
 | `GET` | `/api/admin/overview` | `admin_overview` | Tableau de bord de l’installation : espaces, comptes, demandes, tickets, facturation |
+| `GET` | `/api/admin/sante` | `admin_sante` | Santé / monitoring de l'installation (super-admin uniquement). |
+| `GET` | `/api/admin/sante/rapport.md` | `admin_sante_rapport` | Rapport technique daté, exportable (super-admin uniquement). |
 | `GET` | `/api/admin/espaces` | `admin_espaces` | Liste les espaces clients avec abonnement, facturation et statistiques d’usage |
 | `POST` | `/api/admin/espaces` | `admin_espace_creer` | Crée un espace client : base SQLite dédiée, sauvegardes et compte gestionnaire |
 | `POST` | `/api/admin/espaces/<cle>/statut` | `admin_espace_statut` | Active ou suspend un espace (la suspension ferme toutes ses sessions) |
@@ -1679,6 +1681,13 @@ Toutes les routes renvoient du JSON, sauf `/` et `/login` (HTML) et les redirect
 | `GET` | `/api/bank-import/batches` | `bank_import_batches` | Journal des imports : fichier, compte, compteurs, annulation. |
 | `POST` | `/api/bank-import/commit` | `bank_import_commit` | Écriture de l'import validé : un lot journalisé, annulable en bloc. |
 | `POST` | `/api/bank-import/batches/<int:batch_id>/cancel` | `bank_import_cancel` | Annule un lot d'import en bloc : créées supprimées, fusionnées restaurées. |
+| `GET` | `/api/entretien/journal` | `entretien_journal` | Consultation filtrée du journal d'audit, isolée par foyer. |
+| `GET` | `/api/entretien/journal/export.csv` | `entretien_journal_export` | Export CSV du journal (mêmes filtres). Lecture seule. |
+| `GET` | `/api/entretien/export/manifeste` | `entretien_export_manifest` | Manifeste de l'export complet : versions, compteurs, exclusions. |
+| `GET` | `/api/entretien/export` | `entretien_export_download` | Archive ZIP de l'export complet du foyer, sans secrets. |
+| `POST` | `/api/entretien/restauration-test` | `entretien_restore_test` | Restauration de test : archive importée dans un foyer isolé. |
+| `GET` | `/api/entretien/qualite` | `entretien_quality` | Constats qualité v1 (§8.4), écarts de rapprochement du cœur inclus. |
+| `POST` | `/api/entretien/qualite/ignorer` | `entretien_quality_ignore` | Ignore un constat avec mémoire (clé + empreinte des données). |
 <!-- AUTO:ROUTES:END -->
 
 ### 8.2 Conventions de réponse

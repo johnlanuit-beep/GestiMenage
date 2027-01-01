@@ -34,6 +34,7 @@
     <button type="button" data-tab="tickets">Tickets <span class="admin-count" id="countTickets" hidden>0</span></button>
     <button type="button" data-tab="facturation">Facturation</button>
     <button type="button" data-tab="nouveautes">Nouveautés</button>
+    <button type="button" data-tab="sante">Santé / monitoring</button>
   </nav>
 
   <main class="admin-main">
@@ -139,6 +140,14 @@
         <p class="admin-note">Le port décide du chiffrement : 587 = STARTTLS, 465 = SSL direct. Pour Gmail, créez un mot de passe d’application.</p>
       </details>
       <div id="facturationList" class="admin-facturation-list"></div>
+    </section>
+
+    <section class="admin-panel" id="tab-sante">
+      <h1>Santé / monitoring</h1>
+      <p class="admin-note">État technique de l’installation, réservé à l’administrateur : code, routes, temps de réponse mesurés côté application (le temps réseau/NAS de bout en bout se mesure depuis le navigateur), bases, sauvegardes, erreurs récentes et code mort candidat. Agrégats seulement, aucune donnée personnelle.</p>
+      <p><a class="admin-btn admin-btn-primary" href="/api/admin/sante/rapport.md">Exporter le rapport technique daté (.md)</a></p>
+      <div class="admin-kpis" id="santeKpis"></div>
+      <div id="santeDetail"></div>
     </section>
 
     <section class="admin-panel" id="tab-nouveautes">

@@ -38,6 +38,7 @@ ALLOWED_MODULES = {
     "fiscal": "plugins.fiscal",
     "pension": "plugins.pension",
     "milow": "plugins.milow",
+    "entretien": "plugins.entretien",
 }
 
 
@@ -87,6 +88,10 @@ class ModuleContext:
     # Utilisateur connecté (compte, méthode, rôle, libellé du foyer),
     # pour que l'assistant sache à qui il parle. Aucun secret exposé.
     current_user: Callable = lambda: {}
+    # Journal d'audit du noyau (§8.3) : un module journalise ses
+    # écritures sensibles (projets et jalons, réouvertures) dans la
+    # même transaction, sans écrire directement dans audit_log.
+    audit_log: Callable = lambda *args, **kwargs: None
 
 
 def _version_tuple(value: str) -> tuple[int, ...]:

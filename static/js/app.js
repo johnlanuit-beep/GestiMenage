@@ -47,7 +47,7 @@ const READONLY_MESSAGE = 'Mode démo — lecture seule : aucune modification n�
 async function api(url, options = {}) {
   let response;
   const method = String(options.method || 'GET').toUpperCase();
-  const milowReadOnlyPost = method === 'POST' && ['/api/modules/milow/ask', '/api/modules/milow/export-pdf', '/api/bank-import/preview'].includes(url);
+  const milowReadOnlyPost = method === 'POST' && ['/api/modules/milow/ask', '/api/modules/milow/export-pdf', '/api/bank-import/preview', '/api/entretien/restauration-test'].includes(url);
   if (state.readOnly && !milowReadOnlyPost && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
     const error = new Error(READONLY_MESSAGE);
     error.readOnly = true;
@@ -287,6 +287,9 @@ function moduleIconSvg(icon) {
   }
   if (icon === 'heart') {
     return '<svg viewBox="0 0 24 24"><path d="M12 21s-7-4.6-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.4-7 10-7 10z"/><path d="M12 11v4M10 13h4"/></svg>';
+  }
+  if (icon === 'wrench') {
+    return '<svg viewBox="0 0 24 24"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7z"/></svg>';
   }
   if (icon === 'sparkle') {
     return '<svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>';

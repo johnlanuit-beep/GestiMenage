@@ -50,6 +50,7 @@ function showTab(name) {
   if (name === 'tickets') loadTickets();
   if (name === 'facturation') loadFacturation();
   if (name === 'nouveautes') loadNouveautes();
+  if (name === 'sante') loadSante();
 }
 
 /* ---- Tableau de bord ---- */
@@ -787,6 +788,45 @@ function bindEvents() {
     if (champ) { /* réservé : aucun réglage n’est enregistré au fil de la frappe */ }
   });
 }
+
+/* ---- Santé / monitoring (super-admin) ---- */
+const ko = bytes => `${new Intl.NumberFormat('fr-BE', {maximumFractionDigits: 1}).format((Number(bytes || 0)) / 1024)} Ko`;
+async function loadSante() {
+  try {
+    const d = await api('/api/admin/sante');
+    const t = d.timings || {};
+    $('#santeKpis').innerHTML = `
+      <div class="admin-kpi"><small>Version</small><strong>${esc(d.app_version || '—')}</strong><em>cœur ${esc(d.core_version || '—')} · ${(d.plugins || []).length} plugins</em></div>
+      <div class="admin-kpi"><small>Lignes de code</small><strong>${d.code?.total_lines ?? 0}</strong><em>${d.code?.total_files ?? 0} fichiers, hors tests</em></div>
+      <div class="admin-kpi"><small>Routes / API</small><strong>${d.routes?.total ?? 0}</strong><em>tous domaines</em></div>
+      <div class="admin-kpi"><small>Temps de réponse app</small><strong>${t.median_ms ?? 0} ms</strong><em>médiane · p95 ${t.p95_ms ?? 0} ms · ${t.requests_total ?? 0} requêtes</em></div>
+      <div class="admin-kpi"><small>Processus démarré</small><strong>${esc(String(d.process_started_at || '').slice(0, 16).replace('T', ' '))}</strong><em>dernier déploiement ou redémarrage connu</em></div>
+      <div class="admin-kpi"><small>Code mort candidat</small><strong>${d.dead_code?.candidates_total ?? 0}</strong><em>à décider, rien supprimé automatiquement</em></div>`;
+    const lignes = (obj, fmt) => Object.entries(obj || {}).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${fmt(v)}</td></tr>`).join('');
+    $('#santeDetail').innerHTML = `
+      <div class="admin-two">
+        <div class="admin-card"><h2>Routes les plus lentes (p95, fenêtre récente)</h2>
+          <table class="admin-table"><thead><tr><th>Route</th><th>Médiane</th><th>p95</th><th>Max</th><th>Requêtes</th></tr></thead>
+          <tbody>${(t.slowest_routes || []).map(r => `<tr><td><code>${esc(r.route)}</code></td><td>${r.median_ms} ms</td><td>${r.p95_ms} ms</td><td>${r.max_ms} ms</td><td>${r.count}</td></tr>`).join('') || '<tr><td colspan="5">Aucune mesure pour le moment.</td></tr>'}</tbody></table>
+          <p class="admin-note">${esc(t.note || '')}</p></div>
+        <div class="admin-card"><h2>Erreurs récentes (5xx)</h2>
+          ${(t.recent_errors || []).length ? (t.recent_errors || []).map(e => `<p><strong>${esc(e.status)}</strong> <code>${esc(e.route)}</code> <small>${esc(e.at)}</small></p>`).join('') : '<p class="admin-empty">Aucune erreur 5xx depuis le démarrage du processus.</p>'}
+          <h2>Plugins</h2><p>${(d.plugins || []).map(pl => `${esc(pl.id)} ${esc(pl.version)}`).join(' · ')}</p></div>
+      </div>
+      <div class="admin-two">
+        <div class="admin-card"><h2>Code par type</h2><table class="admin-table"><tbody>${lignes(d.code?.lines_by_type, v => `${v} lignes`)}</tbody></table>
+          <h2>Plus gros fichiers</h2><table class="admin-table"><tbody>${(d.code?.largest_files || []).slice(0, 10).map(f => `<tr><td><code>${esc(f.path)}</code></td><td>${f.lines} lignes · ${ko(f.bytes)}</td></tr>`).join('')}</tbody></table></div>
+        <div class="admin-card"><h2>Routes par domaine</h2><table class="admin-table"><tbody>${lignes(d.routes?.by_domain, v => v)}</tbody></table></div>
+      </div>
+      <div class="admin-card"><h2>Espaces, bases et sauvegardes</h2>
+        <table class="admin-table"><thead><tr><th>Espace</th><th>Base</th><th>Lignes / tables</th><th>Sauvegardes</th><th>Dernier export</th></tr></thead>
+        <tbody>${(d.espaces || []).map(e => `<tr><td>${esc(e.cle)}</td><td>${ko(e.database?.bytes)}</td><td>${e.database?.rows_total ?? 0} / ${e.database?.tables_total ?? 0}</td><td>${e.backups?.count ?? 0} · ${esc(e.backups?.latest_at || 'aucune')}</td><td>${esc(e.database?.last_export_at || 'aucun')}</td></tr>`).join('')}</tbody></table></div>
+      <div class="admin-card"><h2>Code mort candidat (inventaire, à décider)</h2>
+        <p class="admin-note">${esc(d.dead_code?.note || '')}</p>
+        ${(d.dead_code?.candidates || []).length ? `<table class="admin-table"><tbody>${(d.dead_code.candidates || []).map(c => `<tr><td><code>${esc(c.name)}</code></td><td>${esc(c.file)}:${c.line}</td></tr>`).join('')}</tbody></table>` : '<p class="admin-empty">Aucun candidat détecté par recherche d’usages.</p>'}</div>`;
+  } catch (error) { toast(error.message, true); }
+}
+
 
 bindEvents();
 showTab('overview');
