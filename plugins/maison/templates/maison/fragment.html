@@ -1,0 +1,36 @@
+{# Fragment Maison intégré au shell : aucun <html>, aucun style propre. #}
+<div class="module-view module-maison" data-module-view="maison" data-quotidien-module="maison">
+  <div class="page-heading">
+    <div>
+      <p class="eyebrow">FOYER & PATRIMOINE · MAISON</p>
+      <h1>Maison</h1>
+      <p class="page-subtitle">Équipements, garanties, manuels et entretiens récurrents de la maison — chaudière, ramonage, VMC, gouttières — avec leurs échéances.</p>
+    </div>
+  </div>
+
+  <div class="pilotage-tabs" role="tablist" aria-label="Maison" data-quotidien-tabs></div>
+
+  <div data-quotidien-root>
+    <section class="panel property-empty"><div class="empty-state">
+      <div class="empty-illustration">⌂</div><strong>Chargement…</strong>
+      <span>La vue se charge dans GestiMénage.</span>
+    </div></section>
+  </div>
+
+  <dialog class="modal modal-wide" data-quotidien-dialog aria-labelledby="quotidienDialogTitle">
+    <form data-quotidien-form novalidate>
+      <div class="modal-head"><div>
+        <span class="section-kicker">MAISON</span>
+        <h2 id="quotidienDialogTitle" data-quotidien-dialog-title>Élément</h2>
+      </div><button type="button" class="icon-button" data-quotidien-close aria-label="Fermer">×</button></div>
+      <div class="modal-body">
+        <div class="form-grid" data-quotidien-form-fields></div>
+        <p class="form-error" data-quotidien-form-error role="alert"></p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="button button-quiet" data-quotidien-close>Annuler</button>
+        <button type="submit" class="button button-primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+</div>

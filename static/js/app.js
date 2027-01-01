@@ -322,6 +322,12 @@ function moduleIconSvg(icon) {
   if (icon === 'home') {
     return '<svg viewBox="0 0 24 24"><path d="m4 11 8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/></svg>';
   }
+  if (icon === 'car') {
+    return '<svg viewBox="0 0 24 24"><path d="M4 16v3a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h10v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-3"/><path d="M3 16l1.7-5.1A2 2 0 0 1 6.6 9.5h10.8a2 2 0 0 1 1.9 1.4L21 16"/><path d="M3 16h18"/><circle cx="7" cy="13.5" r=".6"/><circle cx="17" cy="13.5" r=".6"/></svg>';
+  }
+  if (icon === 'bolt') {
+    return '<svg viewBox="0 0 24 24"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5z"/></svg>';
+  }
   if (icon === 'sparkle') {
     return '<svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>';
   }

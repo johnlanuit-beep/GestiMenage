@@ -25,13 +25,16 @@ import json
 import sqlite3
 from datetime import date, timedelta
 
-DEMO_SEED_VERSION = 14
+DEMO_SEED_VERSION = 15
 
 TABLES_TO_CLEAR = (
     "audit_log", "quality_ignored",
     "transversal_checklist_items", "transversal_alert_memory", "transversal_settings",
     "foyer_shared_shares", "foyer_shared_expenses", "foyer_reimbursements",
     "foyer_children", "foyer_pet_care", "foyer_inventory", "foyer_member_roles",
+    "vehicule_pleins", "vehicule_entretiens", "vehicule_vehicules",
+    "maison_entretiens", "maison_equipements",
+    "energie_releves", "energie_compteurs",
     "bank_import_items", "bank_import_batches", "bank_import_mappings",
     "categorization_rules", "allocations", "transactions",
     "account_balance_milestones", "recurring", "month_balances",
@@ -1804,7 +1807,8 @@ def seed_demo(conn: sqlite3.Connection, today: date | None = None) -> dict:
         import transversal as _transversal
         _transversal.init_schema(conn)
         _settings = _transversal.default_settings()
-        for _family in ("projets", "protection", "sante", "fiscal", "vacances", "loisirs"):
+        for _family in ("projets", "protection", "sante", "fiscal", "vacances", "loisirs",
+                        "vehicule", "maison", "energie"):
             _settings["alert_families"][_family] = True
             _settings["checklist_families"][_family] = True
         _settings["checklist_families"]["locations"] = True
@@ -1953,6 +1957,140 @@ def seed_demo(conn: sqlite3.Connection, today: date | None = None) -> dict:
                 "warranty_until": _warranty, "insured": True,
                 "condition": "Bon état",
                 "notes": "Objet fictif de démonstration."})
+    except Exception:
+        pass
+
+
+    # Véhicule, Maison, Énergie fictifs (Lot 5) : consommation de
+    # plein à plein, garanties et entretiens, relevés et coût estimé
+    # — lecture seule en démo, aucune donnée réelle.
+    try:
+        import quotidien as _quotidien
+        _quotidien.init_schema(conn)
+        _voiture = _quotidien.save_item(conn, "demo", "vehicule",
+            "vehicules", {
+                "label": "Voiture familiale (fictive)", "kind": "voiture",
+                "brand": "Marque fictive", "model": "Modèle fictif",
+                "plate": "1-ABC-123",
+                "first_registration": (today - timedelta(days=1500)).isoformat(),
+                "purchase_date": (today - timedelta(days=900)).isoformat(),
+                "purchase_price": 18500, "current_value": 11900,
+                "owner_name": "Camille et Thomas (fictif)",
+                "fuel_type": "essence", "odometer_km": 43200,
+                "odometer_date": (today - timedelta(days=5)).isoformat(),
+                "insurance_company": "Assureur fictif",
+                "insurance_policy_ref": "POL-FICTIVE-001",
+                "insurance_renewal_date": (today + timedelta(days=50)).isoformat(),
+                "insurance_annual_cost": 720,
+                "technical_inspection_until": (today + timedelta(days=35)).isoformat(),
+                "next_service_date": (today + timedelta(days=70)).isoformat(),
+                "next_service_km": 45000,
+                "tires_current": "hiver",
+                "tires_since": (today - timedelta(days=40)).isoformat(),
+                "tires_next_swap": (today + timedelta(days=80)).isoformat(),
+                "notes": "Véhicule fictif de démonstration."})
+        _quotidien.save_item(conn, "demo", "vehicule", "vehicules", {
+            "label": "Vélo électrique (fictif)", "kind": "velo_electrique",
+            "fuel_type": "electrique", "odometer_km": 2840,
+            "notes": "Véhicule fictif de démonstration."})
+        for _days, _km, _qty, _cost, _full in (
+                (90, 42000, 40.0, 68.00, 1), (60, 42300, 15.0, 25.50, 0),
+                (30, 42600, 18.0, 30.60, 1), (5, 43200, 33.0, 56.10, 1)):
+            _quotidien.save_item(conn, "demo", "vehicule", "pleins", {
+                "vehicle_id": _voiture["id"],
+                "date": (today - timedelta(days=_days)).isoformat(),
+                "km": _km, "quantity": _qty, "total_cost": _cost,
+                "full_tank": _full, "station": "Station fictive",
+                "notes": "Plein fictif."})
+        for _kind, _label, _days, _km, _cost, _next, _result in (
+                ("entretien", "Révision annuelle (fictive)", 200, 40500,
+                 280.00, 70, ""),
+                ("controle_technique", "Contrôle technique (fictif)", 330,
+                 39800, 45.00, 35, "remarques"),
+                ("pneus", "Permutation pneus hiver (fictive)", 40, 42900,
+                 60.00, 80, "")):
+            _quotidien.save_item(conn, "demo", "vehicule", "entretiens", {
+                "vehicle_id": _voiture["id"], "kind": _kind,
+                "label": _label,
+                "date": (today - timedelta(days=_days)).isoformat(),
+                "km": _km, "cost": _cost, "provider": "Garage fictif",
+                "result": _result,
+                "next_date": (today + timedelta(days=_next)).isoformat(),
+                "notes": "Intervention fictive."})
+        _chaudiere = _quotidien.save_item(conn, "demo", "maison",
+            "equipements", {
+                "label": "Chaudière gaz (fictive)", "category": "chauffage",
+                "location": "Buanderie", "brand": "Marque fictive",
+                "installed_date": (today - timedelta(days=1400)).isoformat(),
+                "purchase_price": 4200, "installer": "Chauffagiste fictif",
+                "warranty_until": (today + timedelta(days=400)).isoformat(),
+                "manual_ref": "Classeur Maison (fictif), onglet Chauffage",
+                "condition": "bon",
+                "next_maintenance_date": (today + timedelta(days=25)).isoformat(),
+                "maintenance_interval_months": 12,
+                "notes": "Équipement fictif de démonstration."})
+        for _label, _cat, _loc, _warranty, _next in (
+                ("Lave-linge (fictif)", "electromenager", "Buanderie", 38, None),
+                ("VMC double flux (fictive)", "ventilation", "Grenier", 700, 15),
+                ("Toiture tuiles (fictive)", "toiture", "Toit", 1500, None)):
+            _quotidien.save_item(conn, "demo", "maison", "equipements", {
+                "label": _label, "category": _cat, "location": _loc,
+                "warranty_until": (today + timedelta(days=_warranty)).isoformat(),
+                "next_maintenance_date": (
+                    (today + timedelta(days=_next)).isoformat()
+                    if _next else ""),
+                "manual_ref": "Classeur Maison (fictif)",
+                "condition": "bon", "notes": "Équipement fictif."})
+        for _kind, _label, _days, _cost, _next, _equip in (
+                ("chaudiere", "Entretien annuel chaudière (fictif)", 340,
+                 145.00, 25, _chaudiere["id"]),
+                ("ramonage", "Ramonage cheminée (fictif)", 300, 85.00, 65,
+                 None),
+                ("vmc", "Filtres VMC (fictif)", 170, 40.00, 15, None),
+                ("gouttieres", "Nettoyage gouttières (fictif)", 120, 110.00,
+                 45, None)):
+            _quotidien.save_item(conn, "demo", "maison", "entretiens", {
+                "kind": _kind, "label": _label,
+                "equipment_id": _equip or "",
+                "date": (today - timedelta(days=_days)).isoformat(),
+                "cost": _cost, "provider": "Prestataire fictif",
+                "next_date": (today + timedelta(days=_next)).isoformat(),
+                "notes": "Entretien fictif, résultat conforme."})
+        for _label, _type, _price, _fixed, _contract, _readings in (
+                ("Électricité maison (fictif)", "electricite", 0.32, 120,
+                 55, ((180, 12000), (90, 13500), (2, 14800))),
+                ("Gaz maison (fictif)", "gaz", 1.05, 180, 55,
+                 ((180, 3200), (90, 3650), (2, 3980))),
+                ("Eau maison (fictif)", "eau", 4.50, 60, None,
+                 ((180, 450), (90, 478), (2, 503)))):
+            _meter = _quotidien.save_item(conn, "demo", "energie",
+                "compteurs", {
+                    "label": _label, "energy_type": _type,
+                    "meter_number": "COMPTEUR-FICTIF",
+                    "supplier": "Fournisseur fictif",
+                    "contract_ref": "CONTRAT-FICTIF",
+                    "contract_end_date": (
+                        (today + timedelta(days=_contract)).isoformat()
+                        if _contract else ""),
+                    "unit_price": _price, "fixed_annual_fee": _fixed,
+                    "next_reading_date": (today + timedelta(days=20)).isoformat(),
+                    "notes": "Compteur fictif de démonstration."})
+            for _days, _reading in _readings:
+                _quotidien.save_item(conn, "demo", "energie", "releves", {
+                    "meter_id": _meter["id"],
+                    "date": (today - timedelta(days=_days)).isoformat(),
+                    "reading": _reading, "notes": "Relevé fictif."})
+        _cuve = _quotidien.save_item(conn, "demo", "energie", "compteurs", {
+            "label": "Cuve mazout (fictive)", "energy_type": "mazout",
+            "supplier": "Livreur fictif", "unit_price": 1.05,
+            "capacity": 3000, "notes": "Cuve fictive de démonstration."})
+        for _days, _qty, _cost in ((300, 1200, 1260.00),
+                                   (60, 900, 945.00)):
+            _quotidien.save_item(conn, "demo", "energie", "releves", {
+                "meter_id": _cuve["id"],
+                "date": (today - timedelta(days=_days)).isoformat(),
+                "delivered_quantity": _qty, "cost": _cost,
+                "notes": "Livraison fictive."})
     except Exception:
         pass
 

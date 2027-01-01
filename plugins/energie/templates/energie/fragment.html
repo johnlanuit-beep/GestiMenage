@@ -1,0 +1,36 @@
+{# Fragment Énergie intégré au shell : aucun <html>, aucun style propre. #}
+<div class="module-view module-energie" data-module-view="energie" data-quotidien-module="energie">
+  <div class="page-heading">
+    <div>
+      <p class="eyebrow">FOYER & PATRIMOINE · ÉNERGIE</p>
+      <h1>Énergie</h1>
+      <p class="page-subtitle">Compteurs, contrats et relevés d'électricité, gaz, eau et mazout — consommation et coût estimé explicables, la facture du fournisseur fait foi.</p>
+    </div>
+  </div>
+
+  <div class="pilotage-tabs" role="tablist" aria-label="Énergie" data-quotidien-tabs></div>
+
+  <div data-quotidien-root>
+    <section class="panel property-empty"><div class="empty-state">
+      <div class="empty-illustration">⌂</div><strong>Chargement…</strong>
+      <span>La vue se charge dans GestiMénage.</span>
+    </div></section>
+  </div>
+
+  <dialog class="modal modal-wide" data-quotidien-dialog aria-labelledby="quotidienDialogTitle">
+    <form data-quotidien-form novalidate>
+      <div class="modal-head"><div>
+        <span class="section-kicker">ÉNERGIE</span>
+        <h2 id="quotidienDialogTitle" data-quotidien-dialog-title>Élément</h2>
+      </div><button type="button" class="icon-button" data-quotidien-close aria-label="Fermer">×</button></div>
+      <div class="modal-body">
+        <div class="form-grid" data-quotidien-form-fields></div>
+        <p class="form-error" data-quotidien-form-error role="alert"></p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="button button-quiet" data-quotidien-close>Annuler</button>
+        <button type="submit" class="button button-primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+</div>

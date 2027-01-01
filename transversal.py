@@ -127,6 +127,28 @@ FAMILIES = {
                        "plugin Foyer réel.",
         "alert_default": False, "checklist_default": False, "source": "foyer",
     },
+    "vehicule": {
+        "label": "Véhicule",
+        "description": "Contrôle technique, renouvellement "
+                       "d'assurance, entretiens et permutation des "
+                       "pneus du plugin Véhicule.",
+        "alert_default": False, "checklist_default": False,
+        "source": "vehicule",
+    },
+    "maison": {
+        "label": "Maison",
+        "description": "Fins de garantie et entretiens de la maison "
+                       "(chaudière, ramonage, VMC…) du plugin Maison.",
+        "alert_default": False, "checklist_default": False,
+        "source": "maison",
+    },
+    "energie": {
+        "label": "Énergie",
+        "description": "Fins de contrat et relevés à faire des "
+                       "compteurs du plugin Énergie.",
+        "alert_default": False, "checklist_default": False,
+        "source": "energie",
+    },
 }
 
 # Types d'alerte historiques du cœur -> famille d'adoption.

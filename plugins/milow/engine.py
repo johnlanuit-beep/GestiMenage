@@ -611,7 +611,10 @@ class LocalDeterministicProvider:
                 "projets, qui doit quoi dans les dépenses partagées, "
                 "la garde et la pension alimentaire, les soins des "
                 "animaux, l'inventaire et les rôles du foyer réel, "
-                "et un résumé d'ensemble. Si un module "
+                "la consommation et les échéances du véhicule, les "
+                "garanties et entretiens de la maison, les relevés "
+                "et la consommation d'énergie (si ces modules sont "
+                "activés), et un résumé d'ensemble. Si un module "
                 "(pension, fiscal, voyages…) est activé, je peux "
                 "aussi en résumer l'essentiel. Quand un lien n'est "
                 "que déductible, je le présente comme une déduction "
@@ -625,6 +628,11 @@ class LocalDeterministicProvider:
         foyer_answer = self._foyer(q, tools)
         if foyer_answer is not None:
             return foyer_answer
+
+        # -- véhicule, maison, énergie (Lot 5) : lecture seule.
+        quotidien_answer = self._quotidien(q, tools)
+        if quotidien_answer is not None:
+            return quotidien_answer
 
         # -- conversation et questions relationnelles -----------------
         # Avant le dialogue identité/mémoire pour « X est mon épouse »
@@ -1066,6 +1074,72 @@ class LocalDeterministicProvider:
             links=link,
             sources=[foyer.get("formula") or
                      "Source : module Foyer réel."])
+
+    def _quotidien(self, q, tools):
+        """Véhicule, Maison, Énergie (Lot 5) : lecture seule, sources.
+
+        Ne répond que si le plugin concerné est actif pour le foyer ;
+        sinon le dit et indique où l'activer, sans inventer.
+        """
+        vehicule_triggers = (
+            "vehicule", "voiture", "moto", "controle technique",
+            "carburant", "plein", "pneus", "kilometrage",
+            "consommation de la voiture", "entretien de la voiture",
+            "assurance auto", "assurance voiture")
+        maison_triggers = (
+            "chaudiere", "ramonage", "vmc", "gouttieres",
+            "equipement", "entretien de la maison",
+            "entretiens de la maison", "manuel de", "garantie")
+        energie_triggers = (
+            "electricite", "compteur", "releve", "mazout", "pellets",
+            "consommation d'energie", "consommation electrique",
+            "consommation de gaz", "consommation d'eau",
+            "contrat d'energie", "contrat energie", "facture d'energie")
+        if any(w in q for w in vehicule_triggers):
+            module_id, label = "vehicule", "Véhicule"
+        elif any(w in q for w in energie_triggers) or (
+                "consommation" in q and "voiture" not in q):
+            module_id, label = "energie", "Énergie"
+        elif any(w in q for w in maison_triggers) \
+                and "garanties des objets" not in q:
+            module_id, label = "maison", "Maison"
+        else:
+            return None
+        summary = (tools.data.get("modules") or {}).get(module_id)
+        if summary is None:
+            return _answer(
+                module_id,
+                f"Le module {label} n'est pas activé pour ce foyer : "
+                "je ne peux donc pas répondre sur ce sujet sans "
+                "inventer. Activez-le dans Paramètres > Plugins, "
+                "encodez-y vos données, et je répondrai chiffres à "
+                "l'appui.",
+                links=[{"label": "Ouvrir les paramètres",
+                        "href": "#parametres"}],
+                sources=["Source : activation des plugins du foyer."],
+            )
+        lines = summary.get("lines") or []
+        if not lines:
+            return _answer(
+                module_id,
+                f"Le module {label} est activé, mais rien n'y est "
+                "encodé pour l'instant : je n'ai donc aucun chiffre "
+                "à vous donner sur ce sujet.",
+                links=[{"label": f"Ouvrir {label}",
+                        "href": f"#module/{module_id}"}],
+                sources=[f"Source : module {label}, tel qu'encodé."],
+            )
+        return _answer(
+            module_id,
+            " ".join(lines),
+            table=summary.get("table"),
+            links=[{"label": f"Ouvrir {label}",
+                    "href": f"#module/{module_id}"}],
+            sources=[
+                f"Source : module {label} (Lot 5), données encodées "
+                "par le foyer, calculs explicables dans l'écran du "
+                "module. Lecture seule : je ne modifie rien."],
+        )
 
     def _relational(self, question, q, tools, data, period,
                     period_label, period_source):
