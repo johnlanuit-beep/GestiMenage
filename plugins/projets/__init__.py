@@ -75,6 +75,7 @@ MANIFEST = {
         "fragment": "/api/modules/projets/view",
         "script": "/modules/projets/static/projets.js",
     },
+    "echeances": {"fournisseur": True, "description": "Fournisseur d'échéances déclaré pour le centre transversal (Lot 2)."},
     "settings": {"activation": "par foyer, dans Paramètres > Modules"},
 }
 
@@ -307,3 +308,29 @@ def create_blueprint(context):
     from .routes import create_blueprint as _create
 
     return _create(context)
+
+def deadlines(db, household_id, start, end):
+    """Fournisseur d'échéances déclaré (Lot 2) : jalons ouverts et dates cibles."""
+    items = []
+    for row in db.execute(
+            "SELECT j.id, j.label, j.due_date, j.amount, p.title FROM projets_jalons j "
+            "JOIN projets_projets p ON p.id=j.projet_id WHERE j.household_id=? "
+            "AND p.archived_at='' AND j.closed=0 AND j.state<>'fait' "
+            "AND j.due_date BETWEEN ? AND ? ORDER BY j.due_date",
+            (household_id, start.isoformat(), end.isoformat())):
+        items.append({"key": f"projets:jalon:{row['id']}", "date": row["due_date"],
+                      "title": f"{row['title']} — {row['label']}",
+                      "detail": "Jalon de projet pas encore fait.",
+                      "amount": row["amount"] or None, "direction": "sortie",
+                      "family": "projets", "view": "module/projets",
+                      "action": "Ouvrir Projets"})
+    for row in db.execute(
+            "SELECT id, title, target_date, budget FROM projets_projets "
+            "WHERE household_id=? AND archived_at='' AND target_date BETWEEN ? AND ? "
+            "ORDER BY target_date", (household_id, start.isoformat(), end.isoformat())):
+        items.append({"key": f"projets:cible:{row['id']}", "date": row["target_date"],
+                      "title": f"Date cible — {row['title']}",
+                      "detail": "Date cible du projet.", "amount": None,
+                      "direction": "neutre", "family": "projets",
+                      "view": "module/projets", "action": "Ouvrir Projets"})
+    return items

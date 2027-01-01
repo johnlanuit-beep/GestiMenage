@@ -316,6 +316,9 @@ function moduleIconSvg(icon) {
   if (icon === 'wrench') {
     return '<svg viewBox="0 0 24 24"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7z"/></svg>';
   }
+  if (icon === 'compass') {
+    return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>';
+  }
   if (icon === 'sparkle') {
     return '<svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>';
   }
@@ -13164,9 +13167,13 @@ async function loadAlerts() {
     const data = await api('/api/alerts');
     state.alerts = Array.isArray(data.alerts) ? data.alerts : [];
     state.alertsCounts = data.counts || {};
+    state.alertsUnseen = data.unseen_count ?? state.alerts.length;
+    state.alertsHidden = data.hidden_count || 0;
   } catch (error) {
     state.alerts = [];
     state.alertsCounts = {};
+    state.alertsUnseen = 0;
+    state.alertsHidden = 0;
   }
   renderAlerts();
 }
@@ -13174,12 +13181,17 @@ async function loadAlerts() {
 function alertItemHtml(item) {
   const gravity = ['urgent', 'attention', 'info'].includes(item.gravite) ? item.gravite : 'info';
   const mark = gravity === 'urgent' ? '!' : (gravity === 'attention' ? '▲' : 'i');
-  return `<article class="alert-item gravity-${gravity}">
+  return `<article class="alert-item gravity-${gravity}${item.seen ? ' is-seen' : '' }">
     <span class="alert-mark" aria-hidden="true">${mark}</span>
     <div class="alert-body">
       <div class="alert-head"><strong>${escapeHtml(item.title)}</strong><em>${escapeHtml(item.type_label || '')}</em></div>
       <p>${escapeHtml(item.message)}</p>
       <button type="button" class="text-action alert-go" data-alert-view="${escapeHtml(item.view || 'overview')}">${escapeHtml(item.action || 'Ouvrir')} <span aria-hidden="true">→</span></button>
+      <div class="alert-memory-actions">
+        <button type="button" data-alert-memory="seen" data-alert-key="${escapeHtml(item.id)}" data-alert-fingerprint="${escapeHtml(item.fingerprint || '')}">Vu</button>
+        <button type="button" data-alert-memory="snoozed" data-alert-key="${escapeHtml(item.id)}" data-alert-fingerprint="${escapeHtml(item.fingerprint || '')}">Reporter</button>
+        <button type="button" data-alert-memory="dismissed" data-alert-key="${escapeHtml(item.id)}" data-alert-fingerprint="${escapeHtml(item.fingerprint || '')}">Écarter</button>
+      </div>
     </div>
   </article>`;
 }
@@ -13188,8 +13200,9 @@ function renderAlerts() {
   const alerts = state.alerts || [];
   const badge = $('#alertsBadge');
   if (badge) {
-    badge.hidden = alerts.length === 0;
-    badge.textContent = alerts.length > 99 ? '99+' : String(alerts.length);
+    const unseen = state.alertsUnseen ?? alerts.length;
+    badge.hidden = unseen === 0;
+    badge.textContent = unseen > 99 ? '99+' : String(unseen);
     badge.classList.toggle('is-urgent', Boolean(state.alertsCounts && state.alertsCounts.urgent));
   }
   const bell = $('#alertsBell');
@@ -13237,11 +13250,40 @@ function bindTopToolsEvents() {
     if (refresh) refresh.disabled = true;
     loadAlerts().finally(() => { if (refresh) refresh.disabled = false; });
   });
-  $('#alertsList')?.addEventListener('click', event => {
+  $('#alertsList')?.addEventListener('click', async event => {
+    const memoryButton = event.target.closest('[data-alert-memory]');
+    if (memoryButton) {
+      memoryButton.disabled = true;
+      try {
+        await api('/api/alerts/memory', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            alert_key: memoryButton.dataset.alertKey,
+            state: memoryButton.dataset.alertMemory,
+            fingerprint: memoryButton.dataset.alertFingerprint,
+          }),
+        });
+        await loadAlerts();
+      } catch (error) {
+        memoryButton.disabled = false;
+        showToast(error.message, true);
+      }
+      return;
+    }
     const target = event.target.closest('[data-alert-view]');
     if (!target) return;
     closeTopPanels();
-    setView(target.dataset.alertView || 'overview');
+    const view = target.dataset.alertView || 'overview';
+    if (view.startsWith('module/')) {
+      const [, moduleId, subroute] = view.split('/');
+      showModuleView(moduleId, subroute || '', { push: true });
+    } else {
+      setView(view);
+    }
+  });
+  $('#alertsCentreLink')?.addEventListener('click', () => {
+    closeTopPanels();
+    showModuleView('pilotage', 'alertes', { push: true });
   });
   document.addEventListener('click', event => {
     if (!event.target.closest('.top-tool')) closeTopPanels();

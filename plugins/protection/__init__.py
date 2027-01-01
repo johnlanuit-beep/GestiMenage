@@ -33,6 +33,7 @@ MANIFEST = {
         "fragment": "/api/modules/protection/view",
         "script": "/modules/protection/static/protection.js",
     },
+    "echeances": {"fournisseur": True, "description": "Fournisseur d'échéances déclaré pour le centre transversal (Lot 2)."},
     "settings": {"activation": "par foyer, dans Paramètres > Plugins"},
 }
 
@@ -138,3 +139,20 @@ def create_blueprint(context):
     from .routes import create_blueprint as _create
 
     return _create(context)
+
+def deadlines(db, household_id, start, end):
+    """Fournisseur d'échéances déclaré (Lot 2) : renouvellements et fins de polices."""
+    items = []
+    for row in db.execute(
+            "SELECT id, label, renewal_date, end_date, premium FROM protection_polices "
+            "WHERE household_id=? AND archived_at='' AND status='Active' ORDER BY label",
+            (household_id,)):
+        due = row["renewal_date"] or row["end_date"]
+        if due and start.isoformat() <= due <= end.isoformat():
+            items.append({"key": f"protection:police:{row['id']}", "date": due,
+                          "title": row["label"],
+                          "detail": "Renouvellement ou fin de police : comparer avant de reconduire.",
+                          "amount": row["premium"] or None, "direction": "sortie",
+                          "family": "protection", "view": "module/protection",
+                          "action": "Ouvrir Protection"})
+    return items
