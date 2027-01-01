@@ -28,7 +28,7 @@ Application web locale de suivi du budget du ménage, des comptes, du patrimoine
 | --- | --- | --- |
 | Budget | Recettes, dépenses, transferts internes (débit/crédit des comptes concernés), ventilation, filtres, bilan mensuel, vue d’ensemble par période, natures d’opération personnalisables, mois budgétaire (jour pivot, « à imputer au mois suivant »), opérations à valider (mois suivant, mois à venir), synchronisation du solde d’un compte des opérations | Comptabilité en partie double, TVA, déclarations fiscales |
 | Récurrences | Modèles **mensuels** ou **ponctuels** (date unique), génération manuelle ou automatique, validation des occurrences et des opérations à valider, préparation du mois suivant | Récurrences à périodicité autre que mensuelle (hebdomadaire, annuelle…), abonnements liés à une carte bancaire |
-| Patrimoine | Biens immobiliers, propriétaires multiples, équipements, PEB, estimation indicative de marché | Expertise immobilière certifiée, gestion locative comptable complète |
+| Patrimoine | Biens immobiliers approfondis (cadastre, urbanisme consigné, raccordements, copropriété), quotes-parts de propriété, registre de documents, actif net historisé, estimation indicative de marché | Expertise immobilière certifiée, conclusion juridique, hébergement de documents, gestion locative comptable complète |
 | Locations | Baux, locataires, indexation, paiements, tolérance, courriers, archives annuelles | Comptabilité du syndic, encaissement bancaire automatisé |
 | Emprunts | Crédits et renting, échéanciers, versements, suivi du capital | Offres de crédit, calcul de scoring |
 | Sécurité | Session signée, CSRF, mot de passe scrypt, Google OAuth 2.0 / OIDC avec PKCE, limitation des tentatives | Authentification multi-utilisateurs avec rôles distincts |
@@ -71,7 +71,7 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Indicateur | Valeur |
 | --- | --- |
 | Écrans de l’application | 18 |
-| Routes HTTP / API | 207 |
+| Routes HTTP / API | 218 |
 | Tables SQL | 35 |
 | Colonnes SQL | 463 |
 | Natures par défaut | 27 (9 recettes, 18 dépenses) |
@@ -82,7 +82,7 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Ligne de paiement proposée avant l’échéance | 3 jours ouvrables |
 | Base par défaut de l’indice santé | 2013 |
 | Durée maximale d’un renting | 60 mois |
-| Lignes de code | `app.py` : 16012 · `static/js/app.js` : 13707 · `templates/index.html` : 2072 · `static/css/app.css` : 2621 · `tests/` : 8514 |
+| Lignes de code | `app.py` : 16362 · `static/js/app.js` : 14177 · `templates/index.html` : 2343 · `static/css/app.css` : 2670 · `tests/` : 8515 |
 <!-- AUTO:CONSTATS:END -->
 
 ## 2. Glossaire
@@ -155,7 +155,11 @@ Le glossaire ci-dessous est la référence des termes employés dans l’interfa
 | **PEB** | Performance énergétique du bien, de A+++ à G, utilisée comme critère d’estimation. | Patrimoine |
 | **Sources d’énergie** | Chauffage ou énergie du bien : mazout, gaz, électricité, pompe à chaleur, bois, pellets. | Patrimoine |
 | **Surface annexe** | Garage, caves, places de parking, annexes diverses, valorisées dans l’estimation selon le prix local du bâti. | Patrimoine |
-| **Revenu cadastral** | Montant du registre cadastral du bien (information patrimoniale). | Patrimoine |
+| **Revenu cadastral** | Montant du registre cadastral du bien (information patrimoniale), avec date de notification et mention indexé ou non. | Patrimoine |
+| **Quote-part de propriété** | Part (%) et nature du droit (pleine propriété, usufruit, nue-propriété, indivision…) de chaque propriétaire d'un bien. Un total différent de 100 % est signalé, jamais bloquant. | Patrimoine |
+| **Registre de documents** | Liste des documents d'un bien (type, référence, où il se trouve, échéance, personne informée) : registre seul, aucun fichier n'est hébergé. | Patrimoine |
+| **Actif net** | Biens + comptes actifs − capital restant dû des emprunts, historisé par instantanés datés. Hors pension complémentaire, assurance-vie et mobilier. | Patrimoine |
+| **Complétude de fiche** | Score de remplissage d'une fiche bien ; « inconnu » consigné avec source et date compte comme renseigné, un vide non. | Patrimoine |
 | **Estimation de marché** | Valeur indicative et fourchette calculées à partir des prix médians Statbel, ajustées des caractéristiques du bien et du prix d’achat. Résultat enregistré avec le bien. | Patrimoine |
 | **Occupation** | Usage du bien : résidence principale, seconde résidence ou en location. | Patrimoine |
 | **Location** | Bien loué, suivi par un **bail** et un **locataire** dans l’écran « Gestion location ». | Patrimoine, Locations & rentes |
@@ -630,6 +634,18 @@ Champs par type :
 #### 5.5.4 Tuile « Financement et rentrées »
 
 Sous le filtre par membre, synthèse des biens affichés : emprunts (période, statut, mensualité, capital, totaux), rentrées locatives par bien et au total (par mois et par an), charges locatives des appartements ventilées à part (« à remettre au syndic, hors revenu »), total encaissé (loyer + charges) distingué du revenu locatif, écart mensuel loyers − mensualités.
+
+#### 5.5.5 Fiche bien approfondie, registre, actif net (Lot 3)
+
+- **Socle commun** : adresse structurée (rue, numéro, code postal, commune, pays), origine étendue (Achat, Héritage/Succession, Donation, Construction, Autre) avec date, valeur de succession, valeur actuelle datée et sourcée, revenu cadastral daté (indexé oui/non/inconnu). Propriétaires avec **quote-part (%) et nature du droit** chacun ; coïndivisaires externes consignables ; total ≠ 100 % signalé sans blocage ; quotes-parts absentes jamais inventées.
+- **Volets repliables** dans le formulaire : Cadastre (division, section, parcelle, CAPAKey, contenance, nature, géomètre) ; Urbanisme & terrain (plan de secteur en zones % et m² déduits l'un de l'autre, parcelle exacte réservée à la construction, profondeur/largeur, part constructible et verte/agricole en % et m², prix au m² par partie, zone inondable, contraintes, règles communales, permis, certificat, avis officiel) ; Raccordements (eau, égouttage, électricité, gaz, télécom, voirie en liste fermée : raccordé / raccordable à rue / avec extension / non raccordable / inconnu / non applicable, distance, gestionnaire, coût estimé) ; Actes & droits (acte, servitudes, indivision, hypothèque, bail à ferme avec occupant et échéance) ; Technique (année de construction, PEB valeur/date/échéance/certificateur, chauffage, toiture, électricité, cuve, travaux) ; Copropriété (quotes-parts n/m, lots, syndic et contact, fonds de réserve/roulement, provision, dernière AG, travaux votés) ; Documents.
+- **« Inconnu » explicite** : chaque champ de contrainte distingue « pas encore cherché » (vide) de « cherché, inconnu » ; les données urbanistiques sont **consignées avec source et date, sans aucune conclusion juridique** (mention affichée sur la fiche et la carte : à confirmer auprès de la commune, du Géoportail wallon ou du notaire).
+- **Registre de documents du bien** : type (acte d'achat, acte de base, PEB, certificat d'urbanisme, plan cadastral, bail signé, assurance habitation, garantie…), titre, référence, **où se trouve le document**, dates, échéance, résumé, personne informée. **Registre seul : aucun fichier n'est hébergé.**
+- **Valorisations historisées** : chaque changement de valeur actuelle (ou de sa date) est consigné ; ajout manuel possible avec option « en faire la valeur actuelle ».
+- **Actif net historisé** : panneau en tête du Patrimoine, formule affichée (biens + comptes actifs − capital restant dû), limites explicites (hors pension complémentaire, assurance-vie, mobilier), biens sans date de valeur signalés, instantané du jour historisable (remplacement confirmé si déjà fait).
+- **Score de complétude** par fiche (barre + éléments manquants), adapté au type de bien ; **explicabilité** « D'où vient cette valeur ? » sur chaque carte.
+- **Composant adresse réutilisable** partout où une adresse se saisit (bien, membre, projet, voyage, agence, praticien, compagnie, lieu d'activité, plugins Santé/Protection/Loisirs/Vacances) : autocomplétion **OpenStreetMap/Nominatim** sur action explicite de saisie, saisie manuelle toujours possible, latitude/longitude stockées avec **source et date**, carte d'aperçu **Leaflet vendorisé** (aucun CDN ; tuiles OSM chargées seulement à l'ouverture de la carte), lien itinéraire, adresse structurée. Fournisseur par défaut gratuit et sans clé ; **Google Maps API** (Places/Geocoding) documenté comme option exigeant compte Google Cloud, clé API stockée de façon sûre, facturation et **choix explicite du foyer** — non activé. En démo lecture seule, aucune autocomplétion ni écriture ; en test, appels réseau mockés.
+- **API** : `GET /api/properties/<id>` (détail, documents, valorisations), CRUD `.../documents`, `POST .../valuations`, `GET /api/patrimoine/net-worth`, `POST /api/patrimoine/net-worth/snapshots`, `POST /api/geo/search`, `GET /api/geo/provider`, `GET|PUT /api/geo-locations` (localisations génériques par entité). Migration douce : colonnes et tables ajoutées sans écraser l'existant.
 
 ### 5.6 Locations & rentes
 
@@ -1478,6 +1494,11 @@ Toutes les routes renvoient du JSON, sauf `/` et `/login` (HTML) et les redirect
 | `POST` | `/api/properties` | `create_property` | Crée un bien |
 | `PUT` | `/api/properties/<int:property_id>` | `update_property` | Modifie un bien |
 | `DELETE` | `/api/properties/<int:property_id>` | `delete_property` | Archive un bien |
+| `GET` | `/api/properties/<int:property_id>` | `get_property_detail` | Consulte un élément |
+| `POST` | `/api/properties/<int:property_id>/documents` | `create_property_document` | Registre documents du bien : référence et lieu, aucun fichier hébergé. |
+| `PUT` | `/api/properties/<int:property_id>/documents/<int:doc_id>` | `update_property_document` | Met à jour un élément |
+| `DELETE` | `/api/properties/<int:property_id>/documents/<int:doc_id>` | `delete_property_document` | Supprime un élément |
+| `POST` | `/api/properties/<int:property_id>/valuations` | `create_property_valuation` | Crée un élément |
 | `POST` | `/api/geocode` | `geocode` | Géocode une adresse (OpenStreetMap / Nominatim) |
 | `POST` | `/api/properties/market-estimate` | `market_estimate` | Calcule une estimation de marché indicative pour un bien |
 | `GET` | `/api/market/status` | `market_status` | État et fraîcheur des données de marché Statbel |
@@ -1688,6 +1709,12 @@ Toutes les routes renvoient du JSON, sauf `/` et `/login` (HTML) et les redirect
 | `POST` | `/api/entretien/restauration-test` | `entretien_restore_test` | Restauration de test : archive importée dans un foyer isolé. |
 | `GET` | `/api/entretien/qualite` | `entretien_quality` | Constats qualité v1 (§8.4), écarts de rapprochement du cœur inclus. |
 | `POST` | `/api/entretien/qualite/ignorer` | `entretien_quality_ignore` | Ignore un constat avec mémoire (clé + empreinte des données). |
+| `GET` | `/api/patrimoine/net-worth` | `get_net_worth` | Consulte un élément |
+| `POST` | `/api/patrimoine/net-worth/snapshots` | `create_net_worth_snapshot` | Instantané daté de l'actif net : historisé, jamais écrasé en silence. |
+| `GET` | `/api/geo/provider` | `geo_provider` | Point d’entrée API |
+| `POST` | `/api/geo/search` | `geo_search` | Autocomplétion d'adresse (action explicite ; bloquée en démo). |
+| `GET` | `/api/geo-locations` | `list_geo_locations` | Liste les éléments |
+| `PUT` | `/api/geo-locations` | `upsert_geo_location` | Localisation stockée d'une entité (membre, contact, voyage…). |
 <!-- AUTO:ROUTES:END -->
 
 ### 8.2 Conventions de réponse

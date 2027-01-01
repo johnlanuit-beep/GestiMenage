@@ -9,11 +9,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
   <script>try{if(localStorage.getItem('gestimenage-theme')==='dark')document.documentElement.dataset.theme='dark';}catch(e){}</script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
   <script src="{{ url_for('static', filename='js/palette.js') }}"></script>
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+  <script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}" defer></script>
 </head>
 <body>
   <svg class="svg-filters" width="0" height="0" aria-hidden="true" focusable="false">
@@ -388,6 +388,12 @@
             <article class="property-stat"><span class="property-stat-label">PLUS-VALUE LATENTE</span><strong id="propertyTotalGain">0,00 €</strong><small id="propertyTotalGainSub">—</small></article>
             <article class="property-stat"><span class="property-stat-label">EMPRUNTS</span><strong id="propertyLoanCount">0</strong><small id="propertyLoanSub">Aucun emprunt en cours</small></article>
           </div>
+          <section class="panel net-worth-panel" id="netWorthPanel">
+            <div class="panel-heading"><div><div class="section-kicker">ACTIF NET DU FOYER</div><h2>Biens + comptes − emprunts</h2></div><button type="button" class="button button-quiet" id="netWorthSnapshot">Historiser l’actif net du jour</button></div>
+            <div class="net-worth-grid" id="netWorthGrid"><p class="form-hint">Chargement de l’actif net…</p></div>
+            <p class="form-hint" id="netWorthExplain"></p>
+            <div class="net-worth-history" id="netWorthHistory" aria-label="Historique de l’actif net"></div>
+          </section>
           <section class="property-residence panel" id="propertyResidence" hidden>
             <div class="panel-heading"><div><div class="section-kicker">RÉSIDENCE DU MÉNAGE</div><h2>Le bien où vit le foyer</h2></div><span class="panel-badge">RÉSIDENCE PRINCIPALE</span></div>
             <div class="property-grid" id="propertyResidenceGrid"></div>
@@ -990,6 +996,7 @@
             <label class="field"><span>Date de naissance</span><input name="birth_date" type="date"></label>
             <label class="field checkbox-field"><span>Statut « à charge »</span><span class="switch-row"><input name="dependent" type="checkbox"><span class="switch" aria-hidden="true"></span><em>Personne à charge du foyer</em></span></label>
             <label class="field"><span>Ville (CV)</span><input name="city" maxlength="80" placeholder="Ex. Bruxelles"></label>
+            <label class="field field-wide"><span>Adresse du membre (facultatif)</span><input name="address" data-address-autocomplete="member" maxlength="240" placeholder="Ex. Rue de Namur 1, 5310 Eghezée"></label>
             <label class="field"><span>Téléphone (CV)</span><input name="phone" maxlength="40" placeholder="Ex. +32 470 12 34 56"></label>
             <label class="field field-wide"><span>E-mail (CV)</span><input name="email" type="email" maxlength="120" placeholder="Ex. alex@example.be"></label>
           </div>
@@ -1192,15 +1199,22 @@
         <span>Propriétaires (un ou plusieurs membres)</span>
         <div class="owner-picker" id="propertyOwnersPicker" role="group" aria-label="Propriétaires du bien"></div>
         <p class="form-hint" id="propertyOwnersHint">Sélectionnez un ou plusieurs membres du foyer propriétaires du bien (par exemple le père et la mère).</p>
+        <div id="propertyOwnerShares"></div>
+        <p class="form-hint" id="propertyOwnersShareWarning" role="status"></p>
       </div>
       <div class="form-grid">
-        <label class="field"><span>Origine</span><select name="origin"><option value="Achat">Achat</option><option value="Héritage/Succession">Héritage/Succession</option></select></label>
+        <label class="field"><span>Origine</span><select name="origin"><option value="Achat">Achat</option><option value="Héritage/Succession">Héritage/Succession</option><option value="Donation">Donation</option><option value="Construction">Construction</option><option value="Autre">Autre</option></select></label>
         <label class="field"><span>Type de bien</span><select name="property_type" id="propertyTypeSelect"><option value="Maison">Maison</option><option value="Villa">Villa</option><option value="Appartement">Appartement</option><option value="Terrain">Terrain</option><option value="Immeuble">Immeuble</option><option value="Garage">Garage</option><option value="Parking">Parking</option><option value="Autre">Autre</option></select></label>
         <label class="field"><span>État du bien</span><select name="state"><option value="Excellent">Excellent</option><option value="Bon" selected>Bon</option><option value="À rafraîchir">À rafraîchir</option><option value="À rénover">À rénover</option><option value="En travaux">En travaux</option><option value="Autre">Autre</option></select></label>
         <label class="field"><span>Valeur d’achat / d’origine</span><div class="amount-input"><input name="purchase_value" type="number" step="0.01" min="0" value="0" required placeholder="0,00"><b>€</b></div></label>
         <label class="field"><span>Année d’acquisition (facultatif)</span><input name="purchase_year" type="number" min="1900" max="2100" step="1" placeholder="Ex. 2021"></label>
         <label class="field"><span>Valeur actuelle</span><div class="amount-input"><input name="current_value" type="number" step="0.01" min="0" value="0" required placeholder="0,00"><b>€</b></div></label>
+        <label class="field"><span>Date d’origine (acte, succession…)</span><input name="origin_date" type="date"></label>
+        <label class="field"><span>Valeur de succession (si différente)</span><div class="amount-input"><input name="succession_value" type="number" step="0.01" min="0" placeholder="0,00"><b>€</b></div></label>
+        <label class="field"><span>Date de la valeur actuelle</span><input name="current_value_date" type="date"></label>
+        <label class="field"><span>Source de la valeur actuelle</span><select name="current_value_source"><option value="">Non précisée</option><option>Estimation propre</option><option>Statbel (indicatif)</option><option>Expertise</option><option>Notaire</option><option>Agent immobilier</option><option>Prix d’achat indexé</option><option>Valeur de succession</option><option>Autre</option><option>Inconnue</option></select></label>
       </div>
+      <p class="form-hint" id="propertyCompletenessHint" role="status"></p>
 
       <div class="form-section">
         <div class="form-section-head"><strong>Caractéristiques du bien</strong><span id="propertyTypeHint">Surface, façades, étage ou dimensions du terrain selon le type.</span></div>
@@ -1262,17 +1276,28 @@
 
       <div class="form-grid">
         <label class="field"><span>Revenu cadastral (registre cadastral)</span><div class="amount-input"><input name="cadastral_income" type="number" step="0.01" min="0" placeholder="0,00"><b>€</b></div></label>
+        <label class="field"><span>Date de notification du RC</span><input name="cadastral_notified_at" type="date"></label>
+        <label class="field"><span>RC indexé ?</span><select name="cadastral_indexed"><option value="inconnu">Inconnu</option><option value="oui">Oui</option><option value="non">Non</option></select></label>
       </div>
 
       <div class="form-section">
         <div class="form-section-head"><strong>Adresse et géolocalisation</strong><span>Localisez l’adresse ou cliquez sur la carte pour affiner la position.</span></div>
-        <label class="field"><span>Adresse / localisation</span><input name="address" placeholder="Ex. Rue de Namur 1, 5310 Eghezée" maxlength="240"></label>
+        <label class="field"><span>Adresse / localisation (saisie manuelle toujours possible)</span><input name="address" data-address-autocomplete="property" placeholder="Ex. Rue de Namur 1, 5310 Eghezée" maxlength="240"></label>
+        <div class="form-grid">
+          <label class="field"><span>Rue</span><input name="street" maxlength="160" placeholder="Ex. Rue de Namur"></label>
+          <label class="field"><span>Numéro</span><input name="house_number" maxlength="20" placeholder="Ex. 1"></label>
+          <label class="field"><span>Code postal</span><input name="postal_code" maxlength="12" placeholder="Ex. 5310"></label>
+          <label class="field"><span>Commune / localité</span><input name="locality" maxlength="120" placeholder="Ex. Eghezée"></label>
+          <label class="field"><span>Pays</span><input name="country" maxlength="60" value="Belgique"></label>
+        </div>
+        <p class="form-hint">Autocomplétion OpenStreetMap/Nominatim (gratuit, sans clé) sur votre saisie ; rien n’est envoyé sans que vous tapiez, et rien en mode démo. Google Maps reste une option non activée (clé et facturation à décider).</p>
         <div class="geo-actions">
           <button type="button" class="button button-quiet" id="geocodeProperty">Localiser l’adresse</button>
           <span class="geo-status" id="propertyGeoStatus">Adresse non localisée</span>
         </div>
         <div class="property-map" id="propertyMap" role="application" aria-label="Carte de localisation du bien"></div>
         <input type="hidden" name="latitude"><input type="hidden" name="longitude"><input type="hidden" name="commune_name"><input type="hidden" name="nis_code">
+        <input type="hidden" name="geo_source"><input type="hidden" name="geo_precision"><input type="hidden" name="geo_checked_at"><input type="hidden" name="geo_provider">
         <p class="form-hint" id="propertyGeoDetail"></p>
       </div>
 
@@ -1284,6 +1309,250 @@
         </div>
         <div class="property-estimate" id="propertyEstimate" hidden></div>
       </div>
+
+
+      <p class="form-hint">Volets approfondis (facultatifs, progressifs) : « inconnu » est une réponse consignée, pas un vide. Données urbanistiques consignées avec source et date — aucune conclusion juridique : à confirmer auprès de la commune, du Géoportail et du notaire.</p>
+
+      <details class="property-volet" id="voletCadastre">
+        <summary>Cadastre — parcelle, CAPAKey, contenance</summary>
+        <div class="form-grid">
+          <label class="field"><span>Division cadastrale</span><input data-detail="cadastre.division" type="text" placeholder="Ex. Namur 1re division" ></label>
+          <label class="field"><span>Section</span><input data-detail="cadastre.section" type="text" placeholder="Ex. B" ></label>
+          <label class="field"><span>Numéro de parcelle</span><input data-detail="cadastre.parcel_number" type="text" placeholder="Ex. 123" ></label>
+          <label class="field"><span>Exposant / bis</span><input data-detail="cadastre.exponent" type="text" placeholder="Ex. A" ></label>
+          <label class="field"><span>CAPAKey</span><input data-detail="cadastre.capakey" type="text" placeholder="Ex. 92094B0123/00A000" ></label>
+          <label class="field"><span>Contenance cadastrale (m²)</span><input data-detail="cadastre.cadastral_area_m2" type="number" step="0.01" min="0" placeholder="Ex. 1980"></label>
+          <label class="field"><span>Nature cadastrale</span><select data-detail="cadastre.nature"><option value="">Non précisée</option><option value="Terrain à bâtir">Terrain à bâtir</option><option value="Terre">Terre</option><option value="Pré / prairie">Pré / prairie</option><option value="Bois">Bois</option><option value="Jardin">Jardin</option><option value="Bâti">Bâti</option><option value="Autre">Autre</option><option value="Inconnue">Inconnue</option></select></label>
+          <label class="field"><span>Géomètre</span><input data-detail="cadastre.surveyor" type="text" placeholder="Ex. géomètre-expert" ></label>
+          <label class="field"><span>Date de bornage</span><input data-detail="cadastre.survey_date" type="date"></label>
+          <label class="field"><span>Division envisagée ou réalisée ?</span><select data-detail="cadastre.division_project"><option value="inconnu">Inconnu</option><option value="oui">Oui</option><option value="non">Non</option></select></label>
+          <label class="field"><span>Source cadastre</span><input data-detail="cadastre.source" type="text" placeholder="Ex. Cadastre / MyMinfin" ></label>
+          <label class="field"><span>Vérifié le</span><input data-detail="cadastre.checked_at" type="date"></label>
+          <label class="field field-wide"><span>Note cadastre</span><input data-detail="cadastre.note" type="text" placeholder="" ></label>
+        </div>
+        <p class="form-hint" id="cadastralAreaWarning" role="status"></p>
+      </details>
+
+      <details class="property-volet" id="voletUrbanisme">
+        <summary>Urbanisme &amp; terrain — plan de secteur, constructible, inondable, règles communales</summary>
+        <div class="form-grid" data-zone-row>
+      <label class="field"><span>Zone plan de secteur 1</span><select data-detail="zone_kind_0"><option value="">—</option><option value="Habitat">Habitat</option><option value="Habitat à caractère rural">Habitat à caractère rural</option><option value="Agricole">Agricole</option><option value="Forestière">Forestière</option><option value="Espaces verts">Espaces verts</option><option value="Loisirs">Loisirs</option><option value="Services publics">Services publics</option><option value="Zone de réservation">Zone de réservation</option><option value="Autre">Autre</option><option value="Inconnue">Inconnue</option></select></label>
+      <label class="field"><span>Part (%)</span><input data-detail="zone_pct_0" type="number" step="0.01" min="0" placeholder="Ex. 60"></label>
+      <label class="field"><span>Surface (m²)</span><input data-detail="zone_area_0" type="number" step="0.01" min="0" placeholder="Ex. 1200"></label>
+      <label class="field"><span>Note</span><input data-detail="zone_note_0" type="text" placeholder="Ex. avant du terrain" ></label>
+    </div><div class="form-grid" data-zone-row>
+      <label class="field"><span>Zone plan de secteur 2</span><select data-detail="zone_kind_1"><option value="">—</option><option value="Habitat">Habitat</option><option value="Habitat à caractère rural">Habitat à caractère rural</option><option value="Agricole">Agricole</option><option value="Forestière">Forestière</option><option value="Espaces verts">Espaces verts</option><option value="Loisirs">Loisirs</option><option value="Services publics">Services publics</option><option value="Zone de réservation">Zone de réservation</option><option value="Autre">Autre</option><option value="Inconnue">Inconnue</option></select></label>
+      <label class="field"><span>Part (%)</span><input data-detail="zone_pct_1" type="number" step="0.01" min="0" placeholder="Ex. 60"></label>
+      <label class="field"><span>Surface (m²)</span><input data-detail="zone_area_1" type="number" step="0.01" min="0" placeholder="Ex. 1200"></label>
+      <label class="field"><span>Note</span><input data-detail="zone_note_1" type="text" placeholder="Ex. avant du terrain" ></label>
+    </div><div class="form-grid" data-zone-row>
+      <label class="field"><span>Zone plan de secteur 3</span><select data-detail="zone_kind_2"><option value="">—</option><option value="Habitat">Habitat</option><option value="Habitat à caractère rural">Habitat à caractère rural</option><option value="Agricole">Agricole</option><option value="Forestière">Forestière</option><option value="Espaces verts">Espaces verts</option><option value="Loisirs">Loisirs</option><option value="Services publics">Services publics</option><option value="Zone de réservation">Zone de réservation</option><option value="Autre">Autre</option><option value="Inconnue">Inconnue</option></select></label>
+      <label class="field"><span>Part (%)</span><input data-detail="zone_pct_2" type="number" step="0.01" min="0" placeholder="Ex. 60"></label>
+      <label class="field"><span>Surface (m²)</span><input data-detail="zone_area_2" type="number" step="0.01" min="0" placeholder="Ex. 1200"></label>
+      <label class="field"><span>Note</span><input data-detail="zone_note_2" type="text" placeholder="Ex. avant du terrain" ></label>
+    </div>
+        <div class="form-grid">
+          <label class="field"><span>Surface constructible estimée (m²)</span><input data-detail="terrain.buildable_area_m2" type="number" step="0.01" min="0" placeholder="Ex. 1200"></label>
+          <label class="field"><span>Part constructible estimée (%)</span><input data-detail="terrain.buildable_pct" type="number" step="0.01" min="0" placeholder="Ex. 60"></label>
+          <label class="field field-wide"><span>Parcelle exacte réservée à la construction</span><input data-detail="terrain.reserved_parcel" type="text" placeholder="Ex. les 60 premiers mètres depuis la rue" ></label>
+          <label class="field"><span>Profondeur réservée (m)</span><input data-detail="terrain.reserved_depth_m" type="number" step="0.01" min="0" placeholder="Ex. 60"></label>
+          <label class="field"><span>Largeur à rue réservée (m)</span><input data-detail="terrain.reserved_width_m" type="number" step="0.01" min="0" placeholder="Ex. 20"></label>
+          <label class="field"><span>Surface verte/agricole restante (m²)</span><input data-detail="terrain.green_area_m2" type="number" step="0.01" min="0" placeholder="Ex. 800"></label>
+          <label class="field"><span>Part verte/agricole (%)</span><input data-detail="terrain.green_pct" type="number" step="0.01" min="0" placeholder="Ex. 40"></label>
+          <label class="field"><span>Usage de la partie verte/agricole</span><input data-detail="terrain.green_use" type="text" placeholder="Ex. jardin, prairie, à vendre séparément" ></label>
+          <label class="field"><span>Logements envisageables (nombre ou inconnu)</span><input data-detail="terrain.dwellings_possible" type="text" placeholder="Ex. 1, 2 ou inconnu" ></label>
+          <label class="field"><span>Division possible ?</span><select data-detail="terrain.division_possible"><option value="inconnu">Inconnu</option><option value="oui">Oui</option><option value="non">Non</option></select></label>
+          <label class="field"><span>Prix au m² constructible (€)</span><input data-detail="terrain.price_per_m2_buildable" type="number" step="0.01" min="0" placeholder="Ex. 120"></label>
+          <label class="field"><span>Prix au m² vert/agricole (€)</span><input data-detail="terrain.price_per_m2_green" type="number" step="0.01" min="0" placeholder="Ex. 10"></label>
+          <label class="field"><span>Source de valorisation</span><input data-detail="terrain.value_source" type="text" placeholder="Ex. notaire, estimation propre" ></label>
+          <label class="field"><span>Date de valorisation</span><input data-detail="terrain.value_date" type="date"></label>
+          <label class="field"><span>Zone inondable (aléa consigné)</span><select data-detail="urbanisme.flood_level"><option value="inconnu">Inconnu</option><option value="aucun">Hors zone inondable (consigné)</option><option value="faible">Aléa faible</option><option value="moyen">Aléa moyen</option><option value="eleve">Aléa élevé</option></select></label>
+          <label class="field"><span>Source inondation</span><input data-detail="urbanisme.flood_source" type="text" placeholder="Ex. Géoportail Wallonie" ></label>
+          <label class="field"><span>Inondation vérifiée le</span><input data-detail="urbanisme.flood_checked_at" type="date"></label>
+          <label class="field"><span>Périmètre d’intérêt paysager/culturel ?</span><select data-detail="urbanisme.landscape_interest"><option value="inconnu">Inconnu</option><option value="oui">Oui</option><option value="non">Non</option></select></label>
+          <label class="field"><span>Zone de réservation ?</span><select data-detail="urbanisme.reservation_zone"><option value="inconnu">Inconnu</option><option value="oui">Oui</option><option value="non">Non</option></select></label>
+          <label class="field"><span>Site à réaménager ?</span><select data-detail="urbanisme.redevelopment_site"><option value="inconnu">Inconnu</option><option value="oui">Oui</option><option value="non">Non</option></select></label>
+          <label class="field"><span>Natura 2000 ?</span><select data-detail="urbanisme.natura2000"><option value="inconnu">Inconnu</option><option value="oui">Oui</option><option value="non">Non</option></select></label>
+          <label class="field"><span>Protection de captage ?</span><select data-detail="urbanisme.water_protection"><option value="inconnu">Inconnu</option><option value="oui">Oui</option><option value="non">Non</option></select></label>
+          <label class="field"><span>Site classé ou à proximité ?</span><select data-detail="urbanisme.classified_nearby"><option value="inconnu">Inconnu</option><option value="oui">Oui</option><option value="non">Non</option></select></label>
+          <label class="field"><span>Droit de préemption ?</span><select data-detail="urbanisme.preemption_right"><option value="inconnu">Inconnu</option><option value="oui">Oui</option><option value="non">Non</option></select></label>
+          <label class="field"><span>Sol pollué ou suspecté ?</span><select data-detail="urbanisme.polluted_soil"><option value="inconnu">Inconnu</option><option value="oui">Oui</option><option value="non">Non</option></select></label>
+          <label class="field"><span>Arbres remarquables ?</span><select data-detail="urbanisme.remarkable_trees"><option value="inconnu">Inconnu</option><option value="oui">Oui</option><option value="non">Non</option></select></label>
+          <label class="field"><span>Ligne électrique / gazoduc</span><input data-detail="urbanisme.power_line" type="text" placeholder="Ex. ligne HT au fond du terrain" ></label>
+          <label class="field"><span>Schéma / guide communal applicable</span><input data-detail="urbanisme.communal_scheme" type="text" placeholder="Ex. GCU 2022, référence + date" ></label>
+          <label class="field field-wide"><span>Règles communales (reculs, gabarit, emprise, stationnement…)</span><textarea data-detail="urbanisme.communal_rules" rows="2" maxlength="1000" placeholder="Ex. recul avant 5 m, hauteur max 9 m…"></textarea></label>
+          <label class="field"><span>Permis d’urbanisme — numéro</span><input data-detail="urbanisme.permit_number" type="text" placeholder="Ex. PU/2024/123" ></label>
+          <label class="field"><span>Permis — date</span><input data-detail="urbanisme.permit_date" type="date"></label>
+          <label class="field"><span>Permis — objet</span><input data-detail="urbanisme.permit_object" type="text" placeholder="Ex. construction d’une maison" ></label>
+          <label class="field"><span>Permis — péremption</span><input data-detail="urbanisme.permit_expiry" type="date"></label>
+          <label class="field"><span>Certificat d’urbanisme</span><select data-detail="urbanisme.certificate_kind"><option value="">Non précisé</option><option value="Certificat d’urbanisme n°1">Certificat d’urbanisme n°1</option><option value="Certificat d’urbanisme n°2">Certificat d’urbanisme n°2</option><option value="Aucun">Aucun</option><option value="Inconnu">Inconnu</option></select></label>
+          <label class="field"><span>Certificat — date</span><input data-detail="urbanisme.certificate_date" type="date"></label>
+          <label class="field field-wide"><span>Certificat — conclusion résumée (consignée)</span><input data-detail="urbanisme.certificate_summary" type="text" placeholder="Résumé tel que lu, sans conclusion de l’outil" ></label>
+          <label class="field field-wide"><span>Avis commune / fonctionnaire délégué (résumé consigné)</span><input data-detail="urbanisme.official_opinion" type="text" placeholder="" ></label>
+          <label class="field"><span>Avis officiel — date</span><input data-detail="urbanisme.official_opinion_date" type="date"></label>
+          <label class="field"><span>Source urbanisme</span><input data-detail="urbanisme.source" type="text" placeholder="Ex. Géoportail Wallonie, commune" ></label>
+          <label class="field"><span>Urbanisme vérifié le</span><input data-detail="urbanisme.checked_at" type="date"></label>
+        </div>
+      </details>
+
+      <details class="property-volet" id="voletRaccordements">
+        <summary>Raccordements — possibles, non, ou inconnu</summary>
+        <p class="form-hint">État en liste fermée pour chaque réseau : raccordé, raccordable à rue, raccordable avec extension, non raccordable, inconnu. La distance et le coût estimé changent une négociation : consignez-les quand ils sont connus.</p>
+        <div class="form-grid" data-connection-row="eau">
+      <label class="field"><span>Eau de distribution</span><select data-detail="conn_eau_state"><option value="inconnu">Inconnu</option><option value="raccorde">Raccordé</option><option value="raccordable_rue">Raccordable à rue</option><option value="raccordable_extension">Raccordable avec extension</option><option value="non_raccordable">Non raccordable</option><option value="non_applicable">Non applicable</option></select></label>
+      <label class="field"><span>Distance au réseau (m)</span><input data-detail="conn_eau_distance_m" type="number" step="0.01" min="0" placeholder="Ex. 80"></label>
+      <label class="field"><span>Gestionnaire</span><input data-detail="conn_eau_operator" type="text" placeholder="Ex. SWDE, ORES, Proximus…" ></label>
+      <label class="field"><span>Coût estimé (€)</span><input data-detail="conn_eau_estimated_cost" type="number" step="0.01" min="0" placeholder="0,00"></label>
+      
+      <label class="field"><span>Remarque</span><input data-detail="conn_eau_note" type="text" placeholder="Ex. extension à charge de l’acheteur" ></label>
+    </div><div class="form-grid" data-connection-row="egouttage">
+      <label class="field"><span>Égouttage / assainissement</span><select data-detail="conn_egouttage_state"><option value="inconnu">Inconnu</option><option value="raccorde">Raccordé</option><option value="raccordable_rue">Raccordable à rue</option><option value="raccordable_extension">Raccordable avec extension</option><option value="non_raccordable">Non raccordable</option><option value="non_applicable">Non applicable</option></select></label>
+      <label class="field"><span>Distance au réseau (m)</span><input data-detail="conn_egouttage_distance_m" type="number" step="0.01" min="0" placeholder="Ex. 80"></label>
+      <label class="field"><span>Gestionnaire</span><input data-detail="conn_egouttage_operator" type="text" placeholder="Ex. SWDE, ORES, Proximus…" ></label>
+      <label class="field"><span>Coût estimé (€)</span><input data-detail="conn_egouttage_estimated_cost" type="number" step="0.01" min="0" placeholder="0,00"></label>
+      <label class="field"><span>Type d’assainissement</span><select data-detail="conn_egouttage_sewer_kind"><option value="">Non précisé</option><option value="Égout public">Égout public</option><option value="Fosse septique">Fosse septique</option><option value="Micro-station">Micro-station</option><option value="Zone d’assainissement collectif">Zone d’assainissement collectif</option><option value="Zone d’assainissement autonome">Zone d’assainissement autonome</option><option value="Inconnu">Inconnu</option></select></label>
+      <label class="field"><span>Remarque</span><input data-detail="conn_egouttage_note" type="text" placeholder="Ex. extension à charge de l’acheteur" ></label>
+    </div><div class="form-grid" data-connection-row="electricite">
+      <label class="field"><span>Électricité</span><select data-detail="conn_electricite_state"><option value="inconnu">Inconnu</option><option value="raccorde">Raccordé</option><option value="raccordable_rue">Raccordable à rue</option><option value="raccordable_extension">Raccordable avec extension</option><option value="non_raccordable">Non raccordable</option><option value="non_applicable">Non applicable</option></select></label>
+      <label class="field"><span>Distance au réseau (m)</span><input data-detail="conn_electricite_distance_m" type="number" step="0.01" min="0" placeholder="Ex. 80"></label>
+      <label class="field"><span>Gestionnaire</span><input data-detail="conn_electricite_operator" type="text" placeholder="Ex. SWDE, ORES, Proximus…" ></label>
+      <label class="field"><span>Coût estimé (€)</span><input data-detail="conn_electricite_estimated_cost" type="number" step="0.01" min="0" placeholder="0,00"></label>
+      
+      <label class="field"><span>Remarque</span><input data-detail="conn_electricite_note" type="text" placeholder="Ex. extension à charge de l’acheteur" ></label>
+    </div><div class="form-grid" data-connection-row="gaz">
+      <label class="field"><span>Gaz naturel</span><select data-detail="conn_gaz_state"><option value="inconnu">Inconnu</option><option value="raccorde">Raccordé</option><option value="raccordable_rue">Raccordable à rue</option><option value="raccordable_extension">Raccordable avec extension</option><option value="non_raccordable">Non raccordable</option><option value="non_applicable">Non applicable</option></select></label>
+      <label class="field"><span>Distance au réseau (m)</span><input data-detail="conn_gaz_distance_m" type="number" step="0.01" min="0" placeholder="Ex. 80"></label>
+      <label class="field"><span>Gestionnaire</span><input data-detail="conn_gaz_operator" type="text" placeholder="Ex. SWDE, ORES, Proximus…" ></label>
+      <label class="field"><span>Coût estimé (€)</span><input data-detail="conn_gaz_estimated_cost" type="number" step="0.01" min="0" placeholder="0,00"></label>
+      
+      <label class="field"><span>Remarque</span><input data-detail="conn_gaz_note" type="text" placeholder="Ex. extension à charge de l’acheteur" ></label>
+    </div><div class="form-grid" data-connection-row="telecom">
+      <label class="field"><span>Télécom / fibre</span><select data-detail="conn_telecom_state"><option value="inconnu">Inconnu</option><option value="raccorde">Raccordé</option><option value="raccordable_rue">Raccordable à rue</option><option value="raccordable_extension">Raccordable avec extension</option><option value="non_raccordable">Non raccordable</option><option value="non_applicable">Non applicable</option></select></label>
+      <label class="field"><span>Distance au réseau (m)</span><input data-detail="conn_telecom_distance_m" type="number" step="0.01" min="0" placeholder="Ex. 80"></label>
+      <label class="field"><span>Gestionnaire</span><input data-detail="conn_telecom_operator" type="text" placeholder="Ex. SWDE, ORES, Proximus…" ></label>
+      <label class="field"><span>Coût estimé (€)</span><input data-detail="conn_telecom_estimated_cost" type="number" step="0.01" min="0" placeholder="0,00"></label>
+      
+      <label class="field"><span>Remarque</span><input data-detail="conn_telecom_note" type="text" placeholder="Ex. extension à charge de l’acheteur" ></label>
+    </div><div class="form-grid" data-connection-row="voirie">
+      <label class="field"><span>Accès voirie</span><select data-detail="conn_voirie_state"><option value="inconnu">Inconnu</option><option value="raccorde">Raccordé</option><option value="raccordable_rue">Raccordable à rue</option><option value="raccordable_extension">Raccordable avec extension</option><option value="non_raccordable">Non raccordable</option><option value="non_applicable">Non applicable</option></select></label>
+      <label class="field"><span>Distance au réseau (m)</span><input data-detail="conn_voirie_distance_m" type="number" step="0.01" min="0" placeholder="Ex. 80"></label>
+      <label class="field"><span>Gestionnaire</span><input data-detail="conn_voirie_operator" type="text" placeholder="Ex. SWDE, ORES, Proximus…" ></label>
+      <label class="field"><span>Coût estimé (€)</span><input data-detail="conn_voirie_estimated_cost" type="number" step="0.01" min="0" placeholder="0,00"></label>
+      
+      <label class="field"><span>Remarque</span><input data-detail="conn_voirie_note" type="text" placeholder="Ex. extension à charge de l’acheteur" ></label>
+    </div>
+      </details>
+
+      <details class="property-volet" id="voletActes">
+        <summary>Actes &amp; droits — servitudes, indivision, bail à ferme</summary>
+        <div class="form-grid">
+          <label class="field"><span>Notaire de l’acte</span><input data-detail="actes.deed_notary" type="text" placeholder="Ex. étude notariale" ></label>
+          <label class="field"><span>Date de l’acte</span><input data-detail="actes.deed_date" type="date"></label>
+          <label class="field"><span>Référence de l’acte</span><input data-detail="actes.deed_reference" type="text" placeholder="Ex. répertoire n°…" ></label>
+          <label class="field"><span>Indivision ?</span><select data-detail="actes.indivision"><option value="inconnu">Inconnu</option><option value="oui">Oui</option><option value="non">Non</option></select></label>
+          <label class="field field-wide"><span>Indivision — convention, sortie envisagée</span><input data-detail="actes.indivision_note" type="text" placeholder="" ></label>
+          <label class="field"><span>Hypothèque ou privilège ?</span><select data-detail="actes.mortgage"><option value="inconnu">Inconnu</option><option value="oui">Oui</option><option value="non">Non</option></select></label>
+          <label class="field"><span>Hypothèque — précision</span><input data-detail="actes.mortgage_note" type="text" placeholder="" ></label>
+          <label class="field"><span>Bail à ferme / occupation agricole ?</span><select data-detail="actes.farm_lease"><option value="inconnu">Inconnu</option><option value="oui">Oui</option><option value="non">Non</option></select></label>
+          <label class="field"><span>Occupant agricole</span><input data-detail="actes.farm_lease_occupant" type="text" placeholder="Ex. exploitant" ></label>
+          <label class="field"><span>Échéance du bail à ferme</span><input data-detail="actes.farm_lease_end" type="date"></label>
+          <label class="field"><span>Location du terrain (fermier, chasse, panneaux…)</span><input data-detail="actes.land_rental" type="text" placeholder="Ex. loyer et échéance" ></label>
+          <label class="field"><span>Source actes</span><input data-detail="actes.source" type="text" placeholder="Ex. acte notarié" ></label>
+          <label class="field"><span>Actes vérifiés le</span><input data-detail="actes.checked_at" type="date"></label>
+        </div>
+        <div class="form-grid" data-servitude-row>
+      <label class="field"><span>Servitude 1 — type</span><select data-detail="serv_kind_0"><option value="">—</option><option value="Passage">Passage</option><option value="Vue / jour">Vue / jour</option><option value="Écoulement des eaux">Écoulement des eaux</option><option value="Canalisation">Canalisation</option><option value="Plantation / distance">Plantation / distance</option><option value="Autre">Autre</option><option value="Inconnue">Inconnue</option></select></label>
+      <label class="field"><span>Sens</span><select data-detail="serv_direction_0"><option value="">—</option><option value="Active (au profit du bien)">Active (au profit du bien)</option><option value="Passive (à charge du bien)">Passive (à charge du bien)</option><option value="Inconnue">Inconnue</option></select></label>
+      <label class="field"><span>Autre fonds concerné</span><input data-detail="serv_other_0" type="text" placeholder="Ex. parcelle voisine" ></label>
+      <label class="field"><span>Acte source</span><input data-detail="serv_deed_0" type="text" placeholder="Ex. acte du 12/03/1998" ></label>
+    </div><div class="form-grid" data-servitude-row>
+      <label class="field"><span>Servitude 2 — type</span><select data-detail="serv_kind_1"><option value="">—</option><option value="Passage">Passage</option><option value="Vue / jour">Vue / jour</option><option value="Écoulement des eaux">Écoulement des eaux</option><option value="Canalisation">Canalisation</option><option value="Plantation / distance">Plantation / distance</option><option value="Autre">Autre</option><option value="Inconnue">Inconnue</option></select></label>
+      <label class="field"><span>Sens</span><select data-detail="serv_direction_1"><option value="">—</option><option value="Active (au profit du bien)">Active (au profit du bien)</option><option value="Passive (à charge du bien)">Passive (à charge du bien)</option><option value="Inconnue">Inconnue</option></select></label>
+      <label class="field"><span>Autre fonds concerné</span><input data-detail="serv_other_1" type="text" placeholder="Ex. parcelle voisine" ></label>
+      <label class="field"><span>Acte source</span><input data-detail="serv_deed_1" type="text" placeholder="Ex. acte du 12/03/1998" ></label>
+    </div>
+        <div class="form-grid" data-external-owner-row>
+      <label class="field"><span>Coïndivisaire hors foyer 1</span><input data-detail="ext_name_0" type="text" placeholder="Ex. nom du coïndivisaire" ></label>
+      <label class="field"><span>Quote-part (%)</span><input data-detail="ext_share_0" type="number" step="0.01" min="0" placeholder="Ex. 25"></label>
+      <label class="field"><span>Nature du droit</span><select data-detail="ext_right_0"><option value="">Non précisée</option><option value="Pleine propriété">Pleine propriété</option><option value="Usufruit">Usufruit</option><option value="Nue-propriété">Nue-propriété</option><option value="Indivision">Indivision</option><option value="Superficie">Superficie</option><option value="Emphytéose">Emphytéose</option><option value="Autre">Autre</option><option value="Inconnu">Inconnu</option></select></label>
+    </div><div class="form-grid" data-external-owner-row>
+      <label class="field"><span>Coïndivisaire hors foyer 2</span><input data-detail="ext_name_1" type="text" placeholder="Ex. nom du coïndivisaire" ></label>
+      <label class="field"><span>Quote-part (%)</span><input data-detail="ext_share_1" type="number" step="0.01" min="0" placeholder="Ex. 25"></label>
+      <label class="field"><span>Nature du droit</span><select data-detail="ext_right_1"><option value="">Non précisée</option><option value="Pleine propriété">Pleine propriété</option><option value="Usufruit">Usufruit</option><option value="Nue-propriété">Nue-propriété</option><option value="Indivision">Indivision</option><option value="Superficie">Superficie</option><option value="Emphytéose">Emphytéose</option><option value="Autre">Autre</option><option value="Inconnu">Inconnu</option></select></label>
+    </div>
+      </details>
+
+      <details class="property-volet" id="voletTechnique">
+        <summary>Technique — PEB, chauffage, toiture, certificats, travaux</summary>
+        <div class="form-grid">
+          <label class="field"><span>Année de construction</span><input name="construction_year" type="number" min="1500" step="1" placeholder="Ex. 1998"></label>
+          <label class="field"><span>PEB — valeur (kWh/m²/an)</span><input name="peb_value_kwh" type="number" step="0.01" min="0" placeholder="Ex. 180"></label>
+          <label class="field"><span>PEB — date du certificat</span><input name="peb_date" type="date"></label>
+          <label class="field"><span>PEB — échéance de validité</span><input name="peb_expiry" type="date"></label>
+          <label class="field"><span>PEB — certificateur</span><input name="peb_certifier" type="text" placeholder="Ex. certificateur agréé"></label>
+          <label class="field"><span>Chauffage — type</span><select name="heating_type"><option value="">Non précisé</option><option value="Chaudière gaz">Chaudière gaz</option><option value="Chaudière mazout">Chaudière mazout</option><option value="Pompe à chaleur">Pompe à chaleur</option><option value="Électrique">Électrique</option><option value="Poêle bois/pellets">Poêle bois/pellets</option><option value="Collectif (copropriété)">Collectif (copropriété)</option><option value="Autre">Autre</option><option value="Inconnu">Inconnu</option></select></label>
+          <label class="field"><span>Chauffage / chaudière — année</span><input name="heating_year" type="number" min="1500" step="1" placeholder="Ex. 2019"></label>
+          <label class="field"><span>Toiture — année</span><input name="roof_year" type="number" min="1500" step="1" placeholder="Ex. 2021"></label>
+          <label class="field"><span>Toiture — matériau</span><select name="roof_material"><option value="">Non précisé</option><option value="Tuiles">Tuiles</option><option value="Ardoises">Ardoises</option><option value="Zinc">Zinc</option><option value="Toit plat (membrane)">Toit plat (membrane)</option><option value="Autre">Autre</option><option value="Inconnu">Inconnu</option></select></label>
+          <label class="field"><span>Certificat électrique — date</span><input name="electrical_date" type="date"></label>
+          <label class="field"><span>Certificat électrique — échéance</span><input name="electrical_expiry" type="date"></label>
+          <label class="field"><span>Conformité électrique</span><select name="electrical_state"><option value="">Non précisée</option><option value="Conforme">Conforme</option><option value="Non conforme">Non conforme</option><option value="Inconnu">Inconnu</option></select></label>
+          <label class="field"><span>Cuve mazout — dernier contrôle</span><input name="oil_tank_check_date" type="date"></label>
+          <label class="field"><span>Cuve mazout — échéance</span><input name="oil_tank_expiry" type="date"></label>
+        </div>
+        <div class="form-grid" data-work-row>
+      <label class="field"><span>Travaux 1 — type</span><select data-detail="work_kind_0"><option value="">—</option><option value="Toiture">Toiture</option><option value="Isolation">Isolation</option><option value="Châssis">Châssis</option><option value="Chauffage">Chauffage</option><option value="Électricité">Électricité</option><option value="Plomberie / sanitaire">Plomberie / sanitaire</option><option value="Extension / annexe">Extension / annexe</option><option value="Rénovation générale">Rénovation générale</option><option value="Autre">Autre</option></select></label>
+      <label class="field"><span>Année</span><input data-detail="work_year_0" type="number" min="1500" step="1" placeholder="Ex. 2021"></label>
+      <label class="field"><span>Entreprise</span><input data-detail="work_company_0" type="text" placeholder="Ex. Entreprise fictive" ></label>
+      <label class="field"><span>Montant (€)</span><input data-detail="work_amount_0" type="number" step="0.01" min="0" placeholder="0,00"></label>
+      <label class="field"><span>Garantie jusqu’au</span><input data-detail="work_warranty_0" type="date"></label>
+    </div><div class="form-grid" data-work-row>
+      <label class="field"><span>Travaux 2 — type</span><select data-detail="work_kind_1"><option value="">—</option><option value="Toiture">Toiture</option><option value="Isolation">Isolation</option><option value="Châssis">Châssis</option><option value="Chauffage">Chauffage</option><option value="Électricité">Électricité</option><option value="Plomberie / sanitaire">Plomberie / sanitaire</option><option value="Extension / annexe">Extension / annexe</option><option value="Rénovation générale">Rénovation générale</option><option value="Autre">Autre</option></select></label>
+      <label class="field"><span>Année</span><input data-detail="work_year_1" type="number" min="1500" step="1" placeholder="Ex. 2021"></label>
+      <label class="field"><span>Entreprise</span><input data-detail="work_company_1" type="text" placeholder="Ex. Entreprise fictive" ></label>
+      <label class="field"><span>Montant (€)</span><input data-detail="work_amount_1" type="number" step="0.01" min="0" placeholder="0,00"></label>
+      <label class="field"><span>Garantie jusqu’au</span><input data-detail="work_warranty_1" type="date"></label>
+    </div>
+      </details>
+
+      <details class="property-volet" id="voletCopropriete">
+        <summary>Copropriété — quotes-parts, syndic, fonds, assemblées</summary>
+        <div class="form-grid">
+          <label class="field"><span>Nom de l’immeuble / de la copropriété</span><input name="copro_name" type="text" placeholder="Ex. Résidence Les Tilleuls"></label>
+          <label class="field"><span>Quotes-parts — numérateur</span><input name="copro_shares_num" type="number" step="0.01" min="0" placeholder="Ex. 125"></label>
+          <label class="field"><span>Quotes-parts — dénominateur (millièmes…)</span><input name="copro_shares_den" type="number" step="0.01" min="0" placeholder="Ex. 1000"></label>
+          <label class="field"><span>Lot(s) et accessoires</span><input name="copro_lots" type="text" placeholder="Ex. lot 12, cave 4, parking 7"></label>
+          <label class="field"><span>Syndic — nom</span><input name="syndic_name" type="text" placeholder="Ex. syndic professionnel"></label>
+          <label class="field"><span>Syndic — contact</span><input name="syndic_contact" type="text" placeholder="Ex. gestionnaire"></label>
+          <label class="field"><span>Syndic — e-mail</span><input name="syndic_email" type="email" placeholder="Ex. syndic@example.be"></label>
+          <label class="field"><span>Syndic — téléphone</span><input name="syndic_phone" type="text" placeholder="Ex. 02 123 45 67"></label>
+          <label class="field"><span>Syndic — contrat jusqu’au</span><input name="syndic_contract_end" type="date"></label>
+          <label class="field"><span>Fonds de réserve (€)</span><input name="copro_reserve_fund" type="number" step="0.01" min="0" placeholder="0,00"></label>
+          <label class="field"><span>Fonds de roulement (€)</span><input name="copro_working_fund" type="number" step="0.01" min="0" placeholder="0,00"></label>
+          <label class="field"><span>Provision mensuelle de charges (€)</span><input name="copro_monthly_provision" type="number" step="0.01" min="0" placeholder="0,00"></label>
+          <label class="field"><span>Dernière assemblée générale</span><input name="copro_last_ag_date" type="date"></label>
+          <label class="field field-wide"><span>Travaux votés / appels de fonds à venir</span><input name="copro_planned_works" type="text" placeholder="Ex. toiture votée, appel en 2027"></label>
+          <label class="field field-wide"><span>Notes copropriété (contentieux…)</span><input name="copro_notes" type="text" placeholder=""></label>
+        </div>
+      </details>
+
+      <details class="property-volet" id="voletDocuments">
+        <summary>Documents du bien — registre (aucun fichier hébergé)</summary>
+        <p class="form-hint">Registre seul : type, référence, lieu de conservation, dates, personne informée. Les fichiers restent où ils sont (classeur, notaire, coffre…) ; GestiMénage dit où les trouver et quand ils expirent.</p>
+        <div class="documents-list" id="propertyDocumentsList"><p class="form-hint">Enregistrez d’abord le bien pour tenir son registre de documents.</p></div>
+        <div class="form-grid" id="propertyDocumentForm">
+          <label class="field"><span>Type de document</span><select name="doc_type"><option value="Acte d’achat">Acte d’achat</option><option value="Acte de succession/donation">Acte de succession/donation</option><option value="Titre de propriété">Titre de propriété</option><option value="Plan de géomètre / bornage">Plan de géomètre / bornage</option><option value="Plan parcellaire cadastral">Plan parcellaire cadastral</option><option value="Certificat d’urbanisme">Certificat d’urbanisme</option><option value="Permis d’urbanisme">Permis d’urbanisme</option><option value="Avis commune / fonctionnaire délégué">Avis commune / fonctionnaire délégué</option><option value="Certificat PEB">Certificat PEB</option><option value="Certificat électrique">Certificat électrique</option><option value="Contrôle cuve mazout">Contrôle cuve mazout</option><option value="Bail signé">Bail signé</option><option value="État des lieux">État des lieux</option><option value="Acte de base / règlement de copropriété">Acte de base / règlement de copropriété</option><option value="Procès-verbal d’assemblée générale">Procès-verbal d’assemblée générale</option><option value="Facture de travaux / garantie">Facture de travaux / garantie</option><option value="Estimation / expertise">Estimation / expertise</option><option value="Servitude (acte)">Servitude (acte)</option><option value="Bail à ferme">Bail à ferme</option><option value="Assurance du bien">Assurance du bien</option><option value="Autre">Autre</option></select></label>
+          <label class="field"><span>Intitulé</span><input name="doc_title" type="text" placeholder="Ex. Acte d’achat maison"></label>
+          <label class="field"><span>Référence</span><input name="doc_reference" type="text" placeholder="Ex. répertoire, n° de permis"></label>
+          <label class="field"><span>Lieu de conservation</span><input name="doc_location" type="text" placeholder="Ex. classeur Patrimoine, étude du notaire"></label>
+          <label class="field"><span>Date du document</span><input name="doc_date" type="date"></label>
+          <label class="field"><span>Échéance éventuelle</span><input name="doc_expiry_date" type="date"></label>
+          <label class="field field-wide"><span>Résumé en une ligne</span><input name="doc_summary" type="text" placeholder=""></label>
+          <label class="field"><span>Personne informée</span><input name="doc_informed_person" type="text" placeholder="Ex. conjoint, notaire"></label>
+        </div>
+        <div class="geo-actions"><button type="button" class="button button-quiet" id="addPropertyDocument">Ajouter au registre</button><span class="geo-status" id="propertyDocumentStatus" role="status"></span></div>
+        <div id="propertyValuations"></div>
+      </details>
 
       <label class="field checkbox-field field-wide"><span>Emprunt contracté</span><span class="switch-row"><input name="has_loan" type="checkbox"><span class="switch" aria-hidden="true"></span><em>Un emprunt a financé ou finance encore ce bien</em></span></label>
       <div class="form-grid loan-fields" id="loanFields" hidden>
@@ -1344,7 +1613,7 @@
               <label class="field"><span>Personne de contact</span><input name="agency_contact" maxlength="120" placeholder="Ex. Madame Martin"></label>
               <label class="field"><span>Téléphone</span><input name="agency_phone" maxlength="60" placeholder="Ex. 081/12 34 56"></label>
               <label class="field"><span>E-mail</span><input name="agency_email" type="email" maxlength="160" placeholder="Ex. contact@agence.be"></label>
-              <label class="field"><span>Adresse de l’agence</span><input name="agency_address" maxlength="240" placeholder="Ex. Rue de Namur 1, 5310 Eghezée"></label>
+              <label class="field"><span>Adresse de l’agence</span><input name="agency_address" data-address-autocomplete="agency" maxlength="240" placeholder="Ex. Rue de Namur 1, 5310 Eghezée"></label>
             </div>
           </div>
           <div class="rental-section">
@@ -1630,6 +1899,7 @@
             <label class="field"><span>Priorité</span><select name="priority"><option value="Haute">Haute</option><option value="Moyenne" selected>Moyenne</option><option value="Basse">Basse</option></select></label>
             <label class="field"><span>Statut</span><select name="status"><option value="À l’étude" selected>À l’étude</option><option value="En cours">En cours</option><option value="En pause">En pause (gelé)</option><option value="Réalisé">Réalisé</option><option value="Arrêté">Arrêté</option></select><small class="field-help">Le suivi (lancer, geler, arrêter avec motif…) se fait aussi directement depuis la carte du projet.</small></label>
             <label class="field field-wide"><span>Objectif du projet</span><textarea name="objective" rows="2" maxlength="600" placeholder="Ex. Célébrer notre mariage avec 80 invités en juin, départ pour le Japon en famille…"></textarea></label>
+            <label class="field field-wide"><span>Lieu / adresse du projet (facultatif)</span><input name="address" data-address-autocomplete="project" maxlength="240" placeholder="Ex. Rue de Namur 1, 5310 Eghezée"></label>
           </div>
         </div>
         <div class="loan-form-section">
@@ -1729,7 +1999,7 @@
           <div class="form-section-head"><strong>Le voyage</strong><span>Nom, destination, pays, type, périmètre et statut.</span></div>
           <div class="form-grid">
             <label class="field field-wide"><span>Nom du voyage</span><input name="label" maxlength="160" placeholder="Ex. Voyage au Japon, Week-end à Rome" required></label>
-            <label class="field"><span>Destination</span><input name="destination" maxlength="160" placeholder="Ex. Tokyo, Kyoto, Rome"></label>
+            <label class="field"><span>Destination</span><input name="destination" data-address-autocomplete="trip" maxlength="160" placeholder="Ex. Tokyo, Kyoto, Rome"></label>
             <label class="field"><span>Pays</span><input name="country" maxlength="80" placeholder="Ex. Japon, Italie"></label>
             <label class="field"><span>Type de voyage</span><select name="trip_type" id="tripTypeSelect"></select></label>
             <label class="field"><span>Pour qui ?</span><select name="member_id" id="tripMemberSelect"></select></label>
@@ -1818,7 +2088,7 @@
           <label class="field"><span>Lieu / cabinet</span><input name="practice" maxlength="160" placeholder="Ex. Centre médical d’Uccle"></label>
           <label class="field"><span>Téléphone</span><input name="phone" maxlength="40" placeholder="Ex. +32 2 123 45 67"></label>
           <label class="field"><span>E-mail</span><input name="email" type="email" maxlength="120" placeholder="Ex. cabinet@example.be"></label>
-          <label class="field field-wide"><span>Adresse</span><input name="address" maxlength="240" placeholder="Ex. Rue de Stalle 12, 1180 Uccle"></label>
+          <label class="field field-wide"><span>Adresse</span><input name="address" data-address-autocomplete="practitioner" maxlength="240" placeholder="Ex. Rue de Stalle 12, 1180 Uccle"></label>
           <label class="field field-wide"><span>Notes (facultatif)</span><textarea name="notes" rows="2" maxlength="500" placeholder="Ex. pour les deux parents et les enfants, rendez-vous le matin…"></textarea></label>
         </div>
         <p class="form-error" id="practitionerError" role="alert"></p>
@@ -1871,7 +2141,7 @@
           <label class="field"><span>Personne de contact</span><input name="contact_name" maxlength="120" placeholder="Ex. Mme Lambert, votre conseiller"></label>
           <label class="field"><span>Téléphone</span><input name="phone" maxlength="40" placeholder="Ex. +32 2 123 45 67"></label>
           <label class="field"><span>E-mail</span><input name="email" type="email" maxlength="120" placeholder="Ex. contact@assureur.be"></label>
-          <label class="field field-wide"><span>Adresse</span><input name="address" maxlength="240" placeholder="Ex. Avenue de l’Assurance 10, 1000 Bruxelles"></label>
+          <label class="field field-wide"><span>Adresse</span><input name="address" data-address-autocomplete="company" maxlength="240" placeholder="Ex. Avenue de l’Assurance 10, 1000 Bruxelles"></label>
           <label class="field field-wide"><span>Site web</span><input name="website" maxlength="200" placeholder="Ex. www.assureur.be"></label>
           <label class="field field-wide"><span>Notes (facultatif)</span><textarea name="notes" rows="2" maxlength="500" placeholder="Ex. bloque unique, agent dédié, horaires…"></textarea></label>
         </div>
@@ -1953,8 +2223,8 @@
           <label class="field"><span>Formule</span><select name="kind" id="leisureKindSelect"></select></label>
           <label class="field"><span>Rattachée à</span><select name="member_id" id="leisureMemberSelect"></select></label>
           <label class="field"><span>Organisme / club</span><input name="provider" maxlength="140" placeholder="Ex. RSC Anderlecht, École de danse Arabesque"></label>
-          <label class="field"><span>Lieu</span><input name="place" maxlength="160" placeholder="Ex. Hall omnisports d’Uccle"></label>
-          <label class="field field-wide"><span>Adresse</span><input name="address" maxlength="240" placeholder="Ex. Rue de la Brassine 12, 1180 Uccle"></label>
+          <label class="field"><span>Lieu</span><input name="place" data-address-autocomplete="leisure_place" maxlength="160" placeholder="Ex. Hall omnisports d’Uccle"></label>
+          <label class="field field-wide"><span>Adresse</span><input name="address" data-address-autocomplete="leisure" maxlength="240" placeholder="Ex. Rue de la Brassine 12, 1180 Uccle"></label>
           <label class="field"><span>Téléphone</span><input name="phone" maxlength="40" placeholder="Ex. +32 2 123 45 67"></label>
           <label class="field"><span>Site web</span><input name="website" maxlength="200" placeholder="Ex. www.club.be"></label>
           <label class="field"><span>Coût</span><div class="amount-input"><input name="cost" type="number" step="0.01" min="0" placeholder="0,00"><b>€</b></div></label>
@@ -2067,6 +2337,7 @@
 
   <div class="tool-windows" id="toolWindows" aria-live="off"></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="{{ url_for('static', filename='js/address.js') }}" defer></script>
   <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
 </body>
 </html>

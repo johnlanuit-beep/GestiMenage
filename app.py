@@ -30,7 +30,9 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import bank_import
+import geo
 import maintenance
+import patrimoine
 import monitoring
 import marche
 import aide
@@ -196,7 +198,7 @@ SAVINGS_COLUMNS = (
     "name", "bank", "member_id", "account_type", "balance", "target", "invested", "notes",
     "account_number", "status", "operations_account",
 )
-PROPERTY_ORIGINS = ["Achat", "Héritage/Succession"]
+PROPERTY_ORIGINS = patrimoine.ORIGINS
 PROPERTY_TYPES = ["Maison", "Villa", "Appartement", "Terrain", "Immeuble", "Garage", "Parking", "Autre"]
 PROPERTY_STATES = ["Excellent", "Bon", "À rafraîchir", "À rénover", "En travaux", "Autre"]
 LAND_STATUSES = ["À bâtir", "Autre"]
@@ -522,6 +524,9 @@ PROPERTY_COLUMNS = (
     "standing", "equipped_kitchen", "garage_area_m2", "cellar_area_m2", "parking_area_m2", "annexes",
     "purchase_year",
     "latitude", "longitude", "commune_name", "nis_code", "market_json",
+    # Lot 3 patrimoine : adresse structurée, géolocalisation sourcée,
+    # valeurs datées, technique, copropriété et détail structuré validé.
+    *patrimoine.PROPERTY_EXTRA_COLUMNS.keys(),
 )
 
 
@@ -1575,6 +1580,9 @@ def init_db() -> None:
         # base du foyer. Un module en erreur est signalé, jamais bloquant.
         for erreur in plugins.init_schemas(db):
             print(f"[GestiMénage] Schéma de module non appliqué : {erreur}", flush=True)
+        # Patrimoine bien approfondi (Lot 3, §5) : migration douce,
+        # colonnes et tables nouvelles, aucune donnée existante modifiée.
+        patrimoine.init_schema(db)
         db.commit()
 
 
@@ -4100,7 +4108,7 @@ MEMBER_SOCIAL_COLUMNS = (
     "salary_gross", "salary_net", "prime_13th", "prime_holiday", "prime_annual",
     "meal_voucher_value", "meal_voucher_days", "meal_voucher_share",
     "study_level", "study_field", "school", "study_end", "social_goal", "social_note",
-    "email", "phone", "city", "cv_profile", "cv_skills",
+    "email", "phone", "city", "address", "cv_profile", "cv_skills",
     "pension_legal_age", "pension_first_date", "pension_legal_date", "pension_regime",
     "pension_monthly_amount", "pension_complements_monthly",
     "pension_complements_note", "pension_updated_at",
@@ -4218,6 +4226,7 @@ def member_payload(data: dict) -> dict:
         raise ValueError("L’adresse e-mail n’est pas valide.")
     phone = clean_text(data.get("phone"), 40)
     city = clean_text(data.get("city"), 80)
+    address = clean_text(data.get("address"), 240)
     cv_profile = clean_text(data.get("cv_profile"), 800)
     cv_skills = clean_text(data.get("cv_skills"), 800)
     # Volet Pension léger : âge légal, dates, montant estimé, compléments.
@@ -4256,7 +4265,7 @@ def member_payload(data: dict) -> dict:
         "meal_voucher_share": meal_voucher_share,
         "study_level": study_level, "study_field": study_field, "school": school,
         "study_end": study_end, "social_goal": social_goal, "social_note": social_note,
-        "email": email, "phone": phone, "city": city, "cv_profile": cv_profile, "cv_skills": cv_skills,
+        "email": email, "phone": phone, "city": city, "address": address, "cv_profile": cv_profile, "cv_skills": cv_skills,
         "photo": photo, "photo_style": photo_style,
         "pension_legal_age": pension_legal_age,
         "pension_first_date": pension_first_date,
@@ -8454,6 +8463,18 @@ def _property_dict(row: sqlite3.Row, owners: list[dict] | None = None, tenancies
     tenancies = tenancies or {"current": None, "history": []}
     item["current_tenant"] = tenancies.get("current")
     item["tenancy_history_count"] = len(tenancies.get("history", []))
+    # Lot 3 : détail structuré, adresse structurée, complétude, valeur expliquée.
+    item["detail"] = patrimoine.parse_detail(item.pop("detail_json", "") or "")
+    item["structured_address"] = geo.normalize_structured(item)
+    if not item["structured_address"]["label"] and item.get("address"):
+        item["structured_address"] = geo.parse_free_address(item["address"])
+    item["itinerary_url"] = geo.itinerary_url(
+        item.get("latitude"), item.get("longitude"), item.get("address") or "")
+    item["owners_share"] = patrimoine.owners_share_summary(
+        owners, item["detail"].get("external_owners"))
+    item["completeness"] = patrimoine.completeness(item)
+    item["value_explanation"] = patrimoine.explain_value(item)
+    item["disclaimer"] = patrimoine.DISCLAIMER
     return item
 
 
@@ -8491,12 +8512,24 @@ def _validate_property_owners(db: sqlite3.Connection, member_ids: list[int]) -> 
     return None
 
 
-def _set_property_owners(db: sqlite3.Connection, property_id: int, member_ids: list[int]) -> None:
+def _set_property_owners(db: sqlite3.Connection, property_id: int, owners) -> None:
+    """Propriétaires avec quote-part % et nature du droit (Lot 3).
+
+    Accepte l'ancien format (liste d'identifiants) et le nouveau
+    (liste de dicts member_id/share_pct/right_type).
+    """
     db.execute("DELETE FROM property_owners WHERE property_id=?", (property_id,))
-    for member_id in member_ids:
+    for owner in owners:
+        if isinstance(owner, dict):
+            member_id = owner["member_id"]
+            share = owner.get("share_pct")
+            right = owner.get("right_type") or ""
+        else:
+            member_id, share, right = owner, None, ""
         db.execute(
-            "INSERT OR IGNORE INTO property_owners(property_id, member_id) VALUES(?, ?)",
-            (property_id, member_id),
+            "INSERT OR IGNORE INTO property_owners"
+            "(property_id, member_id, share_pct, right_type) VALUES(?, ?, ?, ?)",
+            (property_id, member_id, share, right),
         )
 
 
@@ -8506,7 +8539,8 @@ def _property_owners_map(db: sqlite3.Connection, property_ids: list[int]) -> dic
         return owners
     placeholders = ", ".join("?" for _ in property_ids)
     rows = db.execute(
-        f"""SELECT o.property_id, m.id, m.name, m.relationship
+        f"""SELECT o.property_id, m.id, m.name, m.relationship,
+                   o.share_pct, o.right_type
             FROM property_owners o
             JOIN members m ON m.id = o.member_id
             WHERE o.property_id IN ({placeholders}) AND m.active = 1
@@ -8515,7 +8549,8 @@ def _property_owners_map(db: sqlite3.Connection, property_ids: list[int]) -> dic
     ).fetchall()
     for row in rows:
         owners.setdefault(row["property_id"], []).append(
-            {"id": row["id"], "name": row["name"], "relationship": row["relationship"]}
+            {"id": row["id"], "name": row["name"], "relationship": row["relationship"],
+             "share_pct": row["share_pct"], "right_type": row["right_type"] or ""}
         )
     return owners
 
@@ -8526,18 +8561,28 @@ def _property_with_owners(db: sqlite3.Connection, property_id: int) -> dict | No
         return None
     owners = _property_owners_map(db, [property_id]).get(property_id, [])
     tenancies = _property_tenancies_map(db, [property_id]).get(property_id, {"current": None, "history": []})
-    return _property_dict(row, owners, tenancies)
+    item = _property_dict(row, owners, tenancies)
+    try:
+        item["documents_count"] = db.execute(
+            "SELECT COUNT(*) FROM property_documents WHERE property_id=?",
+            (property_id,)).fetchone()[0]
+    except sqlite3.OperationalError:
+        item["documents_count"] = 0
+    item["completeness"] = patrimoine.completeness(item)
+    return item
 
 
 def property_payload(data: dict) -> dict:
     name = clean_text(data.get("name"), 140)
     if not name:
         raise ValueError("Indiquez le nom ou la désignation du bien.")
-    member_ids = _parse_property_owners(data)
+    owners = patrimoine.parse_owners(data)
+    member_ids = [owner["member_id"] for owner in owners]
     member_id = member_ids[0]
     origin = clean_text(data.get("origin"), 40) or "Achat"
     if origin not in PROPERTY_ORIGINS:
-        raise ValueError("Choisissez une origine valide (Achat ou Héritage/Succession).")
+        raise ValueError("Choisissez une origine valide ("
+                         + ", ".join(PROPERTY_ORIGINS) + ").")
     property_type = clean_text(data.get("property_type"), 40) or "Maison"
     if property_type not in PROPERTY_TYPES:
         raise ValueError("Choisissez un type de bien valide.")
@@ -8742,9 +8787,24 @@ def property_payload(data: dict) -> dict:
     if nis_code and (not nis_code.isdigit() or len(nis_code) != 5):
         nis_code = ""
 
+    # Lot 3 : socle approfondi validé par patrimoine.extra_fields.
+    # Surface totale de référence pour déduire % <-> m² des zones.
+    total_m2 = surface_m2 if property_type == "Terrain" else (
+        land_area_m2 or surface_m2)
+    if property_type == "Terrain" and not total_m2 and land_length and land_width:
+        total_m2 = round(land_length * land_width, 2)
+    extra = patrimoine.extra_fields(
+        {**data, "latitude": latitude, "longitude": longitude},
+        property_type, total_m2)
+    detail = extra.pop("_detail")
+    structured = extra.pop("_structured_address")
+    if structured["label"]:
+        address = structured["label"]
     return {
         "member_id": member_id,
         "member_ids": member_ids,
+        "owners": owners,
+        **extra,
         "name": name,
         "address": address,
         "origin": origin,
@@ -10172,7 +10232,9 @@ def send_property_rental_letter(property_id: int):
 def list_properties():
     with connect_db() as db:
         rows = db.execute("""
-            SELECT p.*, m.name AS member_name
+            SELECT p.*, m.name AS member_name,
+                   (SELECT COUNT(*) FROM property_documents d
+                    WHERE d.property_id = p.id) AS documents_count
             FROM properties p
             LEFT JOIN members m ON m.id = p.member_id
             WHERE p.active = 1
@@ -10205,7 +10267,11 @@ def create_property():
             tuple(fields[column] for column in PROPERTY_COLUMNS),
         )
         property_id = cursor.lastrowid
-        _set_property_owners(db, property_id, fields["member_ids"])
+        _set_property_owners(db, property_id, fields["owners"])
+        _record_property_valuation(db, property_id, fields)
+        _audit(db, "patrimoine", "creation", "bien", property_id, fields["name"],
+               after={"name": fields["name"], "property_type": fields["property_type"],
+                      "current_value": fields["current_value"]})
     return jsonify(id=property_id), 201
 
 
@@ -10220,6 +10286,12 @@ def update_property(property_id: int):
         owner_error = _validate_property_owners(db, fields["member_ids"])
         if owner_error:
             return jsonify(error=owner_error), 400
+        before = db.execute(
+            "SELECT * FROM properties WHERE id=? AND active=1", (property_id,)).fetchone()
+        if before is not None and "detail" not in data:
+            # Un client qui ne connaît pas encore le volet détaillé ne doit
+            # pas l'effacer : on conserve le détail consigné.
+            fields["detail_json"] = before["detail_json"] or fields["detail_json"]
         assignments = ", ".join(f"{column}=?" for column in PROPERTY_COLUMNS)
         cursor = db.execute(
             f"UPDATE properties SET {assignments} WHERE id=? AND active=1",
@@ -10227,7 +10299,15 @@ def update_property(property_id: int):
         )
         updated = cursor.rowcount
         if updated:
-            _set_property_owners(db, property_id, fields["member_ids"])
+            _set_property_owners(db, property_id, fields["owners"])
+            if before is not None and (
+                    float(before["current_value"] or 0) != float(fields["current_value"] or 0)
+                    or (before["current_value_date"] or "") != fields["current_value_date"]):
+                _record_property_valuation(db, property_id, fields)
+            _audit(db, "patrimoine", "modification", "bien", property_id, fields["name"],
+                   before={"name": before["name"], "current_value": before["current_value"]}
+                   if before is not None else None,
+                   after={"name": fields["name"], "current_value": fields["current_value"]})
         row = _property_with_owners(db, property_id) if updated else None
     if not updated or row is None:
         return jsonify(error="Bien immobilier introuvable."), 404
@@ -10237,11 +10317,279 @@ def update_property(property_id: int):
 @app.delete("/api/properties/<int:property_id>")
 def delete_property(property_id: int):
     with connect_db() as db:
+        before = db.execute(
+            "SELECT name FROM properties WHERE id=? AND active=1", (property_id,)).fetchone()
         cursor = db.execute("UPDATE properties SET active=0 WHERE id=? AND active=1", (property_id,))
         deleted = cursor.rowcount
+        if deleted:
+            _audit(db, "patrimoine", "suppression", "bien", property_id,
+                   before["name"] if before else "")
     if not deleted:
         return jsonify(error="Bien immobilier introuvable."), 404
     return jsonify(ok=True)
+
+
+def _record_property_valuation(db, property_id: int, fields: dict) -> None:
+    """Historise la valeur actuelle au lieu de l'écraser (audit §5.2)."""
+    value = float(fields.get("current_value") or 0)
+    if value <= 0:
+        return
+    db.execute(
+        "INSERT INTO property_valuations(property_id, value, value_date, source, note) "
+        "VALUES(?, ?, ?, ?, ?)",
+        (property_id, value,
+         fields.get("current_value_date") or date.today().isoformat(),
+         fields.get("current_value_source") or "",
+         "Valeur actuelle consignée dans la fiche du bien."))
+
+
+@app.get("/api/properties/<int:property_id>")
+def get_property_detail(property_id: int):
+    with connect_db() as db:
+        item = _property_with_owners(db, property_id)
+        if item is None:
+            return jsonify(error="Bien immobilier introuvable."), 404
+        item["documents"] = [dict(row) for row in db.execute(
+            "SELECT * FROM property_documents WHERE property_id=? "
+            "ORDER BY doc_type, COALESCE(NULLIF(doc_date,''),'9999'), id", (property_id,))]
+        item["valuations"] = [dict(row) for row in db.execute(
+            "SELECT * FROM property_valuations WHERE property_id=? "
+            "ORDER BY value_date DESC, id DESC", (property_id,))]
+        item["documents_count"] = len(item["documents"])
+        item["completeness"] = patrimoine.completeness(item)
+    return jsonify(item)
+
+
+@app.post("/api/properties/<int:property_id>/documents")
+def create_property_document(property_id: int):
+    """Registre documents du bien : référence et lieu, aucun fichier hébergé."""
+    data = request.get_json(silent=True) or {}
+    try:
+        fields = patrimoine.document_payload(data)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    with connect_db() as db:
+        prop = db.execute("SELECT name FROM properties WHERE id=? AND active=1",
+                          (property_id,)).fetchone()
+        if prop is None:
+            return jsonify(error="Bien immobilier introuvable."), 404
+        cursor = db.execute(
+            "INSERT INTO property_documents(property_id, doc_type, title, reference, "
+            "location, doc_date, expiry_date, summary, informed_person) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (property_id, fields["doc_type"], fields["title"], fields["reference"],
+             fields["location"], fields["doc_date"], fields["expiry_date"],
+             fields["summary"], fields["informed_person"]))
+        doc_id = cursor.lastrowid
+        _audit(db, "patrimoine", "creation", "document_bien", doc_id,
+               f"{prop['name']} — {fields['doc_type']}")
+        row = db.execute("SELECT * FROM property_documents WHERE id=?", (doc_id,)).fetchone()
+    return jsonify(dict(row)), 201
+
+
+@app.put("/api/properties/<int:property_id>/documents/<int:doc_id>")
+def update_property_document(property_id: int, doc_id: int):
+    data = request.get_json(silent=True) or {}
+    try:
+        fields = patrimoine.document_payload(data)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    with connect_db() as db:
+        cursor = db.execute(
+            "UPDATE property_documents SET doc_type=?, title=?, reference=?, location=?, "
+            "doc_date=?, expiry_date=?, summary=?, informed_person=?, "
+            "updated_at=CURRENT_TIMESTAMP WHERE id=? AND property_id=?",
+            (fields["doc_type"], fields["title"], fields["reference"], fields["location"],
+             fields["doc_date"], fields["expiry_date"], fields["summary"],
+             fields["informed_person"], doc_id, property_id))
+        if not cursor.rowcount:
+            return jsonify(error="Document introuvable pour ce bien."), 404
+        _audit(db, "patrimoine", "modification", "document_bien", doc_id, fields["doc_type"])
+        row = db.execute("SELECT * FROM property_documents WHERE id=?", (doc_id,)).fetchone()
+    return jsonify(dict(row))
+
+
+@app.delete("/api/properties/<int:property_id>/documents/<int:doc_id>")
+def delete_property_document(property_id: int, doc_id: int):
+    with connect_db() as db:
+        cursor = db.execute(
+            "DELETE FROM property_documents WHERE id=? AND property_id=?",
+            (doc_id, property_id))
+        if not cursor.rowcount:
+            return jsonify(error="Document introuvable pour ce bien."), 404
+        _audit(db, "patrimoine", "suppression", "document_bien", doc_id, "")
+    return jsonify(ok=True)
+
+
+@app.post("/api/properties/<int:property_id>/valuations")
+def create_property_valuation(property_id: int):
+    data = request.get_json(silent=True) or {}
+    try:
+        fields = patrimoine.valuation_payload(data)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    with connect_db() as db:
+        prop = db.execute("SELECT name FROM properties WHERE id=? AND active=1",
+                          (property_id,)).fetchone()
+        if prop is None:
+            return jsonify(error="Bien immobilier introuvable."), 404
+        cursor = db.execute(
+            "INSERT INTO property_valuations(property_id, value, value_date, source, note) "
+            "VALUES(?, ?, ?, ?, ?)",
+            (property_id, fields["value"], fields["value_date"],
+             fields["source"], fields["note"]))
+        if data.get("make_current"):
+            db.execute(
+                "UPDATE properties SET current_value=?, current_value_date=?, "
+                "current_value_source=? WHERE id=?",
+                (fields["value"], fields["value_date"], fields["source"], property_id))
+        _audit(db, "patrimoine", "creation", "valorisation_bien", cursor.lastrowid,
+               prop["name"], after=fields)
+        row = db.execute("SELECT * FROM property_valuations WHERE id=?",
+                         (cursor.lastrowid,)).fetchone()
+    return jsonify(dict(row)), 201
+
+
+def _net_worth_payload(db) -> dict:
+    loans = []
+    total_remaining = 0.0
+    for row in db.execute("SELECT * FROM loans WHERE active=1 ORDER BY label"):
+        summary = _loan_summary(db, row)
+        remaining = float(summary.get("remaining") or 0)
+        if remaining > 0:
+            loans.append({"id": row["id"], "label": row["label"],
+                          "remaining": round(remaining, 2),
+                          "property_id": row["property_id"]})
+            total_remaining += remaining
+    return patrimoine.net_worth(db, total_remaining, loans)
+
+
+@app.get("/api/patrimoine/net-worth")
+def get_net_worth():
+    with connect_db() as db:
+        payload = _net_worth_payload(db)
+        payload["history"] = [dict(row) for row in db.execute(
+            "SELECT * FROM net_worth_snapshots ORDER BY snapshot_date DESC LIMIT 60")]
+        for snap in payload["history"]:
+            snap.pop("detail_json", None)
+    return jsonify(payload)
+
+
+@app.post("/api/patrimoine/net-worth/snapshots")
+def create_net_worth_snapshot():
+    """Instantané daté de l'actif net : historisé, jamais écrasé en silence."""
+    data = request.get_json(silent=True) or {}
+    snapshot_date = clean_text(data.get("snapshot_date"), 10) or date.today().isoformat()
+    try:
+        date.fromisoformat(snapshot_date)
+    except ValueError:
+        return jsonify(error="La date de l'instantané n'est pas valide."), 400
+    with connect_db() as db:
+        payload = _net_worth_payload(db)
+        existing = db.execute(
+            "SELECT id FROM net_worth_snapshots WHERE snapshot_date=?",
+            (snapshot_date,)).fetchone()
+        if existing and not data.get("replace"):
+            return jsonify(
+                error=f"Un instantané existe déjà au {snapshot_date}. "
+                      "Confirmez son remplacement pour l'écraser.",
+                existing_id=existing["id"]), 409
+        detail = {key: payload[key] for key in
+                  ("formula", "properties", "accounts", "loans", "limits",
+                   "undated_properties")}
+        db.execute(
+            "INSERT INTO net_worth_snapshots(snapshot_date, properties_value, "
+            "accounts_value, loans_remaining, net_worth, detail_json, note) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(snapshot_date) DO UPDATE SET properties_value=excluded.properties_value, "
+            "accounts_value=excluded.accounts_value, loans_remaining=excluded.loans_remaining, "
+            "net_worth=excluded.net_worth, detail_json=excluded.detail_json, note=excluded.note",
+            (snapshot_date, payload["properties_value"], payload["accounts_value"],
+             payload["loans_remaining"], payload["net_worth"],
+             json.dumps(detail, ensure_ascii=False), clean_text(data.get("note"), 300)))
+        _audit(db, "patrimoine", "creation", "actif_net", snapshot_date,
+               "Instantané d'actif net", after={"net_worth": payload["net_worth"]})
+        row = db.execute("SELECT * FROM net_worth_snapshots WHERE snapshot_date=?",
+                         (snapshot_date,)).fetchone()
+    result = dict(row)
+    result.pop("detail_json", None)
+    return jsonify(result), 201
+
+
+@app.get("/api/geo/provider")
+def geo_provider():
+    return jsonify(geo.provider_info())
+
+
+@app.post("/api/geo/search")
+def geo_search():
+    """Autocomplétion d'adresse (action explicite ; bloquée en démo)."""
+    data = request.get_json(silent=True) or {}
+    query = clean_text(data.get("query") or data.get("address"), 240)
+    if len(query) < 3:
+        return jsonify(results=[])
+    try:
+        results = geo.search_addresses(query, limit=int(data.get("limit") or 5))
+    except (TypeError, ValueError):
+        return jsonify(error="Recherche d'adresse invalide."), 400
+    except geo.GeoIndisponible as exc:
+        return jsonify(error=str(exc)), 502
+    return jsonify(results=results, provider=geo.provider_info())
+
+
+@app.get("/api/geo-locations")
+def list_geo_locations():
+    entity_type = clean_text(request.args.get("entity_type"), 40)
+    with connect_db() as db:
+        if entity_type:
+            rows = db.execute(
+                "SELECT * FROM geo_locations WHERE entity_type=? ORDER BY entity_id",
+                (entity_type,)).fetchall()
+        else:
+            rows = db.execute(
+                "SELECT * FROM geo_locations ORDER BY entity_type, entity_id").fetchall()
+    items = []
+    for row in rows:
+        item = dict(row)
+        item["itinerary_url"] = geo.itinerary_url(
+            item.get("latitude"), item.get("longitude"), item.get("label") or "")
+        items.append(item)
+    return jsonify(items)
+
+
+@app.put("/api/geo-locations")
+def upsert_geo_location():
+    """Localisation stockée d'une entité (membre, contact, voyage…)."""
+    data = request.get_json(silent=True) or {}
+    try:
+        fields = patrimoine.geo_location_payload(data)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    with connect_db() as db:
+        db.execute(
+            "INSERT INTO geo_locations(entity_type, entity_id, label, street, "
+            "house_number, postal_code, locality, country, latitude, longitude, "
+            "geo_source, geo_precision, geo_checked_at, geo_provider) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(entity_type, entity_id) DO UPDATE SET label=excluded.label, "
+            "street=excluded.street, house_number=excluded.house_number, "
+            "postal_code=excluded.postal_code, locality=excluded.locality, "
+            "country=excluded.country, latitude=excluded.latitude, "
+            "longitude=excluded.longitude, geo_source=excluded.geo_source, "
+            "geo_precision=excluded.geo_precision, "
+            "geo_checked_at=excluded.geo_checked_at, geo_provider=excluded.geo_provider, "
+            "updated_at=CURRENT_TIMESTAMP",
+            (fields["entity_type"], fields["entity_id"], fields["label"],
+             fields["street"], fields["house_number"], fields["postal_code"],
+             fields["locality"], fields["country"], fields["latitude"],
+             fields["longitude"], fields["geo_source"], fields["geo_precision"],
+             fields["geo_checked_at"], fields["geo_provider"]))
+        row = db.execute(
+            "SELECT * FROM geo_locations WHERE entity_type=? AND entity_id=?",
+            (fields["entity_type"], fields["entity_id"])).fetchone()
+    item = dict(row)
+    item["itinerary_url"] = fields["itinerary_url"]
+    return jsonify(item)
 
 
 @app.post("/api/geocode")
@@ -10251,17 +10599,17 @@ def geocode():
     longitude = data.get("longitude")
     try:
         if latitude not in (None, "") and longitude not in (None, ""):
-            resultat = marche.inverser_geocodage(float(latitude), float(longitude))
+            resultat = geo.reverse(float(latitude), float(longitude))
         else:
             adresse = clean_text(data.get("address") or data.get("query"), 240)
             code_postal = clean_text(data.get("postal_code"), 20)
-            ville = clean_text(data.get("city"), 120)
+            ville = clean_text(data.get("city") or data.get("locality"), 120)
             if not adresse and not code_postal and not ville:
                 return jsonify(error="Indiquez une adresse à localiser."), 400
-            resultat = marche.geocoder(adresse, code_postal=code_postal, ville=ville)
+            resultat = geo.geocode(adresse, postal_code=code_postal, city=ville)
     except (TypeError, ValueError):
         return jsonify(error="Coordonnées géographiques invalides."), 400
-    except marche.MarcheIndisponible as exc:
+    except geo.GeoIndisponible as exc:
         return jsonify(error=str(exc)), 502
     return jsonify(resultat)
 
@@ -13898,8 +14246,10 @@ def _project_payload(db: sqlite3.Connection, data: dict) -> dict:
     if start_date and target_date and target_date < start_date:
         raise ValueError("La date cible doit être postérieure à la date de début du projet.")
     notes = clean_text(data.get("notes"), 1000)
+    address = clean_text(data.get("address"), 240)
     return {
         "label": label, "category": category, "member_id": member_id, "objective": objective,
+        "address": address,
         "budget": budget, "spent": spent, "priority": priority, "start_date": start_date,
         "target_date": target_date, "overshoot_pct": overshoot_pct, "status": status, "notes": notes,
     }
@@ -13961,11 +14311,11 @@ def create_project():
             return jsonify(error=str(exc)), 400
         cursor = db.execute(
             "INSERT INTO household_projects(label,category,member_id,objective,budget,spent,priority,start_date,"
-            "target_date,overshoot_pct,status,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            "target_date,overshoot_pct,status,notes,address) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 fields["label"], fields["category"], fields["member_id"], fields["objective"], fields["budget"],
                 fields["spent"], fields["priority"], fields["start_date"], fields["target_date"],
-                fields["overshoot_pct"], fields["status"], fields["notes"],
+                fields["overshoot_pct"], fields["status"], fields["notes"], fields["address"],
             ),
         )
         saved = db.execute("SELECT * FROM household_projects WHERE id=?", (cursor.lastrowid,)).fetchone()
@@ -13986,11 +14336,11 @@ def update_project(project_id: int):
             return jsonify(error=str(exc)), 400
         db.execute(
             "UPDATE household_projects SET label=?,category=?,member_id=?,objective=?,budget=?,spent=?,priority=?,"
-            "start_date=?,target_date=?,overshoot_pct=?,status=?,notes=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            "start_date=?,target_date=?,overshoot_pct=?,status=?,notes=?,address=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
             (
                 fields["label"], fields["category"], fields["member_id"], fields["objective"], fields["budget"],
                 fields["spent"], fields["priority"], fields["start_date"], fields["target_date"],
-                fields["overshoot_pct"], fields["status"], fields["notes"], project_id,
+                fields["overshoot_pct"], fields["status"], fields["notes"], fields["address"], project_id,
             ),
         )
         saved = db.execute("SELECT * FROM household_projects WHERE id=?", (project_id,)).fetchone()
@@ -14195,7 +14545,7 @@ def _project_automate_entity(db: sqlite3.Connection, project: dict, action: str,
             tuple(fields[column] for column in PROPERTY_COLUMNS),
         )
         entity_id = cursor.lastrowid
-        _set_property_owners(db, entity_id, fields["member_ids"])
+        _set_property_owners(db, entity_id, fields["owners"])
         created = {"kind": "property", "id": entity_id, "label": label}
     elif action == "loan":
         # Emprunt du véhicule : capital = montant dépensé ou budget, sur la durée restante (60 mois par défaut).

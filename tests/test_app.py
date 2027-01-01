@@ -1282,7 +1282,8 @@ class BudgetAppTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/properties", json={**base, "has_loan": True}).status_code, 400)
         self.assertEqual(self.client.post("/api/properties", json={**base, "has_loan": True, "loan_start": "2030-01-01", "loan_end": "2020-01-01"}).status_code, 400)
         self.assertEqual(self.client.post("/api/properties", json={**base, "property_type": "Château"}).status_code, 400)
-        self.assertEqual(self.client.post("/api/properties", json={**base, "origin": "Donation"}).status_code, 400)
+        self.assertEqual(self.client.post("/api/properties", json={**base, "origin": "Trouvaille"}).status_code, 400)
+        self.assertEqual(self.client.post("/api/properties", json={**base, "name": "Donation acceptée", "origin": "Donation"}).status_code, 201)
         self.assertEqual(self.client.post("/api/properties", json={**base, "member_id": 9999}).status_code, 400)
         self.assertEqual(self.client.post("/api/properties", json={**base, "purchase_value": -5}).status_code, 400)
 
@@ -1612,21 +1613,21 @@ class BudgetAppTests(unittest.TestCase):
             "postal_code": "5310", "city": "Eghezée", "country_code": "be",
             "nis_code": "92035", "commune_name": "Eghezée",
         }
-        with patch.object(budget_app.marche, "geocoder", return_value=geocode_result) as mocked:
+        with patch.object(budget_app.geo, "geocode", return_value=geocode_result) as mocked:
             response = self.client.post("/api/geocode", json={"address": "Rue de Namur 1", "postal_code": "5310", "city": "Eghezée"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["nis_code"], "92035")
-        mocked.assert_called_once_with("Rue de Namur 1", code_postal="5310", ville="Eghezée")
+        mocked.assert_called_once_with("Rue de Namur 1", postal_code="5310", city="Eghezée")
 
         inverse_result = {**geocode_result, "postal_code": ""}
-        with patch.object(budget_app.marche, "inverser_geocodage", return_value=inverse_result) as mocked_inverse:
+        with patch.object(budget_app.geo, "reverse", return_value=inverse_result) as mocked_inverse:
             response = self.client.post("/api/geocode", json={"latitude": 50.6081838, "longitude": 4.9158327})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["commune_name"], "Eghezée")
         mocked_inverse.assert_called_once_with(50.6081838, 4.9158327)
 
         self.assertEqual(self.client.post("/api/geocode", json={}).status_code, 400)
-        with patch.object(budget_app.marche, "geocoder", side_effect=budget_app.marche.MarcheIndisponible("Adresse introuvable.")):
+        with patch.object(budget_app.geo, "geocode", side_effect=budget_app.geo.GeoIndisponible("Adresse introuvable.")):
             response = self.client.post("/api/geocode", json={"address": "Rue inexistante"})
         self.assertEqual(response.status_code, 502)
         self.assertEqual(response.get_json()["error"], "Adresse introuvable.")
