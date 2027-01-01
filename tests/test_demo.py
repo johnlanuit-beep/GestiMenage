@@ -89,7 +89,7 @@ class DemoModeTests(unittest.TestCase):
         self.assertGreaterEqual(counts["leisure_activities"], 7)
         self.assertGreaterEqual(counts["leisure_history"], 5)
         self.assertGreaterEqual(counts["household_events"], 8)
-        self.assertEqual(self.data["seed_version"], 12)
+        self.assertEqual(self.data["seed_version"], 13)
         # Le mois budgétaire en cours ne doit pas être vide : c'est le premier écran vu.
         self.assertGreater(self.data["months_with_operations"], 18)
         self.assertGreater(self.data["current_period_ops"], 0,

@@ -33,6 +33,7 @@ import bank_import
 import geo
 import maintenance
 import patrimoine
+import transversal
 import monitoring
 import marche
 import aide
@@ -1576,6 +1577,10 @@ def init_db() -> None:
         # en ajout seul et mémoire des constats qualité ignorés. Migration
         # douce : tables nouvelles, aucune donnée existante modifiée.
         maintenance.init_schema(db)
+        # Couche transversale (Lot 2, §3.7) : mémoire des alertes, seuils
+        # et adoption par familles, checklist vivante. Migration douce :
+        # tables nouvelles, aucune donnée existante modifiée.
+        transversal.init_schema(db)
         # Modules internes : chaque module crée ses tables préfixées dans la
         # base du foyer. Un module en erreur est signalé, jamais bloquant.
         for erreur in plugins.init_schemas(db):
@@ -2394,6 +2399,13 @@ def _compute_alerts(db: sqlite3.Connection) -> list[dict]:
     today = date.today()
     today_iso = today.isoformat()
     year_now, month_now = _current_period(db)
+    # Seuils réglables du centre transversal (Lot 2) : les constantes
+    # ADVICE_* restent les valeurs par défaut du foyer.
+    try:
+        thresholds = transversal.get_settings(
+            db, _module_household_id())["thresholds"]
+    except Exception:
+        thresholds = dict(transversal.THRESHOLD_DEFAULTS)
 
     try:
         operations_accounts = _operations_accounts(db)
@@ -2461,7 +2473,7 @@ def _compute_alerts(db: sqlite3.Connection) -> list[dict]:
                     "Solde des comptes courants négatif",
                     f"Le solde cumulé des comptes des opérations est de {_money_fr(balance_total)}. Vérifiez un virement ou une saisie manquante.",
                     "comptes", "Ouvrir Comptes"))
-            elif average_expense > 0 and balance_total < average_expense * ADVICE_LIQUIDITY_MONTHS:
+            elif average_expense > 0 and balance_total < average_expense * float(thresholds.get('liquidity_months', ADVICE_LIQUIDITY_MONTHS)):
                 alerts.append(_alert_entry(
                     "liquidite", "attention", "liquidite",
                     "Peu de liquidités d’avance",
@@ -2488,9 +2500,9 @@ def _compute_alerts(db: sqlite3.Connection) -> list[dict]:
                 monthly_income = annual_income / 12.0
                 share = (monthly_total / monthly_income) if monthly_income > 0 else None
                 gravity = ""
-                if ratio >= ADVICE_DEBT_RATIO_URGENT or (share is not None and share >= 0.5):
+                if ratio >= float(thresholds.get('debt_ratio_urgent', ADVICE_DEBT_RATIO_URGENT)) or (share is not None and share >= 0.5):
                     gravity = "urgent"
-                elif ratio >= ADVICE_DEBT_RATIO_ATTENTION or (share is not None and share >= ADVICE_DEBT_PAYMENT_SHARE):
+                elif ratio >= float(thresholds.get('debt_ratio_attention', ADVICE_DEBT_RATIO_ATTENTION)) or (share is not None and share >= ADVICE_DEBT_PAYMENT_SHARE):
                     gravity = "attention"
                 if gravity:
                     parts = [
@@ -2576,7 +2588,7 @@ def _compute_alerts(db: sqlite3.Connection) -> list[dict]:
             except ValueError:
                 continue
             delay = (today - due_date).days
-            if delay > ADVICE_ALERT_LOAN_GRACE_DAYS:
+            if delay > int(thresholds.get('loan_grace_days', ADVICE_ALERT_LOAN_GRACE_DAYS)):
                 overdue.append((summary, delay))
         if overdue:
             names = ", ".join(item["label"] for item, _ in overdue[:2])
@@ -2673,20 +2685,308 @@ def _compute_alerts(db: sqlite3.Connection) -> list[dict]:
     except Exception:
         pass
 
+    # 12. Échéances déclarées par chaque plugin actif (Lot 2) : seules les
+    # familles adoptées alertent, dans la fenêtre réglable. Le noyau
+    # (loyers, emprunts, polices) a déjà ses alertes ci-dessus : ses
+    # échéances ne sont pas ré-alertées ici, pour ne pas doubler.
+    try:
+        settings = transversal.get_settings(db, _module_household_id())
+        enabled = {item["id"] for item in _modules_payload(db) if item["enabled"]}
+        providers = plugins.deadline_providers(enabled)
+        window = int(settings["thresholds"].get("deadline_alert_days", 14))
+        plugin_deadlines = []
+        for plugin_id, provider in providers.items():
+            try:
+                plugin_deadlines.extend(provider(
+                    db, _module_household_id(),
+                    today - timedelta(days=30), today + timedelta(days=window)) or [])
+            except Exception:
+                continue
+        for item in plugin_deadlines:
+            item.setdefault("family", item.get("source", "operations"))
+        alerts.extend(transversal.deadline_alerts(plugin_deadlines, settings, today))
+    except Exception:
+        pass
+
     alerts.sort(key=lambda item: (ALERT_GRAVITY_ORDER.get(item["gravite"], 9), item["id"]))
     return alerts
 
 
 @app.get("/api/alerts")
 def list_alerts():
-    """Alertes système de l’état du foyer (recalculées à chaque ouverture)."""
+    """Alertes de l'état du foyer, mémoire et adoption appliquées (Lot 2).
+
+    Recalculées à chaque ouverture ; la mémoire (vu / reporter /
+    écarter / ne plus signaler), les seuils et l'adoption par
+    familles décident de ce que la cloche montre. Les masquées sont
+    comptées, jamais perdues : le centre les réaffiche.
+    """
     with connect_db() as db:
-        alerts = _compute_alerts(db)
-    counts = {gravity: sum(1 for item in alerts if item["gravite"] == gravity)
+        household_id = _module_household_id()
+        settings = transversal.get_settings(db, household_id)
+        memory = transversal.get_memory(db, household_id)
+        visible, hidden = transversal.apply_memory(
+            _compute_alerts(db), memory, settings)
+    counts = {gravity: sum(1 for item in visible if item["gravite"] == gravity)
               for gravity in ALERT_GRAVITY_ORDER}
     return jsonify({
-        "alerts": alerts, "count": len(alerts), "counts": counts,
+        "alerts": visible, "count": len(visible), "counts": counts,
+        "unseen_count": sum(1 for item in visible if not item["seen"]),
+        "hidden_count": len(hidden),
         "generated_at": datetime.now().isoformat(timespec="seconds"),
+    })
+
+
+@app.post("/api/alerts/memory")
+def set_alert_memory():
+    """Mémoire d'une alerte : vu, reporter, écarter, ne plus signaler, réafficher."""
+    data = request.get_json(silent=True) or {}
+    with connect_db() as db:
+        household_id = _module_household_id()
+        settings = transversal.get_settings(db, household_id)
+        try:
+            result = transversal.set_memory(
+                db, household_id, clean_text(data.get("alert_key"), 200),
+                clean_text(data.get("state"), 20),
+                clean_text(data.get("fingerprint"), 64),
+                snooze_days=int(data.get("snooze_days")
+                                or settings["thresholds"].get("snooze_days", 7)))
+        except (ValueError, TypeError) as exc:
+            return jsonify(error=str(exc)), 400
+        _audit(db, "pilotage", "memoire_alerte", "alerte",
+               result["alert_key"], result["state"])
+    return jsonify(result)
+
+
+# ---------------------------------------------------------------------------
+# Pilotage du foyer (Lot 2) : centre transversal, gardé par le plugin.
+# La logique vit dans transversal.py ; ces routes ne font que brancher
+# foyer actif, plugins actifs, jour pivot et journal d'audit.
+# ---------------------------------------------------------------------------
+
+def _pilotage_gate(db):
+    if not _module_enabled(db, "pilotage"):
+        return jsonify(
+            error="L'option Pilotage du foyer n'est pas activée pour ce "
+                  "foyer. Activez-la dans Paramètres > Plugins.",
+            module_disabled=True), 403
+    return None
+
+
+def _pilotage_context(db):
+    household_id = _module_household_id()
+    settings = transversal.get_settings(db, household_id)
+    enabled = {item["id"] for item in _modules_payload(db) if item["enabled"]}
+    return household_id, settings, enabled
+
+
+def _pilotage_deadlines(db, household_id, enabled, days=60, past_days=0):
+    today = date.today()
+    providers = plugins.deadline_providers(enabled)
+    return transversal.collect_deadlines(
+        db, household_id, providers,
+        today - timedelta(days=past_days), today + timedelta(days=days))
+
+
+@app.get("/api/pilotage/alertes")
+def pilotage_alertes():
+    """Centre d'alertes : visibles et masquées, avec raison du masquage."""
+    with connect_db() as db:
+        gate = _pilotage_gate(db)
+        if gate:
+            return gate
+        household_id, settings, _enabled = _pilotage_context(db)
+        memory = transversal.get_memory(db, household_id)
+        visible, hidden = transversal.apply_memory(
+            _compute_alerts(db), memory, settings)
+    reason_labels = {
+        "famille_non_adoptee": "Famille non adoptée",
+        "sous_niveau_minimal": "Sous le niveau minimal",
+        "ne_plus_signaler": "Ne plus signaler",
+        "reportee": "Reportée",
+        "ecartee": "Écartée",
+    }
+    for item in hidden:
+        item["hidden_reason_label"] = reason_labels.get(
+            item.get("hidden_reason", ""), "Masquée")
+    return jsonify({
+        "alerts": visible, "hidden": hidden,
+        "unseen_count": sum(1 for item in visible if not item["seen"]),
+        "settings": settings,
+        "families": transversal.families_payload(settings),
+    })
+
+
+@app.get("/api/pilotage/checklist")
+def pilotage_checklist():
+    """Checklist vivante du mois budgétaire, synchronisée à la lecture."""
+    with connect_db() as db:
+        gate = _pilotage_gate(db)
+        if gate:
+            return gate
+        household_id, settings, enabled = _pilotage_context(db)
+        pivot_day = _pivot_day(db)
+        year, month = _current_period(db)
+        period_key = f"{year}-{month:02d}"
+        deadlines, _providers = _pilotage_deadlines(db, household_id, enabled)
+        if _demo_mode():
+            # Démo lecture seule : la checklist fictive est semée, jamais synchronisée.
+            items = transversal.list_checklist(db, household_id, settings, period_key)
+        else:
+            items = transversal.sync_checklist(
+                db, household_id, settings, period_key, pivot_day, deadlines)
+    return jsonify({
+        "items": items, "period": period_key, "pivot_day": pivot_day,
+        "next_review": transversal.next_review_date(date.today(), pivot_day).isoformat(),
+        "total": len(items),
+        "done": sum(1 for item in items if item["status"] == "done"),
+        "families": transversal.families_payload(settings),
+    })
+
+
+@app.post("/api/pilotage/checklist")
+def pilotage_checklist_create():
+    data = request.get_json(silent=True) or {}
+    with connect_db() as db:
+        gate = _pilotage_gate(db)
+        if gate:
+            return gate
+        household_id, _settings, _enabled = _pilotage_context(db)
+        year, month = _current_period(db)
+        try:
+            item = transversal.add_manual_item(
+                db, household_id, clean_text(data.get("title"), 200),
+                clean_text(data.get("detail"), 500),
+                clean_text(data.get("due_date"), 10),
+                period_key=f"{year}-{month:02d}")
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        _audit(db, "pilotage", "creation", "checklist", item["id"], item["title"])
+    return jsonify(item), 201
+
+
+@app.put("/api/pilotage/checklist/<int:item_id>")
+def pilotage_checklist_update(item_id: int):
+    data = request.get_json(silent=True) or {}
+    with connect_db() as db:
+        gate = _pilotage_gate(db)
+        if gate:
+            return gate
+        household_id, _settings, _enabled = _pilotage_context(db)
+        try:
+            item = transversal.update_checklist_item(
+                db, household_id, item_id, data)
+        except LookupError as exc:
+            return jsonify(error=str(exc)), 404
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        _audit(db, "pilotage", "modification", "checklist", item["id"],
+               f"{item['title']} — {item['status']}")
+    return jsonify(item)
+
+
+@app.delete("/api/pilotage/checklist/<int:item_id>")
+def pilotage_checklist_delete(item_id: int):
+    with connect_db() as db:
+        gate = _pilotage_gate(db)
+        if gate:
+            return gate
+        household_id, _settings, _enabled = _pilotage_context(db)
+        try:
+            transversal.delete_manual_item(db, household_id, item_id)
+        except LookupError as exc:
+            return jsonify(error=str(exc)), 404
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        _audit(db, "pilotage", "suppression", "checklist", item_id, "")
+    return jsonify(deleted=True)
+
+
+@app.get("/api/pilotage/calendrier")
+def pilotage_calendrier():
+    """Calendrier unifié des 60 prochains jours, fournisseurs déclarés."""
+    with connect_db() as db:
+        gate = _pilotage_gate(db)
+        if gate:
+            return gate
+        household_id, settings, enabled = _pilotage_context(db)
+        deadlines, providers = _pilotage_deadlines(db, household_id, enabled)
+        year, month = _current_period(db)
+        items = transversal.list_checklist(
+            db, household_id, settings, f"{year}-{month:02d}")
+        payload = transversal.calendar_payload(deadlines, items, date.today(), 60)
+    payload["providers"] = providers
+    return jsonify(payload)
+
+
+@app.get("/api/pilotage/tresorerie")
+def pilotage_tresorerie():
+    """Prévision de trésorerie 30/60/90 jours par compte, explicable."""
+    with connect_db() as db:
+        gate = _pilotage_gate(db)
+        if gate:
+            return gate
+        payload = transversal.cash_forecast(db)
+    return jsonify(payload)
+
+
+@app.get("/api/pilotage/recherche")
+def pilotage_recherche():
+    """Recherche globale v1, lecture seule, insensible aux accents."""
+    query = clean_text(request.args.get("q"), 120)
+    with connect_db() as db:
+        gate = _pilotage_gate(db)
+        if gate:
+            return gate
+        household_id, _settings, enabled = _pilotage_context(db)
+        payload = transversal.global_search(db, household_id, query, enabled)
+    return jsonify(payload)
+
+
+@app.get("/api/pilotage/engagements")
+def pilotage_engagements():
+    """Engagements récurrents unifiés, lecture seule, doublons signalés."""
+    with connect_db() as db:
+        gate = _pilotage_gate(db)
+        if gate:
+            return gate
+        household_id, _settings, enabled = _pilotage_context(db)
+        payload = transversal.commitments(db, household_id, enabled)
+    return jsonify(payload)
+
+
+@app.get("/api/pilotage/reglages")
+def pilotage_reglages():
+    with connect_db() as db:
+        gate = _pilotage_gate(db)
+        if gate:
+            return gate
+        _household_id, settings, _enabled = _pilotage_context(db)
+    return jsonify({
+        "settings": settings,
+        "families": transversal.families_payload(settings),
+        "threshold_defaults": transversal.THRESHOLD_DEFAULTS,
+    })
+
+
+@app.put("/api/pilotage/reglages")
+def pilotage_reglages_update():
+    data = request.get_json(silent=True) or {}
+    with connect_db() as db:
+        gate = _pilotage_gate(db)
+        if gate:
+            return gate
+        household_id, settings, _enabled = _pilotage_context(db)
+        try:
+            updated = transversal.validate_settings(data, settings)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        transversal.save_settings(db, household_id, updated)
+        _audit(db, "pilotage", "reglages", "seuils", household_id,
+               "Seuils et adoption par familles")
+    return jsonify({
+        "settings": updated,
+        "families": transversal.families_payload(updated),
     })
 
 

@@ -647,9 +647,71 @@ le pointage/jalons et l'import CSV bancaire.
   importé par `app.py`, ajouté aux lignes `COPY` du Dockerfile
   (incident du 31/12 avec `bank_import.py`).
 
+## Plugin Pilotage du foyer (module 0.1.0, Lot 2 transversal)
+
+Couche transversale (audit expert §3.7/§7/§9 Lot 2) : centre
+d'alertes unifié, checklist vivante, calendrier d'échéances,
+trésorerie 30/60/90, recherche globale v1, engagements récurrents.
+
+- **Noyau ou plugin ?** La logique vit dans `transversal.py`
+  (noyau, toujours actif) : la cloche d'alertes respecte mémoire,
+  seuils et adoption même plugin désactivé. Le plugin, activable par
+  foyer et **actif par défaut**, porte l'écran intégré
+  `#module/pilotage` (famille Budget, sept onglets). Désactivé,
+  l'écran disparaît, les données (mémoire, seuils, checklist)
+  restent en base, isolées par `household_id`.
+- **Centre d'alertes avec mémoire** : vu (reste visible, sort du
+  badge), reporter (durée réglable), écarter (revient si l'empreinte
+  de la situation change), ne plus signaler (jusqu'à réaffichage
+  depuis le centre). **Seuils réglables** bornés (fenêtre d'échéance
+  J−, liquidités en mois de dépenses, ratios d'endettement, grâce
+  emprunt, niveau minimal info/attention/urgent) et **adoption par
+  familles de règles** séparée alertes/checklist : par défaut seules
+  les familles historiques du cœur alertent et trois familles
+  alimentent la checklist — anti-fatigue d'alerte.
+- **Fournisseurs d'échéances déclarés** : chaque plugin déclare dans
+  son manifeste `echeances.fournisseur` et expose
+  `deadlines(db, household_id, start, end)` en lecture seule
+  (Projets, Voyages, Loisirs, Protection, Santé, Fiscal, Pension ;
+  Milow, Entretien et Pilotage déclarent n'en produire aucune).
+  Seuls les plugins **actifs** du foyer sont interrogés ; un
+  fournisseur en échec est signalé, jamais bloquant. Le noyau
+  fournit récurrences non générées, opérations à valider, emprunts,
+  loyers, fins de bail et polices du cœur.
+- **Checklist vivante adoptable** : éléments automatiques par
+  familles adoptées, synchronisés idempotemment pour le mois
+  budgétaire (condition disparue = élément « à faire » retiré, fait/
+  écarté conservés), éléments manuels (ajout, échéance, suppression),
+  **revue mensuelle au jour pivot** (prochaine revue affichée).
+- **Calendrier des 60 prochains jours** : échéances unifiées +
+  checklist datée, groupées par date, montants connus seulement,
+  totaux indicatifs avec avertissement de doublon possible.
+- **Prévision de trésorerie 30/60/90 jours par compte**, explicable
+  au clic (formule, flux comptés, entrées, limites, point bas).
+  Comptage unique : solde encodé supposé actuel + opérations à
+  valider datées (en retard à J0) + récurrences pas encore générées.
+  Emprunts, loyers, primes et échéances de plugins ne sont **pas**
+  additionnés (ils n'entrent que via récurrence ou à-valider) et le
+  prévisionnel mensuel existant reste une autre lecture : les deux
+  se recoupent sur les à-valider, ne s'additionnent jamais.
+- **Recherche globale v1** en lecture seule, insensible aux
+  accents : opérations, membres, biens, projets (cœur + plugin
+  actif), documents référencés des plugins actifs, résultats groupés
+  avec lien profond. Aucun contenu de fichier lu.
+- **Engagements récurrents unifiés en lecture seule** : récurrences,
+  emprunts, polices (cœur + Protection), loisirs, cotisations
+  Pension, loyers attendus, annualisés et en équivalent mensuel ;
+  doublon probable avec une récurrence du cœur signalé et **exclu
+  des totaux**. Modification uniquement à la source.
+- **Démo** : familles adoptées, élément manuel et mémoire fictifs,
+  écritures refusées et visiblement désactivées (lecture seule).
+- **Docker** : `transversal.py` est un nouveau fichier racine
+  importé par `app.py`, ajouté aux lignes `COPY` du Dockerfile.
+
+
 ## Limites du prototype
 
-- Pas de répartition entre participants, documents, checklist ni rappels.
+- Pas de répartition entre participants ni registre documents transversal (Lot 4) ; checklist et alertes sont livrées par le Pilotage (Lot 2).
 - Loisirs : pas de calendrier des séances, présences ni rappels dans ce lot.
 - Projets : pas de Gantt, dépendances entre jalons ni rappels dans ce lot ;
   le baromètre et le ROI sont indicatifs.

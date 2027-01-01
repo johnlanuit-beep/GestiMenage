@@ -40,6 +40,7 @@ MANIFEST = {
         "fragment": "/api/modules/pension/view",
         "script": "/modules/pension/static/pension.js",
     },
+    "echeances": {"fournisseur": True, "description": "Fournisseur d'échéances déclaré pour le centre transversal (Lot 2)."},
     "settings": {"activation": "par foyer, dans Paramètres > Plugins"},
 }
 
@@ -179,3 +180,28 @@ def create_blueprint(context):
     from .routes import create_blueprint as _create
 
     return _create(context)
+
+def deadlines(db, household_id, start, end):
+    """Fournisseur d'échéances déclaré (Lot 2) : dates de pension et fins de piliers."""
+    items = []
+    for row in db.execute(
+            "SELECT id, member_name, first_date, chosen_date, legal_date "
+            "FROM pension_dossiers WHERE household_id=? AND archived_at=''",
+            (household_id,)):
+        due = row["chosen_date"] or row["first_date"] or row["legal_date"]
+        if due and start.isoformat() <= due <= end.isoformat():
+            items.append({"key": f"pension:date:{row['id']}", "date": due,
+                          "title": f"Pension — {row['member_name']}",
+                          "detail": "Date de pension encodée dans le dossier (indicative).",
+                          "amount": None, "direction": "neutre", "family": "pension",
+                          "view": "module/pension", "action": "Ouvrir Pension"})
+    for row in db.execute(
+            "SELECT id, label, end_date FROM pension_piliers WHERE household_id=? "
+            "AND end_date BETWEEN ? AND ? ORDER BY end_date",
+            (household_id, start.isoformat(), end.isoformat())):
+        items.append({"key": f"pension:pilier:{row['id']}", "date": row["end_date"],
+                      "title": f"Fin de pilier — {row['label']}",
+                      "detail": "Fin d'un pilier de pension complémentaire.",
+                      "amount": None, "direction": "neutre", "family": "pension",
+                      "view": "module/pension", "action": "Ouvrir Pension"})
+    return items

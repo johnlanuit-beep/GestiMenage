@@ -2719,3 +2719,69 @@ button.reconciliation-tile:hover{border-color:#9fc7ae}
 @media(max-width:560px){.net-worth-grid{grid-template-columns:1fr}.geo-map{height:190px}}
 .net-worth-panel{box-sizing:border-box;max-width:100%;padding:18px 20px}
 .net-worth-panel .panel-heading{flex-wrap:wrap;gap:10px}
+
+/* Pilotage du foyer (Lot 2) : alertes, checklist, calendrier,
+   trésorerie, recherche, engagements, seuils. Cibles tactiles 44px,
+   champs 16px (iPad/mobile, pas de zoom forcé), défilement tactile. */
+.pilotage-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.pilotage-tab{min-height:44px;padding:0 16px}
+.pilotage-panel{padding:18px 20px}
+.pilotage-panel .panel-heading{margin-bottom:8px}
+.pilotage-badge{font-size:11px;font-weight:800;color:var(--green,#14856b);white-space:normal;text-align:right}
+.pilotage-note{color:var(--muted,#687770);font-size:12px;line-height:1.55;margin:6px 0 14px}
+.pilotage-alert,.pilotage-check,.pilotage-entry,.pilotage-account,.pilotage-explain,.pilotage-family-card{border:1px solid var(--line,#dfe7e2);border-left:4px solid var(--muted,#98a29d);border-radius:12px;padding:14px 16px;margin:0 0 12px;background:var(--paper,#fff)}
+.pilotage-alert p,.pilotage-check p,.pilotage-entry p,.pilotage-account p,.pilotage-explain p,.pilotage-family-card p{margin:6px 0;font-size:12px;line-height:1.55;color:var(--ink,#263d31)}
+.pilotage-level-urgent{border-left-color:#cf6d5a}
+.pilotage-level-attention{border-left-color:#d9a441}
+.pilotage-level-info{border-left-color:#7aa5c4}
+.pilotage-alert.is-seen{opacity:.72}
+.pilotage-alert-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pilotage-level,.pilotage-family,.pilotage-seen,.pilotage-due{font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted,#687770)}
+.pilotage-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.pilotage-actions .button{min-height:44px;padding:0 16px;text-decoration:none;display:inline-flex;align-items:center}
+.pilotage-hidden summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-size:12px;font-weight:700;color:var(--muted,#687770)}
+.pilotage-check{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.pilotage-check-done{opacity:.66}
+.pilotage-check-done strong{text-decoration:line-through}
+.pilotage-check-skipped{opacity:.55}
+.pilotage-check-main{flex:1 1 260px;min-width:0}
+.pilotage-manual,.pilotage-search{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-top:14px}
+.pilotage-manual .field,.pilotage-search .field{flex:1 1 160px}
+.pilotage-manual-title,.pilotage-search-field{flex:2 1 240px}
+.pilotage-manual input,.pilotage-search input,.pilotage-panel .form-grid input,.pilotage-panel .form-grid select{min-height:44px;font-size:16px;width:100%}
+.pilotage-manual .button,.pilotage-search .button{min-height:44px;padding:0 18px}
+.pilotage-day h3,.pilotage-group-title{font-size:13px;margin:16px 0 8px;color:var(--ink,#263d31)}
+.pilotage-entry{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;border-left-width:1px}
+.pilotage-entry.is-duplicate{opacity:.68}
+.pilotage-entry-side{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.pilotage-entry-side .button{min-height:44px;padding:0 14px;text-decoration:none;display:inline-flex;align-items:center}
+.pilotage-entree{color:var(--green,#14856b)}
+.pilotage-sortie{color:#b4552d}
+.pilotage-forecast-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.pilotage-account{border-left-width:1px;margin:0}
+.pilotage-horizons{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.pilotage-horizon{min-height:64px;border:1px solid var(--line,#dfe7e2);border-radius:10px;background:var(--paper,#fff);color:var(--ink,#263d31);display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px;cursor:pointer;text-align:left;font:inherit}
+.pilotage-horizon span{font-size:10px;font-weight:800;text-transform:uppercase;color:var(--muted,#687770)}
+.pilotage-horizon strong{font-size:16px}
+.pilotage-horizon small{font-size:10px;color:var(--muted,#687770);line-height:1.4}
+.pilotage-horizon.is-negative{border-color:#cf6d5a}
+.pilotage-horizon.is-negative strong{color:#b4552d}
+.pilotage-horizon:focus-visible{outline:3px solid var(--green,#14856b);outline-offset:2px}
+.pilotage-explain{border-left-color:var(--green,#14856b)}
+.pilotage-explain li{font-size:12px;line-height:1.55;margin:4px 0}
+.pilotage-flows{list-style:none;padding:0;margin:8px 0}
+.pilotage-flows li{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;border-bottom:1px solid var(--line,#e6ede8);padding:8px 0}
+.pilotage-families{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:14px}
+.pilotage-family-card{border-left-width:1px;margin:0}
+.pilotage-toggle{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-right:16px;font-size:12px;font-weight:700;cursor:pointer}
+.pilotage-toggle input{width:20px;height:20px}
+.alert-memory-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.alert-memory-actions button{min-height:36px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--muted);font-size:10px;font-weight:700;cursor:pointer}
+.alert-memory-actions button:hover{color:var(--green);border-color:var(--green)}
+.alert-item.is-seen{opacity:.72}
+@media(max-width:760px){
+  .pilotage-panel{padding:14px}
+  .pilotage-tab{flex:1 1 auto}
+  .pilotage-horizons{grid-template-columns:1fr}
+  .pilotage-entry-side{align-items:flex-start}
+}

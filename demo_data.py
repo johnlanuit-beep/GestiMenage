@@ -25,10 +25,11 @@ import json
 import sqlite3
 from datetime import date, timedelta
 
-DEMO_SEED_VERSION = 12
+DEMO_SEED_VERSION = 13
 
 TABLES_TO_CLEAR = (
     "audit_log", "quality_ignored",
+    "transversal_checklist_items", "transversal_alert_memory", "transversal_settings",
     "bank_import_items", "bank_import_batches", "bank_import_mappings",
     "categorization_rules", "allocations", "transactions",
     "account_balance_milestones", "recurring", "month_balances",
@@ -1791,6 +1792,37 @@ def seed_demo(conn: sqlite3.Connection, today: date | None = None) -> dict:
                 label="Robinetterie — achat carte Visa", date="2026-06-12",
                 amount=349.90,
                 note="Achat carte hors opération courante (fictif).")
+    except Exception:
+        pass
+
+
+    # Pilotage du foyer fictif (Lot 2) : familles adoptées, seuils,
+    # élément manuel et mémoire d'alerte — lecture seule en démo.
+    try:
+        import transversal as _transversal
+        _transversal.init_schema(conn)
+        _settings = _transversal.default_settings()
+        for _family in ("projets", "protection", "sante", "fiscal", "vacances", "loisirs"):
+            _settings["alert_families"][_family] = True
+            _settings["checklist_families"][_family] = True
+        _settings["checklist_families"]["locations"] = True
+        _settings["checklist_families"]["emprunts"] = True
+        _settings["thresholds"]["deadline_alert_days"] = 21
+        _transversal.save_settings(conn, "demo", _settings)
+        _demo_period = f"{year}-{month:02d}" if today.day < pivot else (
+            f"{year + (month == 12)}-{month % 12 + 1:02d}")
+        _transversal.add_manual_item(
+            conn, "demo", "Renouveler la carte d'identité de Léa (fictif)",
+            "Élément manuel de démonstration.",
+            (today + timedelta(days=18)).isoformat(), period_key=_demo_period)
+        _transversal.add_manual_item(
+            conn, "demo", "Comparer l'assurance habitation avant renouvellement (fictif)",
+            "", (today + timedelta(days=35)).isoformat(), period_key=_demo_period)
+        _transversal.set_memory(conn, "demo", "a_classer", "seen", "", today=today)
+        # Éléments automatiques fictifs semés : en démo, la checklist
+        # est lue telle quelle (base en lecture seule, pas de synchro).
+        _transversal.sync_checklist(
+            conn, "demo", _settings, _demo_period, pivot, [], today=today)
     except Exception:
         pass
 

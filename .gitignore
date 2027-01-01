@@ -21,3 +21,4 @@ _*
 !plugins/pension/__init__.py
 !plugins/milow/__init__.py
 !plugins/entretien/__init__.py
+!plugins/pilotage/__init__.py

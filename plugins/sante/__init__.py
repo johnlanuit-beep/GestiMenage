@@ -33,6 +33,7 @@ MANIFEST = {
         "fragment": "/api/modules/sante/view",
         "script": "/modules/sante/static/sante.js",
     },
+    "echeances": {"fournisseur": True, "description": "Fournisseur d'échéances déclaré pour le centre transversal (Lot 2)."},
     "settings": {"activation": "par foyer, dans Paramètres > Plugins"},
 }
 
@@ -116,3 +117,18 @@ def create_blueprint(context):
     from .routes import create_blueprint as _create
 
     return _create(context)
+
+def deadlines(db, household_id, start, end):
+    """Fournisseur d'échéances déclaré (Lot 2) : prochains suivis santé."""
+    items = []
+    for row in db.execute(
+            "SELECT id, title, member_name, next_review_date, end_date FROM sante_entrees "
+            "WHERE household_id=? AND archived_at='' ORDER BY title", (household_id,)):
+        due = row["next_review_date"] or row["end_date"]
+        if due and start.isoformat() <= due <= end.isoformat():
+            items.append({"key": f"sante:suivi:{row['id']}", "date": due,
+                          "title": row["title"],
+                          "detail": ("Prochain suivi" + (f" — {row['member_name']}" if row["member_name"] else "") + "."),
+                          "amount": None, "direction": "neutre", "family": "sante",
+                          "view": "module/sante", "action": "Ouvrir Santé"})
+    return items

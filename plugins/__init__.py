@@ -9,6 +9,12 @@ Contrat minimal d'un module :
   description, default_enabled, menu et settings ;
 - ``init_schema(db)`` : crée ses tables préfixées (idempotent) ;
 - ``create_blueprint(context)`` : retourne un Blueprint Flask ;
+- ``deadlines(db, household_id, start, end)`` (Lot 2) : fournisseur
+  d'échéances déclaré pour le centre transversal — retourne les
+  échéances du module dans la fenêtre, en lecture seule, isolées par
+  foyer. Un module sans échéance métier le déclare dans son
+  manifeste (``echeances.fournisseur = False``) et retourne ``[]``.
+  Seuls les plugins actifs pour le foyer sont interrogés ;
 - ``integration`` dans le manifeste : décrit la vue intégrée au shell
   (route ``#module/<id>``, groupe de menu, fragment HTML et script du
   module). Un module ne fournit jamais de page autonome : le cœur
@@ -39,6 +45,7 @@ ALLOWED_MODULES = {
     "pension": "plugins.pension",
     "milow": "plugins.milow",
     "entretien": "plugins.entretien",
+    "pilotage": "plugins.pilotage",
 }
 
 
@@ -158,6 +165,29 @@ def manifests() -> list[dict]:
             }
         result.append(manifest)
     return result
+
+
+def deadline_providers(enabled_ids) -> dict:
+    """Fournisseurs d'échéances des plugins actifs pour le foyer (Lot 2).
+
+    Retourne {plugin_id: callable(db, household_id, start, end)} pour
+    les seuls modules activés qui déclarent un fournisseur dans leur
+    manifeste et exposent ``deadlines``. Un module en échec d'import
+    est simplement absent : le centre transversal le signale.
+    """
+    providers = {}
+    for module_id in ALLOWED_MODULES:
+        if module_id not in enabled_ids:
+            continue
+        try:
+            module = _load_module(module_id)
+            declared = (module.MANIFEST.get("echeances") or {}).get("fournisseur")
+            provider = getattr(module, "deadlines", None)
+            if declared and callable(provider):
+                providers[module_id] = provider
+        except Exception:
+            continue
+    return providers
 
 
 def init_schemas(db) -> list[str]:

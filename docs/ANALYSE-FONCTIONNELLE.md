@@ -71,7 +71,7 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Indicateur | Valeur |
 | --- | --- |
 | Écrans de l’application | 18 |
-| Routes HTTP / API | 218 |
+| Routes HTTP / API | 230 |
 | Tables SQL | 35 |
 | Colonnes SQL | 463 |
 | Natures par défaut | 27 (9 recettes, 18 dépenses) |
@@ -82,7 +82,7 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Ligne de paiement proposée avant l’échéance | 3 jours ouvrables |
 | Base par défaut de l’indice santé | 2013 |
 | Durée maximale d’un renting | 60 mois |
-| Lignes de code | `app.py` : 16363 · `static/js/app.js` : 14177 · `templates/index.html` : 2343 · `static/css/app.css` : 2721 · `tests/` : 8515 |
+| Lignes de code | `app.py` : 16662 · `static/js/app.js` : 14219 · `templates/index.html` : 2344 · `static/css/app.css` : 2736 · `tests/` : 8515 |
 <!-- AUTO:CONSTATS:END -->
 
 ## 2. Glossaire
@@ -1596,7 +1596,7 @@ Toutes les routes renvoient du JSON, sauf `/` et `/login` (HTML) et les redirect
 
 | Méthode | Chemin | Fonction | Rôle |
 | --- | --- | --- | --- |
-| `GET` | `/api/alerts` | `list_alerts` | Alertes système de l’état du foyer (recalculées à chaque ouverture). |
+| `GET` | `/api/alerts` | `list_alerts` | Alertes de l'état du foyer, mémoire et adoption appliquées (Lot 2). |
 
 #### Import Excel
 
@@ -1689,6 +1689,18 @@ Toutes les routes renvoient du JSON, sauf `/` et `/login` (HTML) et les redirect
 
 | Méthode | Chemin | Fonction | Rôle |
 | --- | --- | --- | --- |
+| `POST` | `/api/alerts/memory` | `set_alert_memory` | Mémoire d'une alerte : vu, reporter, écarter, ne plus signaler, réafficher. |
+| `GET` | `/api/pilotage/alertes` | `pilotage_alertes` | Centre d'alertes : visibles et masquées, avec raison du masquage. |
+| `GET` | `/api/pilotage/checklist` | `pilotage_checklist` | Checklist vivante du mois budgétaire, synchronisée à la lecture. |
+| `POST` | `/api/pilotage/checklist` | `pilotage_checklist_create` | Point d’entrée API |
+| `PUT` | `/api/pilotage/checklist/<int:item_id>` | `pilotage_checklist_update` | Point d’entrée API |
+| `DELETE` | `/api/pilotage/checklist/<int:item_id>` | `pilotage_checklist_delete` | Point d’entrée API |
+| `GET` | `/api/pilotage/calendrier` | `pilotage_calendrier` | Calendrier unifié des 60 prochains jours, fournisseurs déclarés. |
+| `GET` | `/api/pilotage/tresorerie` | `pilotage_tresorerie` | Prévision de trésorerie 30/60/90 jours par compte, explicable. |
+| `GET` | `/api/pilotage/recherche` | `pilotage_recherche` | Recherche globale v1, lecture seule, insensible aux accents. |
+| `GET` | `/api/pilotage/engagements` | `pilotage_engagements` | Engagements récurrents unifiés, lecture seule, doublons signalés. |
+| `GET` | `/api/pilotage/reglages` | `pilotage_reglages` | Point d’entrée API |
+| `PUT` | `/api/pilotage/reglages` | `pilotage_reglages_update` | Point d’entrée API |
 | `GET` | `/api/accounts/reconciliation` | `accounts_reconciliation` | Résumé de rapprochement de tous les comptes actifs + contrôles v1. |
 | `PUT` | `/api/milestones/<int:milestone_id>` | `update_milestone` | Met à jour un élément |
 | `DELETE` | `/api/milestones/<int:milestone_id>` | `delete_milestone` | Supprime un élément |
