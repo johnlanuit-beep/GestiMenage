@@ -54,6 +54,7 @@ ALLOWED_MODULES = {
     "entretien_vehicule": "plugins.entretien_vehicule",
     "jardin": "plugins.jardin",
     "appareils": "plugins.appareils",
+    "documents": "plugins.documents",
 }
 
 
@@ -107,6 +108,10 @@ class ModuleContext:
     # écritures sensibles (projets et jalons, réouvertures) dans la
     # même transaction, sans écrire directement dans audit_log.
     audit_log: Callable = lambda *args, **kwargs: None
+    # Dossier de la base du foyer actif : le plugin Documents y range
+    # le fichier de clé du foyer (hors base, 0600), jamais la clé en
+    # base ni dans le dépôt. None = variable d'environnement requise.
+    documents_key_dir: Callable = lambda: None
 
 
 def _version_tuple(value: str) -> tuple[int, ...]:

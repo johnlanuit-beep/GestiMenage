@@ -70,7 +70,7 @@ class ModuleVacancesTests(unittest.TestCase):
 
     def test_registre_liste_blanche_et_compatibilite(self):
         self.assertEqual(list(plugins.ALLOWED_MODULES),
-                         ["projets", "vacances", "loisirs", "protection", "sante", "fiscal", "pension", "milow", "entretien", "pilotage", "foyer", "vehicule", "maison", "energie", "entretien_maison", "entretien_vehicule", "jardin", "appareils"])
+                         ["projets", "vacances", "loisirs", "protection", "sante", "fiscal", "pension", "milow", "entretien", "pilotage", "foyer", "vehicule", "maison", "energie", "entretien_maison", "entretien_vehicule", "jardin", "appareils", "documents"])
         manifests = plugins.manifests()
         self.assertEqual(manifests[0]["id"], "projets")
         self.assertEqual(manifests[1]["id"], "vacances")
@@ -2260,7 +2260,7 @@ class ParametresThemesTests(unittest.TestCase):
         settings = self.client.get("/api/settings").get_json()
         self.assertEqual([m["id"] for m in settings["modules"]],
                          ["projets", "vacances", "loisirs",
-                          "protection", "sante", "fiscal", "pension", "milow", "entretien", "pilotage", "foyer", "vehicule", "maison", "energie", "entretien_maison", "entretien_vehicule", "jardin", "appareils"])
+                          "protection", "sante", "fiscal", "pension", "milow", "entretien", "pilotage", "foyer", "vehicule", "maison", "energie", "entretien_maison", "entretien_vehicule", "jardin", "appareils", "documents"])
         page = self.client.get("/").get_data(as_text=True)
         for label in ("Projets", "Voyages", "Loisirs &amp; activités",
                       "Protection", "Santé"):

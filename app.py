@@ -16650,6 +16650,7 @@ plugins.register_modules(app, plugins.ModuleContext(
     list_assistant_context=_module_assistant_context,
     current_user=_module_current_user,
     audit_log=_audit,
+    documents_key_dir=lambda: _active_db_path().parent,
 ))
 
 init_db_all()

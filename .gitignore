@@ -30,3 +30,9 @@ _*
 !plugins/entretien_vehicule/__init__.py
 !plugins/jardin/__init__.py
 !plugins/appareils/__init__.py
+!plugins/documents/__init__.py
+
+# Clé des documents chiffrés : jamais dans le dépôt
+documents_key
+*documents_key*
+

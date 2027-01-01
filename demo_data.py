@@ -25,9 +25,10 @@ import json
 import sqlite3
 from datetime import date, timedelta
 
-DEMO_SEED_VERSION = 16
+DEMO_SEED_VERSION = 17
 
 TABLES_TO_CLEAR = (
+    "documents_liens", "documents_fichiers", "documents_registre",
     "audit_log", "quality_ignored",
     "transversal_checklist_items", "transversal_alert_memory", "transversal_settings",
     "foyer_shared_shares", "foyer_shared_expenses", "foyer_reimbursements",
@@ -2195,6 +2196,49 @@ def seed_demo(conn: sqlite3.Connection, today: date | None = None) -> dict:
               season_month=str(((today.month + 1) % 12) + 1),
               season_day=5, estimated_cost=75,
               provider="Atelier fictif", notes="Plan saisonnier fictif.")
+    except Exception:
+        pass
+
+    # ---- Documents fictifs (registre seul, aucun fichier hébergé) -------
+    # Métadonnées inventées rattachées aux fiches fictives existantes ;
+    # demo_fictif=1 : la démo ne montre que celles-ci, sans téléchargement.
+    try:
+        def _first_id(table):
+            row = conn.execute(
+                f"SELECT id FROM {table} ORDER BY id LIMIT 1").fetchone()
+            return row[0] if row else None
+
+        _demo_docs = (
+            ("Acte d'achat fictif — maison", "Acte", "bien",
+             _first_id("properties"), f"{year - 9}-04-18", "",
+             "Classeur fictif Patrimoine"),
+            ("Certificat PEB fictif", "Certificat (PEB, électrique…)",
+             "bien", _first_id("properties"), f"{year - 2}-03-01",
+             f"{year + 8}-03-01", "Classeur fictif Maison"),
+            ("Carte grise fictive", "Contrat / police", "vehicule",
+             _first_id("vehicule_vehicules"), f"{year - 3}-06-12",
+             "", "Boîte à gants fictive"),
+            ("Garantie chaudière fictive", "Garantie", "equipement",
+             _first_id("maison_equipements"), f"{year - 1}-10-05",
+             f"{year + 1}-10-05", "Classeur fictif Maison"),
+            ("Testament fictif (registre seul)", "Testament / procuration",
+             "membre", camille, f"{year - 4}-01-20", "",
+             "Chez le notaire fictif"),
+        )
+        for title, doc_type, entity_type, entity_id, doc_date, expiry, lieu in _demo_docs:
+            doc_id = _insert(
+                conn, "documents_registre", household_id="demo",
+                title=title, doc_type=doc_type,
+                reference="Référence fictive", location=lieu,
+                summary="Document fictif de démonstration, aucun fichier.",
+                informed_person="Camille et Thomas (fictifs)",
+                doc_date=doc_date, expiry_date=expiry,
+                visibility="foyer", demo_fictif=1,
+                created_by="demo@gestimenage.local")
+            if entity_id:
+                _insert(conn, "documents_liens", household_id="demo",
+                        document_id=doc_id, entity_type=entity_type,
+                        entity_id=entity_id, entity_label="Fiche fictive")
     except Exception:
         pass
 

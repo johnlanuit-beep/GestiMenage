@@ -2805,3 +2805,20 @@ button.reconciliation-tile:hover{border-color:#9fc7ae}
 .quotidien-deadlines li{border-bottom:1px solid var(--line,#e6ede8);padding:10px 0;font-size:13px;line-height:1.55;color:var(--ink,#263d31)}
 .quotidien-deadlines small{color:var(--muted,#687770)}
 .module-vehicule .module-card,.module-maison .module-card,.module-energie .module-card{cursor:default}
+
+/* Documents (registre + coffre chiffré) : table lisible, actions
+   tactiles, filtres et rattachements en cibles 44px. */
+.module-documents .module-table-wrap{overflow-x:auto;margin-top:12px}
+.module-documents .module-table{min-width:980px;white-space:normal}
+.module-documents .module-table th,.module-documents .module-table td{padding:8px 10px;vertical-align:top;line-height:1.45}
+.module-documents .module-table td small{color:var(--muted,#687770)}
+.module-documents .module-actions{white-space:nowrap}
+.module-documents .module-actions .button{min-height:36px;margin:0 4px 4px 0}
+.module-documents .badge{display:inline-block;padding:2px 7px;border-radius:999px;background:#eef3f0;color:#5d6b65;font-size:10px;font-weight:700}
+.module-documents .badge-danger{background:#fdecea;color:#a33b2e}
+.module-documents .badge-warning{background:#fff4d6;color:#7a5b12}
+.module-documents [data-doc-filter-archived]{width:20px;height:20px;vertical-align:middle}
+.module-documents fieldset{border:1px solid var(--line,#dfe7e2);border-radius:10px;margin:0 0 10px;padding:10px 12px}
+.module-documents fieldset label{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.module-documents fieldset input[type="checkbox"]{width:22px;height:22px;flex:0 0 auto}
+.module-documents .pilotage-toggle input[type="checkbox"]{width:20px!important;height:20px!important;min-height:0!important;flex:0 0 auto}
