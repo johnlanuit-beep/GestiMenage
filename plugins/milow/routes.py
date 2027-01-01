@@ -25,7 +25,8 @@ MODULE_ID = "milow"
 # Modules que Milow peut résumer s'ils sont activés pour le foyer.
 SUMMARY_MODULES = ("pension", "fiscal", "vacances", "loisirs",
                    "protection", "sante", "foyer", "vehicule",
-                   "maison", "energie")
+                   "maison", "energie", "entretien_maison",
+                   "entretien_vehicule", "jardin", "appareils")
 
 DEMO_MEMORIES = [
     {"id": 0, "text": "je préfère les tableaux (souvenir fictif de démonstration)",
@@ -289,6 +290,18 @@ def _module_summaries(db, household_id, enabled):
                 import quotidien as _quotidien
                 _quotidien.init_schema(db)
                 summaries[_module_id] = _quotidien.milow_summary(
+                    db, household_id, _module_id)
+            except Exception:
+                summaries[_module_id] = {"lines": [], "table": None}
+    for _module_id in ("entretien_maison", "entretien_vehicule",
+                       "jardin", "appareils"):
+        if _module_id in enabled:
+            # Plans d'entretien : lecture seule, échéances
+            # calculées explicables du noyau plans_entretien.py.
+            try:
+                import plans_entretien as _plans
+                _plans.init_schema(db)
+                summaries[_module_id] = _plans.milow_summary(
                     db, household_id, _module_id)
             except Exception:
                 summaries[_module_id] = {"lines": [], "table": None}

@@ -26,3 +26,7 @@ _*
 !plugins/vehicule/__init__.py
 !plugins/maison/__init__.py
 !plugins/energie/__init__.py
+!plugins/entretien_maison/__init__.py
+!plugins/entretien_vehicule/__init__.py
+!plugins/jardin/__init__.py
+!plugins/appareils/__init__.py

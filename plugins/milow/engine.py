@@ -613,8 +613,10 @@ class LocalDeterministicProvider:
                 "animaux, l'inventaire et les rôles du foyer réel, "
                 "la consommation et les échéances du véhicule, les "
                 "garanties et entretiens de la maison, les relevés "
-                "et la consommation d'énergie (si ces modules sont "
-                "activés), et un résumé d'ensemble. Si un module "
+                "et la consommation d'énergie, vos plans "
+                "d'entretien (maison, véhicule, jardin, appareils) "
+                "et leurs prochaines échéances (si ces modules "
+                "sont activés), et un résumé d'ensemble. Si un module "
                 "(pension, fiscal, voyages…) est activé, je peux "
                 "aussi en résumer l'essentiel. Quand un lien n'est "
                 "que déductible, je le présente comme une déduction "
@@ -628,6 +630,14 @@ class LocalDeterministicProvider:
         foyer_answer = self._foyer(q, tools)
         if foyer_answer is not None:
             return foyer_answer
+
+        # -- plans d'entretien (maison, véhicule, jardin,
+        # appareils) : avant le Lot 5, leurs déclencheurs sont
+        # spécifiques (« plan d'entretien », jardin, appareils) ;
+        # les questions génériques restent au Lot 5.
+        plans_answer = self._plans_entretien(q, tools)
+        if plans_answer is not None:
+            return plans_answer
 
         # -- véhicule, maison, énergie (Lot 5) : lecture seule.
         quotidien_answer = self._quotidien(q, tools)
@@ -1074,6 +1084,104 @@ class LocalDeterministicProvider:
             links=link,
             sources=[foyer.get("formula") or
                      "Source : module Foyer réel."])
+
+    def _plans_entretien(self, q, tools):
+        """Plans d'entretien : lecture seule, sources.
+
+        Ne répond que si le plugin concerné est actif pour le
+        foyer ; sinon le dit et indique où l'activer, sans
+        inventer. « Plans d'entretien » sans domaine résume les
+        plugins d'entretien actifs.
+        """
+        labels = {"entretien_maison": "Entretien maison",
+                  "entretien_vehicule": "Entretien véhicule",
+                  "jardin": "Jardin", "appareils": "Appareils"}
+        if any(w in q for w in (
+                "jardin", "pelouse", "tonte", "tondre", "potager",
+                "haie", "taille des arbustes", "hivernage")):
+            wanted = ["jardin"]
+        elif any(w in q for w in (
+                "appareil", "electromenager", "detartrage",
+                "lave linge", "lave vaisselle")):
+            wanted = ["appareils"]
+        elif any(w in q for w in (
+                "plan d entretien vehicule",
+                "plans d entretien vehicule",
+                "plan d entretien voiture",
+                "plans d entretien voiture",
+                "entretien vehicule planifie",
+                "entretiens vehicule planifies")):
+            wanted = ["entretien_vehicule"]
+        elif any(w in q for w in (
+                "plan d entretien maison",
+                "plans d entretien maison",
+                "plan d entretien du logement",
+                "entretien maison planifie",
+                "entretiens maison planifies")):
+            wanted = ["entretien_maison"]
+        elif any(w in q for w in (
+                "plan d entretien", "plans d entretien",
+                "entretiens planifies", "entretien planifie")):
+            wanted = list(labels)
+        elif any(w in q for w in (
+                "prochains entretiens", "prochain entretien")):
+            # Ambigu avec le Lot 5 : ne répondre ici que si un
+            # plugin d'entretien est actif, sinon laisser Véhicule /
+            # Maison répondre.
+            modules = tools.data.get("modules") or {}
+            if not any(modules.get(m) is not None for m in labels):
+                return None
+            wanted = list(labels)
+        else:
+            return None
+        modules = tools.data.get("modules") or {}
+        active = [m for m in wanted if modules.get(m) is not None]
+        if not active:
+            names = " / ".join(labels[m] for m in wanted)
+            return _answer(
+                wanted[0],
+                f"Le(s) module(s) {names} n'est (ne sont) pas "
+                "activé(s) pour ce foyer : je ne peux donc pas "
+                "répondre sur les plans d'entretien sans inventer. "
+                "Activez-le(s) dans Paramètres > Plugins, "
+                "encodez-y vos plans, et je répondrai échéances "
+                "à l'appui.",
+                links=[{"label": "Ouvrir les paramètres",
+                        "href": "#parametres"}],
+                sources=["Source : activation des plugins du foyer."],
+            )
+        lines, table = [], None
+        for module_id in active:
+            summary = modules.get(module_id) or {}
+            lines.extend(summary.get("lines") or [])
+            if table is None and summary.get("table"):
+                table = summary["table"]
+        if not lines:
+            names = " / ".join(labels[m] for m in active)
+            return _answer(
+                active[0],
+                f"Le(s) module(s) {names} est (sont) activé(s), "
+                "mais aucun plan actif n'y est encodé pour "
+                "l'instant : je n'ai donc aucune échéance à vous "
+                "donner sur ce sujet.",
+                links=[{"label": f"Ouvrir {labels[active[0]]}",
+                        "href": f"#module/{active[0]}"}],
+                sources=[f"Source : module(s) {names}, tel(s) "
+                         "qu'encodé(s)."],
+            )
+        return _answer(
+            active[0],
+            " ".join(lines),
+            table=table,
+            links=[{"label": f"Ouvrir {labels[m]}",
+                    "href": f"#module/{m}"} for m in active],
+            sources=[
+                "Source : plans d'entretien encodés par le foyer, "
+                "prochaines échéances calculées (dernière "
+                "réalisation « faite » + intervalle, ou saison "
+                "encodée), détail explicable dans l'écran du "
+                "module. Lecture seule : je ne modifie rien."],
+        )
 
     def _quotidien(self, q, tools):
         """Véhicule, Maison, Énergie (Lot 5) : lecture seule, sources.

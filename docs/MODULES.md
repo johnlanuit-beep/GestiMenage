@@ -914,3 +914,84 @@ jamais taillé pour un ménage particulier.
   (hébergement de documents = chantier sécurité séparé) ;
   assurance véhicule détaillée (franchises, sinistres) reste
   dans Protection.
+
+## Plugins Entretien maison, Entretien véhicule, Jardin, Appareils (modules 0.1.0, plans d'entretien)
+
+Quatre plugins minces de plans d'entretien du foyer (audit expert
+§3.6, domaine maison/entretiens et véhicule, étendu au jardin et
+aux appareils), chacun en plugin intégré alimentant alertes et
+checklist dès le premier jour. Général pour tous les foyers,
+jamais taillé pour un ménage particulier.
+
+- **Noyau ou plugins ?** La logique commune vit dans
+  `plans_entretien.py` (fichier racine, ajouté aux lignes `COPY`
+  du Dockerfile) ; les quatre plugins, activables par foyer et
+  **désactivés par défaut**, portent chacun leur écran intégré
+  (`#module/entretien_maison`, `#module/entretien_vehicule`,
+  `#module/jardin`, `#module/appareils`, famille Foyer &
+  patrimoine, aperçu + onglets Plans / Historique, formulaires
+  construits depuis le schéma renvoyé par l'API). Désactivé,
+  l'écran disparaît, les données restent, isolées par
+  `household_id` (tables préfixées `entretien_maison_`,
+  `entretien_vehicule_`, `jardin_`, `appareils_`). Exceptions
+  `.gitignore` pour les quatre `__init__.py` dès la création
+  (leçon hotfix Pilotage). Archivage distinct de la suppression,
+  hors synthèse ; plan inactif = aucune échéance signalée.
+- **Plans** : intitulé, élément concerné en texte libre
+  (équipement, véhicule, zone de jardin, appareil — aucun
+  rattachement forcé aux registres du Lot 5), catégorie fermée
+  par domaine, marque/modèle/référence, rythme **intervalle**
+  (jours/semaines/mois/années, et/ou kilomètres pour le
+  véhicule), **saisonnier** (mois et jour encodés, même date
+  chaque année) ou **manuel** (date de départ seule), première
+  échéance, coût estimé par fois, prestataire habituel,
+  priorité, consignes. Validation sobre : intervalle sans
+  nombre, saison sans mois/jour, manuel sans date = refusés
+  avec explication.
+- **Prochaine échéance calculée, explicable au clic** (bouton
+  « Détail » sur chaque plan) : dernière réalisation « faite »
+  + intervalle (mois calendaires, jour ramené en fin de mois),
+  ou prochaine occurrence de la saison non couverte par la
+  dernière réalisation (réaliser dans les 90 jours précédant
+  l'occurrence la couvre), ou date de départ si rien n'est
+  encore réalisé.
+  Sans réalisation ni date de départ, aucune échéance n'est
+  inventée : le plan le dit. Une réalisation « partiel/reporté »
+  est consignée sans décaler l'échéance. Le seuil kilométrique
+  (dernier kilométrage + intervalle km) est affiché sans date
+  déduite. Bouton « Fait » : réalisation du jour en un geste,
+  échéance recalculée.
+- **Historique et coûts** : réalisations datées (résultat
+  fait/partiel/reporté, coût, prestataire, kilométrage, durée,
+  notes). Synthèse explicable : plans actifs, en retard, sous
+  30 jours ; coût réalisé des 12 derniers mois et estimation
+  annuelle (coût estimé × occurrences/an selon le rythme, les
+  plans sans coût comptent pour 0 — un plancher, dit comme tel).
+  Aucun montant n'entre dans le budget (pas de double comptage).
+- **Échéances Pilotage** : fournisseurs déclarés, familles
+  « entretien_maison », « entretien_vehicule », « jardin »,
+  « appareils » (adoption opt-in, alertes et checklist,
+  calendrier 60 jours), montant estimé en sortie quand il est
+  encodé. **Dédupliquées contre le Lot 5** : une échéance déjà
+  portée par Véhicule (fiche, interventions) ou Maison
+  (équipements, garanties, entretiens) à la même date pour le
+  même objet (jeton commun du libellé) n'est pas répétée.
+- **Milow** : répond en lecture seule avec sources quand le
+  plugin concerné est actif (plans, retards, prochaines
+  échéances, coûts 12 mois ; « plans d'entretien » sans domaine
+  résume les plugins actifs) ; plugin inactif, il le dit et
+  n'invente rien. Les questions génériques restent au Lot 5.
+- **Démo** : plans fictifs des quatre domaines (chaudière
+  dédupliquée contre Maison, filtres VMC et hotte en retard,
+  révision temps + kilomètres, tonte récurrente, tailles et
+  hivernage saisonniers, détartrage), familles adoptées au
+  Pilotage — lecture seule, écritures visiblement désactivées
+  (seed version 16).
+- **Limites assumées** : registres de suivi seulement ; élément
+  concerné en texte libre, pas de lien dur vers les fiches du
+  Lot 5 (la déduplication Pilotage se fait par date + libellé,
+  un libellé très différent peut donc laisser deux échéances) ;
+  pas de météo, de conseils de jardinage ni de seuils
+  réglementaires inventés ; le kilométrage actuel n'est pas
+  suivi ici (fiche Véhicule du Lot 5) ; garanties et manuels
+  restent dans Maison / l'inventaire du Foyer réel.
