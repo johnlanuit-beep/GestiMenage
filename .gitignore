@@ -36,3 +36,6 @@ _*
 documents_key
 *documents_key*
 
+
+# Icônes PWA : PNG stockés en base64 texte (.png.b64), jamais en binaire
+static/pwa/icons/*.png

@@ -18,7 +18,7 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app.py marche.py demo_data.py bank_import.py maintenance.py monitoring.py geo.py patrimoine.py transversal.py foyer.py quotidien.py plans_entretien.py documents_chiffres.py ./
+COPY app.py marche.py demo_data.py bank_import.py maintenance.py monitoring.py geo.py patrimoine.py transversal.py foyer.py quotidien.py plans_entretien.py documents_chiffres.py pwa.py ./
 # Multi-clients : annuaire (tenancy), tickets d’assistance, journal des versions
 # et centre d’aide ; leurs données (journal + aide client) sont livrées avec le code.
 COPY tenancy.py tickets.py versions.py aide.py courrier_pdf.py ./

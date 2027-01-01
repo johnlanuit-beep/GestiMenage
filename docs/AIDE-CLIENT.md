@@ -192,6 +192,15 @@ Toutes vos données tiennent dans une seule base. Dans **Paramètres › Sauvega
 - L’application vérifie d’abord le fichier, crée une **copie de sécurité « avant restauration »**, puis remplace la base. Un fichier vide ou étranger est refusé sans rien changer.
 - Une confirmation est demandée : **les données enregistrées après la copie sont perdues**.
 
+### Installer l’application sur téléphone ou tablette (PWA)
+
+GestiMénage s’installe comme une application, en **plein écran** sans barre de navigateur. Le panneau **Paramètres › Connexion et mail › Installer GestiMénage (PWA)** affiche l’état (installée ou navigateur, en ligne ou hors-ligne) et le bouton d’installation quand le navigateur le propose.
+
+- **Android (Chrome)** : bouton **Installer**, ou menu **⋮** puis **« Installer l’application »** / **« Ajouter à l’écran d’accueil »**.
+- **iPhone / iPad (Safari)** : bouton **Partager**, puis **« Sur l’écran d’accueil »**, puis **Ajouter**.
+- La **démo** s’installe séparément, avec une icône et un nom **« DÉMO »** distincts de la production.
+- **Hors-ligne = lecture seule** : aucune donnée du foyer n’est conservée dans le cache du navigateur. Sans réseau, une page d’attente s’affiche et toute modification est refusée explicitement, jamais mise en file pour un envoi silencieux. Reconnectez-vous pour continuer ; une nouvelle version vous est proposée par un bandeau **Recharger**, jamais imposée au milieu d’une saisie.
+
 ### Mot de passe et connexion Google
 
 - **Changer le mot de passe** : Paramètres › Connexion à l’application (12 caractères minimum).

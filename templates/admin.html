@@ -2,7 +2,18 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#18332e">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="{{ 'GM Démo' if pwa_mode == 'demo' else 'GestiMénage' }}">
+  <meta name="gestimenage-pwa-mode" content="{{ pwa_mode }}">
+  <meta name="gestimenage-pwa-version" content="{{ pwa_version }}">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/pwa/icons/{{ pwa_apple_icon }}">
+  <link rel="icon" type="image/png" sizes="192x192" href="/pwa/icons/{{ pwa_icon_192 }}">
+  <script src="/static/js/pwa.js" defer></script>
   <meta name="csrf-token" content="{{ csrf_token }}">
   <meta name="robots" content="noindex, nofollow">
   <title>GestiMénage · Administration</title>
