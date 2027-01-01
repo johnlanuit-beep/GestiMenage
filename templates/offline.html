@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#18332e">
+  <meta name="robots" content="noindex, nofollow">
+  <title>GestiMénage · Hors ligne (lecture seule)</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/pwa/icons/{{ apple_icon }}">
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3f6f4;color:#18332e;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;padding:24px}
+    .card{width:100%;max-width:440px;background:#fff;border:1px solid #dfe8e2;border-radius:18px;padding:28px;box-shadow:0 18px 50px rgba(24,51,46,.10);text-align:center}
+    .mark{width:64px;height:64px;margin:0 auto 16px;border-radius:16px;display:block}
+    .badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#fbeae8;color:#b23a2f;font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}
+    h1{margin:14px 0 8px;font-size:21px;letter-spacing:-.02em}
+    p{margin:0 0 12px;color:#6d8378;font-size:13px;line-height:1.6}
+    strong{color:#18332e}
+    button{width:100%;height:44px;border:none;border-radius:11px;background:#14856b;color:#fff;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+    .hint{margin-top:14px;font-size:11px}
+  </style>
+</head>
+<body>
+  <main class="card">
+    <img class="mark" src="/pwa/icons/{{ icon_192 }}" alt="" width="64" height="64">
+    <span class="badge">{% if demo_mode %}Démo · Hors ligne{% else %}Hors ligne{% endif %}</span>
+    <h1>Lecture seule, en attendant le réseau</h1>
+    <p>Vous êtes <strong>hors ligne</strong>. Par prudence, GestiMénage ne conserve
+    <strong>aucune donnée du foyer</strong> dans le cache du navigateur : il n’y a donc
+    rien à consulter ici, et <strong>aucune modification n’est enregistrée ni envoyée
+    plus tard</strong>.</p>
+    <p>Reconnectez-vous, puis rechargez : vos données sont sur votre serveur, intactes.</p>
+    <button type="button" onclick="window.location.reload()">Réessayer</button>
+    <p class="hint">Cette page est la seule conservée hors-ligne, avec les icônes et
+    les fichiers d’interface publics.</p>
+  </main>
+  <script>
+    window.addEventListener('online', function () { window.location.reload(); });
+  </script>
+</body>
+</html>

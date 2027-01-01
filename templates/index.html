@@ -2,8 +2,18 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#18332e">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="{{ 'GM Démo' if pwa_mode == 'demo' else 'GestiMénage' }}">
+  <meta name="gestimenage-pwa-mode" content="{{ pwa_mode }}">
+  <meta name="gestimenage-pwa-version" content="{{ pwa_version }}">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/pwa/icons/{{ pwa_apple_icon }}">
+  <link rel="icon" type="image/png" sizes="192x192" href="/pwa/icons/{{ pwa_icon_192 }}">
+  <script src="/static/js/pwa.js" defer></script>
   <meta name="csrf-token" content="{{ csrf_token }}">
   <title>GestiMénage · Budget du foyer</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -841,7 +851,7 @@
           <section class="settings-theme-section" id="settings-theme-connexion" data-settings-theme-section="connexion" aria-labelledby="settings-theme-connexion-title" hidden>
             <div class="settings-theme-head">
               <div><div class="section-kicker">PARAMÈTRES · CONNEXION ET MAIL</div><h2 id="settings-theme-connexion-title">Connexion et mail</h2><p>Envois et accès à l’application.</p></div>
-              <span class="panel-badge">2 TUILES</span>
+              <span class="panel-badge">3 TUILES</span>
             </div>
             <div class="settings-grid">
               <section class="panel settings-panel" id="settingsEmailPanel" data-settings-theme="connexion" data-settings-keywords="mail email smtp envoi configuration fournisseur">
@@ -863,6 +873,17 @@
                   <span class="settings-status" id="emailStatus" role="status"></span>
                 </div>
                 <div class="settings-test-result" id="emailTestResult" hidden></div>
+              </section>
+              <section class="panel settings-panel settings-panel-wide" id="settingsPwaPanel" data-settings-theme="connexion" data-settings-keywords="pwa installer application telephone iphone ipad android ecran accueil hors ligne offline plein ecran">
+                <div class="panel-heading"><div><div class="section-kicker">APPLICATION INSTALLABLE</div><h2>Installer GestiMénage (PWA)</h2></div><span class="panel-badge" id="pwaBadge">NAVIGATEUR</span></div>
+                <p class="settings-text" id="pwaStatus" role="status">Vérification de l’état d’installation…</p>
+                <p class="settings-text">Installée, l’application s’ouvre en <strong>plein écran</strong>, sans barre de navigateur, depuis l’écran d’accueil. La <strong>démo</strong> porte une icône « DÉMO » et un nom distincts : les deux installations ne se confondent pas.</p>
+                <p class="settings-text" id="pwaIosHelp"><strong>iPhone / iPad (Safari) :</strong> bouton <strong>Partager</strong>, puis <strong>« Sur l’écran d’accueil »</strong>, puis <strong>Ajouter</strong>.</p>
+                <p class="settings-text" id="pwaAndroidHelp"><strong>Android (Chrome) :</strong> bouton <strong>Installer</strong> ci-dessous, ou menu <strong>⋮</strong> puis <strong>« Installer l’application »</strong> / <strong>« Ajouter à l’écran d’accueil »</strong>.</p>
+                <p class="settings-text"><strong>Hors-ligne = lecture seule.</strong> Aucune donnée du foyer n’est conservée dans le cache du navigateur : sans réseau, une page d’attente s’affiche et toute modification est refusée explicitement, jamais mise en file pour un envoi silencieux. Seuls les fichiers d’interface publics (icônes, styles, scripts) sont précachés, avec invalidation à chaque nouvelle version.</p>
+                <div class="settings-actions">
+                  <button type="button" class="button button-primary" id="pwaInstallButton" data-pwa-install>Installer l’application</button>
+                </div>
               </section>
               <section class="panel settings-panel settings-panel-wide" id="settingsAuthPanel" data-settings-theme="connexion" data-settings-keywords="connexion application google oauth mot de passe sécurité comptes liés">
                 <div class="panel-heading"><div><div class="section-kicker">SÉCURITÉ</div><h2>Connexion à l’application</h2></div><span class="panel-badge" id="authBadge">NON CONFIGURÉ</span></div>

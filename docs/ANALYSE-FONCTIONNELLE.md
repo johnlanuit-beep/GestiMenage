@@ -71,7 +71,7 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Indicateur | Valeur |
 | --- | --- |
 | Écrans de l’application | 18 |
-| Routes HTTP / API | 230 |
+| Routes HTTP / API | 234 |
 | Tables SQL | 35 |
 | Colonnes SQL | 463 |
 | Natures par défaut | 27 (9 recettes, 18 dépenses) |
@@ -82,7 +82,7 @@ Le moteur est **mono-utilisateur** dans son fonctionnement : une base, un gestio
 | Ligne de paiement proposée avant l’échéance | 3 jours ouvrables |
 | Base par défaut de l’indice santé | 2013 |
 | Durée maximale d’un renting | 60 mois |
-| Lignes de code | `app.py` : 17001 · `static/js/app.js` : 14238 · `templates/index.html` : 2344 · `static/css/app.css` : 2842 · `tests/` : 8515 |
+| Lignes de code | `app.py` : 17085 · `static/js/app.js` : 14238 · `templates/index.html` : 2365 · `static/css/app.css` : 2854 · `tests/` : 8515 |
 <!-- AUTO:CONSTATS:END -->
 
 ## 2. Glossaire
@@ -1689,6 +1689,10 @@ Toutes les routes renvoient du JSON, sauf `/` et `/login` (HTML) et les redirect
 
 | Méthode | Chemin | Fonction | Rôle |
 | --- | --- | --- | --- |
+| `GET` | `/manifest.webmanifest` | `pwa_manifest` | Point d’entrée API |
+| `GET` | `/sw.js` | `pwa_service_worker` | Point d’entrée API |
+| `GET` | `/pwa/icons/<name>` | `pwa_icon` | Point d’entrée API |
+| `GET` | `/offline` | `pwa_offline` | Point d’entrée API |
 | `POST` | `/api/alerts/memory` | `set_alert_memory` | Mémoire d'une alerte : vu, reporter, écarter, ne plus signaler, réafficher. |
 | `GET` | `/api/pilotage/alertes` | `pilotage_alertes` | Centre d'alertes : visibles et masquées, avec raison du masquage. |
 | `GET` | `/api/pilotage/checklist` | `pilotage_checklist` | Checklist vivante du mois budgétaire, synchronisée à la lecture. |

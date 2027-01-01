@@ -25,7 +25,7 @@ from email.utils import formataddr
 from pathlib import Path
 
 import requests
-from flask import Flask, g, jsonify, render_template, request, redirect, send_file, session, url_for
+from flask import Flask, Response, abort, g, jsonify, render_template, request, redirect, send_file, session, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -42,6 +42,7 @@ import tenancy
 import tickets
 import versions
 import plugins
+import pwa
 
 
 def _env_flag(name: str, default: str = "") -> bool:
@@ -1918,6 +1919,81 @@ def serialize_transaction(db: sqlite3.Connection, row: sqlite3.Row, accounts: di
     data["pointage_label"] = POINTAGE_LABELS.get(data["pointage_status"], "Saisie")
     data["allocations"] = [dict(item) for item in allocations]
     return data
+
+
+# ---- PWA installable : manifeste, icônes, service worker, page hors-ligne ----
+# Ces quatre routes sont publiques (installation depuis l'écran de connexion,
+# avant authentification) et ne servent que des ressources d'interface :
+# aucune donnée du foyer. Le service worker ne met en cache que ces assets
+# publics ; hors-ligne = lecture seule, écritures refusées, jamais en file.
+
+@app.context_processor
+def _pwa_template_context():
+    demo = _demo_mode()
+    icons = pwa.icon_names(demo)
+    return {
+        "pwa_mode": pwa.mode_name(demo),
+        "pwa_version": pwa.version(demo),
+        "pwa_apple_icon": icons["apple"],
+        "pwa_icon_192": icons["192"],
+        "demo_mode": demo,
+    }
+
+
+@app.get("/manifest.webmanifest")
+def pwa_manifest():
+    demo = _demo_mode()
+    response = jsonify(pwa.manifest(demo))
+    response.mimetype = "application/manifest+json"
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+@app.get("/sw.js")
+def pwa_service_worker():
+    demo = _demo_mode()
+    return Response(
+        pwa.service_worker(demo),
+        mimetype="application/javascript",
+        headers={
+            # Toujours revalidé : une nouvelle empreinte d'assets installe
+            # un nouveau worker et purge l'ancien cache.
+            "Cache-Control": "no-cache",
+            "Service-Worker-Allowed": "/",
+        },
+    )
+
+
+@app.get("/pwa/icons/<name>")
+def pwa_icon(name):
+    # Liste blanche stricte ; icônes publiques stockées en base64 texte
+    # (le connecteur GitHub ne pousse pas de binaire), taille et SHA-256
+    # vérifiés au décodage. Aucune donnée sensible.
+    if name not in pwa.ICONS:
+        abort(404)
+    mime, _size, sha256 = pwa.ICONS[name]
+    if request.headers.get("If-None-Match") == f'"{sha256}"':
+        return Response(status=304)
+    return Response(
+        pwa.load_icon(name),
+        mimetype=mime,
+        headers={
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "ETag": f'"{sha256}"',
+        },
+    )
+
+
+@app.get("/offline")
+def pwa_offline():
+    demo = _demo_mode()
+    icons = pwa.icon_names(demo)
+    response = Response(render_template(
+        "offline.html", demo_mode=demo,
+        apple_icon=icons["apple"], icon_192=icons["192"],
+    ), mimetype="text/html")
+    response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 @app.get("/")
@@ -15247,6 +15323,9 @@ def file_too_large(_error):
 AUTH_PUBLIC_ENDPOINTS = {
     "login_page", "auth_setup", "auth_login", "auth_logout", "auth_demo",
     "auth_google_start", "auth_google_callback", "auth_demande",
+    # PWA : manifeste, service worker, icônes et page hors-ligne sont
+    # publics (installation avant connexion) et sans donnée du foyer.
+    "pwa_manifest", "pwa_service_worker", "pwa_icon", "pwa_offline",
 }
 AUTH_PASSWORD_MIN_LENGTH = 12
 AUTH_MAX_FAILED_ATTEMPTS = 10
@@ -15546,6 +15625,11 @@ def _auth_guard():
     if not app.config.get("AUTH_REQUIRED", True):
         return None
     if request.endpoint in AUTH_PUBLIC_ENDPOINTS:
+        return None
+    # PWA : seul ce fichier d'interface public est servi avant connexion
+    # (enregistrement du service worker depuis l'écran de connexion).
+    # Tout autre statique, app.css compris, reste protégé.
+    if request.endpoint == "static" and (request.view_args or {}).get("filename") == "js/pwa.js":
         return None
     with connect_db() as db:
         logged_in = _auth_session_valid(db)

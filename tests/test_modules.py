@@ -2223,7 +2223,7 @@ class ParametresThemesTests(unittest.TestCase):
         "produit": ["settingsPivotPanel", "settingsCategoriesPanel",
                     "settingsLettersPanel"],
         "plugins": ["settingsModulesPanel"],
-        "connexion": ["settingsEmailPanel", "settingsAuthPanel"],
+        "connexion": ["settingsEmailPanel", "settingsPwaPanel", "settingsAuthPanel"],
         "donnees": ["settingsBackupPanel"],
     }
 
@@ -2248,8 +2248,8 @@ class ParametresThemesTests(unittest.TestCase):
                 self.assertRegex(
                     page,
                     rf'id="{panel_id}" data-settings-theme="{theme}"')
-        # Dix tuiles au total, cinq thèmes, recherche présente.
-        self.assertEqual(len(re.findall(r'data-settings-theme="', page)), 11)
+        # Douze tuiles au total (dont la tuile PWA), cinq thèmes, recherche présente.
+        self.assertEqual(len(re.findall(r'data-settings-theme="', page)), 12)
         self.assertIn('id="settingsSearch"', page)
         self.assertIn('id="settingsNoResults"', page)
         for label in ("Visuel", "Produit et budget", "Plugins",
