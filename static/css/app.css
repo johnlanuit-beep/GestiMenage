@@ -2794,3 +2794,14 @@ button.reconciliation-tile:hover{border-color:#9fc7ae}
 .foyer-participant span{flex:1 1 auto;font-size:13px;font-weight:700;color:var(--ink,#263d31)}
 .foyer-participant input[type="number"]{flex:0 1 150px;min-height:44px;font-size:16px}
 .module-foyer .module-card{cursor:default}
+/* Véhicule, Maison, Énergie (Lot 5) : cartes chiffrées explicables. */
+.quotidien-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:14px}
+.quotidien-card{border:1px solid var(--line,#dfe7e2);border-radius:12px;padding:14px 16px;background:var(--paper,#fff);display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.quotidien-card>span{font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--muted,#687770)}
+.quotidien-card>strong{font-size:20px;color:var(--ink,#263d31)}
+.quotidien-card>small{font-size:12px;line-height:1.5;color:var(--muted,#687770)}
+.quotidien-card .pilotage-explain{margin:6px 0 0;width:100%;box-sizing:border-box}
+.quotidien-deadlines{list-style:none;padding:0;margin:0}
+.quotidien-deadlines li{border-bottom:1px solid var(--line,#e6ede8);padding:10px 0;font-size:13px;line-height:1.55;color:var(--ink,#263d31)}
+.quotidien-deadlines small{color:var(--muted,#687770)}
+.module-vehicule .module-card,.module-maison .module-card,.module-energie .module-card{cursor:default}

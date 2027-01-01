@@ -23,3 +23,6 @@ _*
 !plugins/entretien/__init__.py
 !plugins/pilotage/__init__.py
 !plugins/foyer/__init__.py
+!plugins/vehicule/__init__.py
+!plugins/maison/__init__.py
+!plugins/energie/__init__.py

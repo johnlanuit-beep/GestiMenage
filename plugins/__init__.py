@@ -47,6 +47,9 @@ ALLOWED_MODULES = {
     "entretien": "plugins.entretien",
     "pilotage": "plugins.pilotage",
     "foyer": "plugins.foyer",
+    "vehicule": "plugins.vehicule",
+    "maison": "plugins.maison",
+    "energie": "plugins.energie",
 }
 
 

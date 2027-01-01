@@ -835,3 +835,82 @@ après preuve d'inutilisation et tests verts, par petits commits réversibles).
 Le temps réseau/NAS de bout en bout se mesure depuis le navigateur et n'est
 pas confondu avec le temps application. `monitoring.py` est copié dans
 l'image Docker.
+
+## Plugins Véhicule, Maison, Énergie (modules 0.1.0, Lot 5)
+
+Les trois domaines du quotidien qui manquaient (audit expert
+§3.6/§9 Lot 5), chacun en plugin intégré alimentant alertes et
+checklist dès le premier jour. Général pour tous les foyers,
+jamais taillé pour un ménage particulier.
+
+- **Noyau ou plugins ?** La logique commune vit dans
+  `quotidien.py` (fichier racine, ajouté aux lignes `COPY` du
+  Dockerfile) ; les trois plugins, activables par foyer et
+  **désactivés par défaut**, portent chacun leur écran intégré
+  (`#module/vehicule`, `#module/maison`, `#module/energie`,
+  famille Foyer & patrimoine, aperçu + onglets par entité,
+  formulaires construits depuis le schéma renvoyé par l'API).
+  Désactivé, l'écran disparaît, les données restent, isolées par
+  `household_id` (tables préfixées `vehicule_`, `maison_`,
+  `energie_`). Exceptions `.gitignore` pour les trois
+  `__init__.py` dès la création (leçon hotfix Pilotage).
+  Archivage distinct de la suppression, hors synthèse.
+- **Véhicule** : fiches véhicules (type, immatriculation,
+  carburant ou électrique, kilométrage relevé, assureur et
+  renouvellement, contrôle technique valable jusqu'au, prochain
+  entretien en date et km, pneus montés et permutation) ;
+  entretiens et contrôles techniques datés au kilométrage
+  (résultat du contrôle, prochaine échéance) ; pleins de
+  carburant ou recharges. **Consommation de plein à plein
+  explicable au clic** : quantité entre deux pleins complets
+  (pleins partiels intermédiaires additionnés) / distance × 100,
+  dernier segment et moyenne ; coût au kilomètre et coût annuel
+  de roulement (carburant 12 mois + entretiens 12 mois + prime
+  annuelle encodée), hors crédit/renting déjà suivi dans les
+  emprunts — pas de double comptage.
+- **Maison** : équipements et installations par catégorie
+  (chauffage, eau chaude, toiture, menuiseries, électroménager,
+  sanitaire, électricité, ventilation, extérieur, sécurité),
+  pièce, marque/modèle/série, installation, prix, installateur,
+  **garantie jusqu'au, manuel référencé** (lien ou lieu de
+  rangement, jamais hébergé), état, prochain entretien et
+  intervalle ; entretiens datés (chaudière, ramonage, VMC et
+  filtres, gouttières, fosse, adoucisseur, cuve, contrôles) avec
+  coût, prestataire, résultat et prochaine échéance. Synthèse
+  explicable : équipements suivis, garanties expirées ou sous
+  90 jours, coût des entretiens des 12 derniers mois.
+- **Énergie** : compteurs et contrats (électricité, gaz, eau,
+  mazout, pellets ; numéro de compteur/EAN, fournisseur,
+  référence, fin de contrat, unité, prix unitaire actuel,
+  redevance fixe annuelle, capacité de cuve, prochain relevé) ;
+  relevés d'index ou livraisons datés, relevé estimé marqué.
+  **Consommation et coût estimé explicables au clic** :
+  différence d'index, jours, par jour et annualisée, coût =
+  consommation × prix unitaire encodé + redevance fixe
+  proratisée — estimation dite comme telle, la facture du
+  fournisseur fait foi (taxes, tarifs jour/nuit et
+  régularisation non modélisés). Mazout/pellets : livraisons et
+  prix moyen, jamais présentés comme la consommation. Un index
+  décroissant est refusé avec explication (compteur remplacé =
+  nouveau compteur).
+- **Échéances Pilotage** : fournisseurs déclarés, familles
+  « vehicule », « maison », « energie » (adoption opt-in,
+  alertes et checklist, calendrier 60 jours) — contrôle
+  technique, renouvellement d'assurance (montant, sortie),
+  entretiens et permutation pneus ; fins de garantie et
+  entretiens maison ; fins de contrat et relevés à faire.
+- **Milow** : répond en lecture seule avec sources quand le
+  plugin concerné est actif (consommation et coût du véhicule,
+  garanties et entretiens maison, relevés et consommation
+  d'énergie) ; plugin inactif, il le dit et n'invente rien.
+- **Démo** : voiture fictive avec pleins (5,50 L/100 km),
+  chaudière et garanties, compteurs électricité/gaz/eau et
+  cuve mazout fictifs, familles adoptées au Pilotage — lecture
+  seule, écritures visiblement désactivées (seed version 15).
+- **Limites assumées** : registres de suivi seulement, aucun
+  montant n'entre dans le budget (les opérations restent la
+  source des flux) ; pas de tarifs jour/nuit ni de comparaison
+  d'offres fournisseurs ; manuels référencés, pas hébergés
+  (hébergement de documents = chantier sécurité séparé) ;
+  assurance véhicule détaillée (franchises, sinistres) reste
+  dans Protection.
