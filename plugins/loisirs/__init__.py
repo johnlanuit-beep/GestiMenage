@@ -42,6 +42,7 @@ MANIFEST = {
         "fragment": "/api/modules/loisirs/view",
         "script": "/modules/loisirs/static/loisirs.js",
     },
+    "echeances": {"fournisseur": True, "description": "Fournisseur d'échéances déclaré pour le centre transversal (Lot 2)."},
     "settings": {"activation": "par foyer, dans Paramètres > Modules"},
 }
 
@@ -132,3 +133,16 @@ def create_blueprint(context):
     from .routes import create_blueprint as _create
 
     return _create(context)
+
+def deadlines(db, household_id, start, end):
+    """Fournisseur d'échéances déclaré (Lot 2) : fins d'activité/abonnement."""
+    return [{"key": f"loisirs:fin:{row['id']}", "date": row["end_date"],
+             "title": f"Fin — {row['title']}",
+             "detail": "Fin d'activité ou d'abonnement : renouveler ou arrêter.",
+             "amount": row["cost"] or None, "direction": "sortie",
+             "family": "loisirs", "view": "module/loisirs",
+             "action": "Ouvrir Loisirs & activités"}
+            for row in db.execute(
+                "SELECT id, title, end_date, cost FROM loisirs_activites "
+                "WHERE household_id=? AND archived_at='' AND end_date BETWEEN ? AND ? "
+                "ORDER BY end_date", (household_id, start.isoformat(), end.isoformat()))]

@@ -35,6 +35,7 @@ MANIFEST = {
         "fragment": "/api/modules/fiscal/view",
         "script": "/modules/fiscal/static/fiscal.js",
     },
+    "echeances": {"fournisseur": True, "description": "Fournisseur d'échéances déclaré pour le centre transversal (Lot 2)."},
     "settings": {"activation": "par foyer, dans Paramètres > Plugins"},
 }
 
@@ -141,3 +142,32 @@ def create_blueprint(context):
     from .routes import create_blueprint as _create
 
     return _create(context)
+
+def deadlines(db, household_id, start, end):
+    """Fournisseur d'échéances déclaré (Lot 2) : dépôt, paiement, remboursement, checklist."""
+    items = []
+    for row in db.execute(
+            "SELECT * FROM fiscal_annees WHERE household_id=? AND archived_at=''",
+            (household_id,)):
+        for field, label, direction in (
+                ("filing_deadline", "Dépôt de la déclaration", "neutre"),
+                ("payment_deadline", "Paiement de l'impôt", "sortie"),
+                ("refund_date", "Remboursement attendu", "entree")):
+            due = row[field]
+            if due and start.isoformat() <= due <= end.isoformat():
+                items.append({"key": f"fiscal:{field}:{row['id']}", "date": due,
+                              "title": f"{label} {row['income_year']}",
+                              "detail": "Échéance fiscale encodée dans le plugin Fiscal.",
+                              "amount": abs(row["result_amount"]) if field != "filing_deadline" and row["result_amount"] else None,
+                              "direction": direction, "family": "fiscal",
+                              "view": "module/fiscal", "action": "Ouvrir Fiscal"})
+    for row in db.execute(
+            "SELECT c.id, c.label, c.due_date FROM fiscal_checklist c "
+            "JOIN fiscal_annees a ON a.id=c.annee_id WHERE c.household_id=? "
+            "AND a.archived_at='' AND c.status='Manquant' AND c.due_date BETWEEN ? AND ? "
+            "ORDER BY c.due_date", (household_id, start.isoformat(), end.isoformat())):
+        items.append({"key": f"fiscal:checklist:{row['id']}", "date": row["due_date"],
+                      "title": row["label"], "detail": "Élément de la checklist fiscale.",
+                      "amount": None, "direction": "neutre", "family": "fiscal",
+                      "view": "module/fiscal", "action": "Ouvrir Fiscal"})
+    return items

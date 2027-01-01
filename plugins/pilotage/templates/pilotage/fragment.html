@@ -1,0 +1,95 @@
+{# Fragment Pilotage du foyer intégré au shell : aucun <html>, aucun style propre. #}
+<div class="module-view module-pilotage" data-module-view="pilotage">
+  <div class="page-heading">
+    <div>
+      <p class="eyebrow">BUDGET · PILOTAGE TRANSVERSAL</p>
+      <h1>Pilotage du foyer</h1>
+      <p class="page-subtitle">Alertes avec mémoire, checklist vivante au rythme du pivot, échéances des 60 prochains jours, trésorerie 30/60/90 jours par compte, recherche globale et engagements récurrents — sans double comptage.</p>
+    </div>
+  </div>
+
+  <div class="pilotage-tabs" role="tablist" aria-label="Pilotage du foyer">
+    <button type="button" role="tab" class="button pilotage-tab" data-pilotage-tab="alertes" aria-selected="true">Alertes</button>
+    <button type="button" role="tab" class="button pilotage-tab" data-pilotage-tab="checklist" aria-selected="false">Checklist</button>
+    <button type="button" role="tab" class="button pilotage-tab" data-pilotage-tab="calendrier" aria-selected="false">Calendrier 60 jours</button>
+    <button type="button" role="tab" class="button pilotage-tab" data-pilotage-tab="tresorerie" aria-selected="false">Trésorerie 30/60/90</button>
+    <button type="button" role="tab" class="button pilotage-tab" data-pilotage-tab="recherche" aria-selected="false">Recherche</button>
+    <button type="button" role="tab" class="button pilotage-tab" data-pilotage-tab="engagements" aria-selected="false">Engagements</button>
+    <button type="button" role="tab" class="button pilotage-tab" data-pilotage-tab="reglages" aria-selected="false">Seuils et familles</button>
+  </div>
+
+  <section class="panel pilotage-panel" data-pilotage-panel="alertes" aria-label="Centre d'alertes">
+    <div class="panel-heading"><div>
+      <div class="section-kicker">CENTRE D'ALERTES · MÉMOIRE ET NIVEAUX</div>
+      <h2>Ce qui mérite un regard</h2>
+    </div><span class="pilotage-badge" data-pilotage-alerts-count>…</span></div>
+    <p class="pilotage-note">Vu, reporter, écarter, ne plus signaler : la cloche respecte les mêmes choix. Une alerte écartée revient si la situation change ; une famille non adoptée n'alerte jamais.</p>
+    <div data-pilotage-alerts></div>
+    <div data-pilotage-alerts-hidden></div>
+  </section>
+
+  <section class="panel pilotage-panel" data-pilotage-panel="checklist" aria-label="Checklist vivante" hidden>
+    <div class="panel-heading"><div>
+      <div class="section-kicker">CHECKLIST VIVANTE · REVUE AU PIVOT</div>
+      <h2>La revue du mois budgétaire</h2>
+    </div><span class="pilotage-badge" data-pilotage-checklist-count>…</span></div>
+    <p class="pilotage-note" data-pilotage-checklist-note>Chargement…</p>
+    <div data-pilotage-checklist></div>
+    <form class="pilotage-manual" data-pilotage-manual-form>
+      <label class="field pilotage-manual-title"><span>Élément manuel</span>
+        <input name="title" maxlength="200" placeholder="Ex. Renouveler la carte d'identité" required></label>
+      <label class="field"><span>Échéance (facultatif)</span><input name="due_date" type="date"></label>
+      <button type="submit" class="button button-primary">Ajouter</button>
+    </form>
+  </section>
+
+  <section class="panel pilotage-panel" data-pilotage-panel="calendrier" aria-label="Calendrier des échéances" hidden>
+    <div class="panel-heading"><div>
+      <div class="section-kicker">ÉCHÉANCES UNIFIÉES · PLUGINS ACTIFS</div>
+      <h2>Les 60 prochains jours</h2>
+    </div><span class="pilotage-badge" data-pilotage-calendar-count>…</span></div>
+    <p class="pilotage-note" data-pilotage-calendar-note>Chargement…</p>
+    <div data-pilotage-calendar></div>
+    <div data-pilotage-providers></div>
+  </section>
+
+  <section class="panel pilotage-panel" data-pilotage-panel="tresorerie" aria-label="Prévision de trésorerie" hidden>
+    <div class="panel-heading"><div>
+      <div class="section-kicker">TRÉSORERIE · EXPLICABLE AU CLIC</div>
+      <h2>Prévision par compte à 30, 60 et 90 jours</h2>
+    </div></div>
+    <p class="pilotage-note" data-pilotage-forecast-note>Chargement…</p>
+    <div data-pilotage-forecast></div>
+    <div data-pilotage-forecast-detail></div>
+  </section>
+
+  <section class="panel pilotage-panel" data-pilotage-panel="recherche" aria-label="Recherche globale" hidden>
+    <div class="panel-heading"><div>
+      <div class="section-kicker">RECHERCHE GLOBALE V1 · LECTURE SEULE</div>
+      <h2>Retrouver une opération, un membre, un bien, un projet, un document</h2>
+    </div><span class="pilotage-badge" data-pilotage-search-count></span></div>
+    <form class="pilotage-search" data-pilotage-search-form>
+      <label class="field pilotage-search-field"><span>Recherche (insensible aux accents)</span>
+        <input name="q" type="search" placeholder="Ex. assurance habitation, Luminus, toiture…" autocomplete="off"></label>
+      <button type="submit" class="button button-primary">Chercher</button>
+    </form>
+    <div data-pilotage-search-results></div>
+  </section>
+
+  <section class="panel pilotage-panel" data-pilotage-panel="engagements" aria-label="Engagements récurrents" hidden>
+    <div class="panel-heading"><div>
+      <div class="section-kicker">ENGAGEMENTS RÉCURRENTS · LECTURE SEULE</div>
+      <h2>Ce qui se répète, tous domaines confondus</h2>
+    </div><span class="pilotage-badge" data-pilotage-commitments-count>…</span></div>
+    <p class="pilotage-note" data-pilotage-commitments-note>Chargement…</p>
+    <div data-pilotage-commitments></div>
+  </section>
+
+  <section class="panel pilotage-panel" data-pilotage-panel="reglages" aria-label="Seuils et familles de règles" hidden>
+    <div class="panel-heading"><div>
+      <div class="section-kicker">SEUILS RÉGLABLES · ADOPTION PAR FAMILLES</div>
+      <h2>Calibrer sans fatigue d'alerte</h2>
+    </div></div>
+    <div data-pilotage-settings></div>
+  </section>
+</div>

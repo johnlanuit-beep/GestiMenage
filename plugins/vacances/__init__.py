@@ -42,6 +42,7 @@ MANIFEST = {
         "fragment": "/api/modules/vacances/view",
         "script": "/modules/vacances/static/vacances.js",
     },
+    "echeances": {"fournisseur": True, "description": "Fournisseur d'échéances déclaré pour le centre transversal (Lot 2)."},
     "settings": {"activation": "par foyer, dans Paramètres > Modules"},
 }
 
@@ -185,3 +186,27 @@ def create_blueprint(context):
     from .routes import create_blueprint as _create
 
     return _create(context)
+
+def deadlines(db, household_id, start, end):
+    """Fournisseur d'échéances déclaré (Lot 2) : départs et étapes de voyages."""
+    items = []
+    for row in db.execute(
+            "SELECT id, title, destination, start_date, budget FROM vacances_voyages "
+            "WHERE household_id=? AND archived_at='' AND start_date BETWEEN ? AND ? "
+            "ORDER BY start_date", (household_id, start.isoformat(), end.isoformat())):
+        items.append({"key": f"vacances:depart:{row['id']}", "date": row["start_date"],
+                      "title": f"Départ — {row['title']}",
+                      "detail": row["destination"] or "Voyage à venir.",
+                      "amount": None, "direction": "neutre", "family": "vacances",
+                      "view": "module/vacances", "action": "Ouvrir Voyages"})
+    for row in db.execute(
+            "SELECT e.id, e.name, e.start_date, v.title FROM vacances_etapes e "
+            "JOIN vacances_voyages v ON v.id=e.voyage_id WHERE e.household_id=? "
+            "AND v.archived_at='' AND e.start_date BETWEEN ? AND ? ORDER BY e.start_date",
+            (household_id, start.isoformat(), end.isoformat())):
+        items.append({"key": f"vacances:etape:{row['id']}", "date": row["start_date"],
+                      "title": f"{row['title']} — {row['name']}",
+                      "detail": "Étape de voyage.", "amount": None,
+                      "direction": "neutre", "family": "vacances",
+                      "view": "module/vacances", "action": "Ouvrir Voyages"})
+    return items

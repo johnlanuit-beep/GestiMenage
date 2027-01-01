@@ -50,6 +50,7 @@ MANIFEST = {
         "fragment": "/api/modules/entretien/view",
         "script": "/modules/entretien/static/entretien.js",
     },
+    "echeances": {"fournisseur": False, "description": "Fournisseur d'échéances déclaré pour le centre transversal (Lot 2)."},
     "settings": {"activation": "par foyer, dans Paramètres > Plugins"},
 }
 
@@ -69,3 +70,7 @@ def create_blueprint(context):
     from .routes import create_blueprint as _create
 
     return _create(context)
+
+def deadlines(db, household_id, start, end):
+    """Fournisseur d'échéances déclaré (Lot 2) : l'entretien n'a pas d'échéance datée propre."""
+    return []
