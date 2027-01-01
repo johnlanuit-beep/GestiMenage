@@ -1009,3 +1009,67 @@ jamais taillé pour un ménage particulier.
   réglementaires inventés ; le kilométrage actuel n'est pas
   suivi ici (fiche Véhicule du Lot 5) ; garanties et manuels
   restent dans Maison / l'inventaire du Foyer réel.
+
+## Plugin Documents (module 0.1.0, registre + fichiers chiffrés)
+
+Registre transversal du foyer et hébergement optionnel de fichiers
+**chiffrés au repos** (audit expert §3.8/§5.7/§8.7, temps 1 et 2).
+Général pour tous les foyers. La décision de clé, ses options et la
+recommandation vivent dans `docs/DOCUMENTS-CHIFFRES.md`.
+
+- **Plugin ou noyau ?** La logique et le chiffrement vivent dans
+  `documents_chiffres.py` (fichier racine, ajouté aux lignes `COPY`
+  du Dockerfile) ; le plugin, activable par foyer et **désactivé par
+  défaut**, porte l'écran intégré (`#module/documents`, famille
+  Foyer & patrimoine). Désactivé, l'écran disparaît, registre et
+  fichiers chiffrés restent, isolés par `household_id` (tables
+  `documents_registre`, `documents_fichiers`, `documents_liens`).
+  Exception `.gitignore` pour `plugins/documents/__init__.py` et
+  motifs `documents_key` (la clé ne doit jamais entrer au dépôt).
+- **Registre** : type fermé (acte, bail, contrat/police, garantie,
+  facture, certificat, identité, testament/procuration, manuel,
+  photo/plan, courrier, autre), intitulé, référence, lieu de
+  conservation papier, résumé, personne informée, dates et
+  expiration, visibilité foyer/gestionnaire, archivage distinct de
+  l'effacement. **Sans fichier possible** : le papier chez le
+  notaire se consigne. Rattachements multiples **validés** vers
+  bien, véhicule, équipement, inventaire/garantie, contrat
+  Protection, compteur/contrat Énergie, facture/opération, membre,
+  registre documents d'un bien (`property_documents`, conservé tel
+  quel) et projet ; fiche ensuite supprimée = rattachement signalé,
+  document conservé.
+- **Fichier chiffré** : AES-256-GCM (`cryptography`, nouvelle
+  dépendance `requirements.txt`, roues x86_64/aarch64), clé de
+  données par document enveloppée par la clé du foyer, texte
+  chiffré en base (la sauvegarde SQLite l'emporte), clé **hors
+  base** (environnement `GESTIMENAGE_DOCUMENTS_KEY` ou fichier
+  0600 à côté de la base du foyer), jamais au journal ni à
+  l'export. Fail-closed : bibliothèque ou clé absente/invalide =
+  dépôt et téléchargement refusés, registre consultable, aucune
+  régénération silencieuse. Rotation de clé par ré-enveloppement
+  (`rotate_kek`, testée) : migration phrase de passe possible sans
+  rechiffrer les fichiers.
+- **Limites** : 10 Mo/fichier, quota foyer 500 Mo réglable, types
+  fermés vérifiés par signature binaire (PDF, JPEG, PNG, WebP,
+  texte, DOCX, XLSX, ODT ; SVG/HTML/exécutables refusés), pas
+  d'antivirus (dit à l'écran), téléchargement en pièce jointe
+  `nosniff`/`no-store`, aucun aperçu en ligne, un fichier par
+  document (remplacement versionné).
+- **Audit, export, effacement** : création, modification,
+  archivage, dépôt, téléchargement, export et effacement au journal
+  d'audit du noyau, sans contenu ni clé. Export complet du foyer =
+  métadonnées seules (texte chiffré, DEK enveloppée et nonces
+  exclus dans `maintenance.py`) ; fichiers en ZIP déchiffré séparé,
+  confirmation tapée, journalisé. Effacement définitif tracé ;
+  sauvegardes antérieures jusqu'à rotation, dit à l'écran.
+- **Échéances Pilotage** : expirations de documents, famille
+  « documents » (adoption opt-in).
+- **Démo** : métadonnées fictives rattachées aux fiches fictives
+  (seed version 17), aucun fichier, aucun téléchargement, aucune
+  clé touchée, écritures désactivées et refusées.
+- **Limites assumées** : clé et base sur le même volume ne
+  protègent pas d'un vol du NAS entier (option phrase de passe
+  documentée, non implémentée) ; droits fins par membre (§8.9)
+  pas encore là, visibilité foyer/gestionnaire seulement ; pas
+  d'OCR, pas de recherche dans le contenu, pas d'historique de
+  versions conservé.

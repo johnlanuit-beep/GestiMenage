@@ -174,6 +174,13 @@ FAMILIES = {
         "alert_default": False, "checklist_default": False,
         "source": "jardin",
     },
+    "documents": {
+        "label": "Documents",
+        "description": "Expirations de documents consignées au registre "
+                       "Documents (actes, certificats, garanties…).",
+        "alert_default": False, "checklist_default": False,
+        "source": "documents",
+    },
     "appareils": {
         "label": "Appareils",
         "description": "Plans d'entretien des appareils "

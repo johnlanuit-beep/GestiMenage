@@ -1,0 +1,32 @@
+{# Fragment Documents intégré au shell : aucun <html>, aucun style propre. #}
+<div class="module-view module-documents" data-module-view="documents">
+  <div class="page-heading">
+    <div>
+      <p class="eyebrow">FOYER &amp; PATRIMOINE · DOCUMENTS</p>
+      <h1>Documents</h1>
+      <p class="page-subtitle">Registre du foyer — actes, baux, polices, garanties, factures, certificats — rattaché aux biens, véhicules, équipements, contrats et opérations. Fichier hébergé en option, chiffré au repos ; le papier chez le notaire se consigne sans être hébergé.</p>
+    </div>
+  </div>
+  <div data-documents-root>
+    <section class="panel property-empty"><div class="empty-state">
+      <div class="empty-illustration">▦</div><strong>Chargement…</strong>
+      <span>La vue se charge dans GestiMénage.</span>
+    </div></section>
+  </div>
+  <dialog class="modal modal-wide" data-documents-dialog aria-labelledby="documentsDialogTitle">
+    <form data-documents-form novalidate>
+      <div class="modal-head"><div>
+        <span class="section-kicker">DOCUMENTS</span>
+        <h2 id="documentsDialogTitle" data-documents-dialog-title>Document</h2>
+      </div><button type="button" class="icon-button" data-documents-close aria-label="Fermer">×</button></div>
+      <div class="modal-body">
+        <div class="form-grid" data-documents-form-fields></div>
+        <p class="form-error" data-documents-form-error role="alert"></p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="button button-quiet" data-documents-close>Annuler</button>
+        <button type="submit" class="button button-primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+</div>

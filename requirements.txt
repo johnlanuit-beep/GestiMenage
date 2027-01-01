@@ -2,3 +2,6 @@ Flask>=3.0,<4.0
 openpyxl>=3.1,<4.0
 requests>=2.31,<3.0
 waitress>=3.0,<4.0
+# Documents chiffrés au repos (AES-256-GCM) : roues précompilées
+# x86_64/aarch64 ; sans elle, dépôt/téléchargement refusés (fail-closed).
+cryptography>=43,<50

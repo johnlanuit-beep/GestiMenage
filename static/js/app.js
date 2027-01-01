@@ -334,6 +334,9 @@ function moduleIconSvg(icon) {
   if (icon === 'plug') {
     return '<svg viewBox="0 0 24 24"><path d="M9 3v5M15 3v5"/><path d="M6 8h12v3a6 6 0 0 1-12 0z"/><path d="M12 17v4"/></svg>';
   }
+  if (icon === 'folder') {
+    return '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/></svg>';
+  }
   if (icon === 'sparkle') {
     return '<svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>';
   }
@@ -511,6 +514,7 @@ async function showModuleView(moduleId, subroute = '', options = {}) {
       fmtDate,
       showToast,
       readOnly: state.readOnly,
+      csrfToken: CSRF_TOKEN,
       module: entry,
       subroute,
       navigate: nextSubroute => showModuleView(moduleId, nextSubroute || '', { push: true }),

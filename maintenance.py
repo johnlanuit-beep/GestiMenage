@@ -55,6 +55,11 @@ _ACCOUNT_NUMBER_KEYS = {"account_number", "iban", "compte", "numero_compte"}
 _IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}(?:[ ]?\d{4}){2,7}(?:[ ]?\d{1,3})?\b")
 # Réglages exclus de l'export (authentification, mail sortant, démo).
 _SETTINGS_EXCLUDED_PREFIXES = ("auth", "email", "smtp", "demo_", "backup_")
+# Documents chiffrés : l'export du foyer n'emporte que les métadonnées.
+# Texte chiffré, clé de données enveloppée et nonces restent hors export
+# (l'export des fichiers est le ZIP déchiffré confirmé du plugin).
+_EXPORT_EXCLUDED_COLUMNS = {"ciphertext", "wrapped_dek", "nonce",
+                            "wrap_nonce"}
 
 
 def _now_iso() -> str:
@@ -375,6 +380,7 @@ DOMAIN_TABLES = {
                        "pension_piliers"),
     "assistant": ("milow_settings", "milow_memories", "milow_user_prefs",
                   "milow_messages"),
+    "documents": ("documents_registre", "documents_liens"),
     "maintenance": ("audit_log", "quality_ignored"),
     "parametres": ("app_settings",),
 }
@@ -382,11 +388,17 @@ _TABLE_DOMAIN = {table: domain for domain, tables in DOMAIN_TABLES.items()
                  for table in tables}
 
 
+# Tables jamais exportées : les fichiers documents chiffrés (texte
+# chiffré + enveloppes) ne voyagent que par l'export confirmé du plugin.
+_EXPORT_EXCLUDED_TABLES = {"documents_fichiers"}
+
+
 def _export_tables(db: sqlite3.Connection) -> list[str]:
     rows = db.execute(
         "SELECT name FROM sqlite_master WHERE type='table'"
         " AND name NOT LIKE 'sqlite_%' ORDER BY name").fetchall()
-    return [row[0] for row in rows]
+    return [row[0] for row in rows
+            if row[0] not in _EXPORT_EXCLUDED_TABLES]
 
 
 def _export_rows(db: sqlite3.Connection, table: str,
@@ -418,6 +430,8 @@ def _export_rows(db: sqlite3.Connection, table: str,
         cleaned = {}
         for column in columns:
             if _SECRET_KEY_RE.search(column):
+                continue
+            if column in _EXPORT_EXCLUDED_COLUMNS:
                 continue
             value = item.get(column)
             if column.lower() in _ACCOUNT_NUMBER_KEYS:
@@ -470,6 +484,9 @@ def build_manifest(*, app_version: str, core_version: str,
             "mots de passe, jetons, clés et réglages d'authentification",
             "configuration d'envoi de mail (SMTP) et sauvegardes",
             "numéros de compte complets (masqués, 4 derniers chiffres)",
+            "fichiers documents (texte chiffré et clés enveloppées) : "
+            "métadonnées seules ici, fichiers via l'export confirmé "
+            "du plugin Documents",
         ],
         "restore": ("Restauration de test dans l'application : import "
                     "dans un foyer isolé avec rapport de compteurs. "
@@ -488,6 +505,9 @@ Cette archive contient les données du foyer en formats ouverts :
 
 Sans secrets : aucun mot de passe, jeton, configuration SMTP ni
 numéro de compte complet (masqué, 4 derniers chiffres) n'est inclus.
+Les documents du foyer n'y figurent qu'en métadonnées (registre et
+rattachements) : ni texte chiffré ni clé. Les fichiers s'exportent
+séparément, en ZIP déchiffré confirmé, depuis le plugin Documents.
 
 Restauration : dans GestiMénage, Entretien du foyer > Export et
 restauration > « Tester la restauration » importe l'archive dans un
@@ -519,7 +539,8 @@ def build_export_zip(db: sqlite3.Connection, *, household_id: str,
                 output = io.StringIO()
                 columns = list(rows[0].keys()) if rows else [
                     row[1] for row in db.execute(f"PRAGMA table_info({table})")
-                    if not _SECRET_KEY_RE.search(row[1])]
+                    if not _SECRET_KEY_RE.search(row[1])
+                    and row[1] not in _EXPORT_EXCLUDED_COLUMNS]
                 writer = csv.DictWriter(output, fieldnames=columns,
                                         delimiter=";", extrasaction="ignore")
                 writer.writeheader()
@@ -611,6 +632,11 @@ def restore_test(db: sqlite3.Connection, content: bytes) -> dict:
         skipped_tables = []
         errors = []
         for table, rows in sorted(parsed["tables"].items()):
+            if table in _EXPORT_EXCLUDED_TABLES:
+                # Ancien export : métadonnées de fichiers sans contenu,
+                # non restaurables et sans objet ici.
+                skipped_tables.append(table)
+                continue
             if table not in known_tables:
                 skipped_tables.append(table)
                 continue
