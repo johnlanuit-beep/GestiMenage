@@ -197,6 +197,185 @@ class MilowEngineTests(unittest.TestCase):
         self.assertIsNone(second["follow_up"])
 
 
+def couple_data(linked_id=2, demo=False):
+    """Foyer fictif Père/Mère mariés + enfant, membre lié Thomas."""
+    data = fictitious_data()
+    data["members"] = [
+        {"id": 1, "name": "Camille Renard", "relationship": "Mère",
+         "dependent": 0, "active": 1, "marital_status": "Marié"},
+        {"id": 2, "name": "Thomas Renard", "relationship": "Père",
+         "dependent": 0, "active": 1, "marital_status": "Marié"},
+        {"id": 3, "name": "Léa Renard", "relationship": "Fille",
+         "dependent": 1, "active": 1, "marital_status": "Célibataire"},
+    ]
+    data["identity"]["demo"] = demo
+    if linked_id:
+        member = next(m for m in data["members"] if m["id"] == linked_id)
+        data["identity"]["linked_member"] = {
+            "id": member["id"], "name": member["name"],
+            "relationship": member["relationship"],
+            "marital_status": member["marital_status"]}
+    else:
+        data["identity"]["linked_member"] = None
+    return data
+
+
+class MilowRelationalTests(unittest.TestCase):
+    """Liens familiaux : encodé, déduit à confirmer, absent avoué."""
+
+    def setUp(self):
+        self.provider = engine.LocalDeterministicProvider()
+        self.today = date(2026, 12, 30)
+
+    def ask(self, question, data):
+        return self.provider.answer(question, data, today=self.today)
+
+    def test_conjoint_encode_fait_source(self):
+        data = fictitious_data()
+        data["identity"]["linked_member"] = {
+            "id": 1, "name": "Camille Renard",
+            "relationship": "Conjoint(e)"}
+        answer = self.ask("Qui est mon conjoint ?", data)
+        self.assertEqual(answer["intent"], "relationnel")
+        self.assertIn("Thomas Renard", answer["text"])
+        self.assertEqual(answer["deduction"]["certainty"], "encode")
+        self.assertEqual(answer["avatar_state"], "success")
+        self.assertIsNone(answer["proposal"])
+
+    def test_conjoint_deductible_a_confirmer_puis_memoire(self):
+        data = couple_data()
+        answer = self.ask("Qui est mon épouse ?", data)
+        self.assertIn("je déduis", answer["text"])
+        self.assertIn("Camille Renard", answer["text"])
+        self.assertIn("Père", answer["text"])
+        self.assertIn("état civil", answer["text"])
+        self.assertEqual(answer["deduction"]["certainty"], "deduit")
+        self.assertEqual(answer["avatar_state"], "question")
+        # Rien n'est retenu sans Oui : proposition de mémoire consentie.
+        self.assertTrue(answer["proposal"]["requires_confirmation"])
+        self.assertEqual(answer["proposal"]["payload"]["type"], "remember")
+        self.assertEqual(answer["proposal"]["payload"]["text"],
+                         "mon épouse est Camille Renard")
+        # Après confirmation, la réponse vient du souvenir confirmé.
+        data["identity"]["memories"] = [{
+            "id": 9, "text": "mon épouse est Camille Renard",
+            "source": "propose", "created_at": "2026-12-30 10:00:00"}]
+        confirmed = self.ask("Qui est ma femme ?", data)
+        self.assertEqual(confirmed["deduction"]["certainty"], "memoire")
+        self.assertIn("retenu avec votre accord", confirmed["text"])
+        self.assertIsNone(confirmed["proposal"])
+
+    def test_absence_de_donnee_aveu_sans_invention(self):
+        data = fictitious_data()
+        data["members"] = [
+            {"id": 1, "name": "Camille Renard", "relationship": "",
+             "dependent": 0, "active": 1, "marital_status": ""},
+            {"id": 2, "name": "Thomas Renard", "relationship": "",
+             "dependent": 0, "active": 1, "marital_status": ""},
+        ]
+        data["identity"]["linked_member"] = {
+            "id": 1, "name": "Camille Renard", "relationship": ""}
+        answer = self.ask("Qui est mon conjoint ?", data)
+        self.assertEqual(answer["intent"], "clarification")
+        self.assertEqual(answer["deduction"]["certainty"], "inconnu")
+        self.assertEqual(answer["avatar_state"], "question")
+        self.assertIn("Je ne sais pas", answer["text"])
+        # Le nom de famille commun ne suffit jamais à conclure.
+        self.assertIn("nom de famille commun ne suffit pas",
+                      answer["text"])
+        self.assertIn("encoder le lien", answer["text"])
+        self.assertIsNone(answer["proposal"])
+
+    def test_sans_membre_lie_et_demo_fictive(self):
+        data = couple_data(linked_id=None, demo=True)
+        answer = self.ask("Qui est mon épouse ?", data)
+        self.assertEqual(answer["deduction"]["certainty"], "sans_lien")
+        self.assertIn("couple du foyer", answer["text"])
+        self.assertIn("Camille Renard", answer["text"])
+        self.assertIn("Thomas Renard", answer["text"])
+        self.assertIn("démonstration", answer["text"])
+        self.assertIsNone(answer["proposal"])  # démo : rien retenu
+        statement = self.ask("Camille Renard est mon épouse", data)
+        self.assertIsNone(statement["proposal"])
+        self.assertIn("je ne retiens rien", statement["text"])
+
+    def test_affirmation_propose_retenir_avec_accord(self):
+        data = couple_data()
+        answer = self.ask("Camille Renard est mon épouse", data)
+        self.assertTrue(answer["proposal"]["requires_confirmation"])
+        self.assertEqual(answer["proposal"]["payload"]["text"],
+                         "mon épouse est Camille Renard")
+        married = self.ask("Je suis marié avec Camille Renard", data)
+        self.assertTrue(married["proposal"])
+        verify = self.ask("Est-ce que Léa Renard est mon épouse ?", data)
+        self.assertEqual(verify["intent"], "clarification")
+        self.assertIn("ne peux pas le confirmer", verify["text"])
+
+    def test_reformulations_tolerantes(self):
+        data = couple_data()
+        for question in ("Avec qui suis-je marié ?",
+                         "Qui est ma moitié ?",
+                         "Qui est mon epous ?",  # petite faute tolérée
+                         "C'est qui, ma femme ?"):
+            answer = self.ask(question, data)
+            self.assertIn("Camille Renard", answer["text"], question)
+            self.assertEqual(answer["deduction"]["certainty"], "deduit",
+                             question)
+
+    def test_qui_vit_ici_enfants_parents_qui_est_x(self):
+        data = couple_data()
+        lives = self.ask("Qui vit ici ?", data)
+        self.assertIn("Vous êtes 3", lives["text"])
+        self.assertEqual(len(lives["table"]["rows"]), 3)
+        children = self.ask("Qui sont les enfants ?", data)
+        self.assertIn("Léa Renard", children["text"])
+        self.assertIn("déduction", children["text"])
+        parents = self.ask("Qui sont les parents ?", data)
+        self.assertIn("Camille Renard (Mère)", parents["text"])
+        self.assertIn("Thomas Renard (Père)", parents["text"])
+        who = self.ask("Qui est Camille Renard ?", data)
+        self.assertIn("Mère", who["text"])
+        self.assertIn("déduis que c'est votre conjointe", who["text"])
+        unknown = self.ask("Qui est Personne Inconnue ?", data)
+        self.assertIn("aucun autre foyer", str(unknown["sources"]))
+
+    def test_qui_paie_quoi_par_membre(self):
+        data = couple_data()
+        answer = self.ask("Qui paie quoi ce mois-ci ?", data)
+        self.assertEqual(answer["intent"], "relationnel")
+        self.assertIn("Camille Renard", answer["text"])
+        self.assertIn("900,00 €", answer["text"])
+        self.assertIn("1 100,00 €", answer["text"])
+        rows = {row[0]: row for row in answer["table"]["rows"]}
+        self.assertEqual(rows["Thomas Renard"][1], "200,00 €")
+        self.assertIn("ne prouve pas qui a physiquement payé",
+                      str(answer["sources"]))
+        specific = self.ask("Qui paie le loyer ?", data)
+        self.assertIn("Camille Renard (900,00 €)", specific["text"])
+        member = self.ask("Combien dépense Thomas Renard ?", data)
+        self.assertIn("200,00 €", member["text"])
+
+    def test_conversation_et_etats_avatar(self):
+        data = couple_data()
+        self.assertEqual(self.ask("Merci", data)["avatar_state"],
+                         "success")
+        farewell = self.ask("Au revoir", data)
+        self.assertEqual(farewell["intent"], "au_revoir")
+        self.assertEqual(farewell["avatar_state"], "farewell")
+        self.assertEqual(self.ask("Bonjour", data)["avatar_state"],
+                         "greeting")
+        self.assertEqual(self.ask("Qui es-tu ?", data)["intent"],
+                         "conversation")
+        self.assertEqual(self.ask("Et elle ?", data)["avatar_state"],
+                         "question")
+        self.assertEqual(self.ask("Zqxjkvb blorp ?", data)["avatar_state"],
+                         "error")
+        self.assertEqual(
+            set(engine.AVATAR_STATES),
+            {"idle", "listening", "thinking", "success", "question",
+             "error", "greeting", "farewell"})
+
+
 class MilowModuleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -424,6 +603,112 @@ class MilowModuleTests(unittest.TestCase):
                 "SELECT COUNT(*) FROM milow_settings").fetchone()[0]
         self.assertEqual(rows, 0)
 
+    def test_etats_animation_transparents_reduced_motion(self):
+        self._enable(True)
+        script = self.client.get("/modules/milow/static/milow.js")
+        js = script.get_data(as_text=True)
+        script.close()
+        for state in ("idle", "listening", "thinking", "success",
+                      "question", "error", "greeting", "farewell"):
+            self.assertIn(f"'{state}'", js, state)
+        self.assertIn("setAvatarState", js)
+        self.assertIn("data-milow-state", js.replace("dataset.milowState",
+                                                      "data-milow-state"))
+        self.assertIn("addEventListener('input'", js)  # écoute frappe
+        self.assertIn("prefers-reduced-motion", js)
+        self.assertIn("milow-avatar-accent", js)
+        self.assertIn("milow-deduction", js)
+        fragment = self.client.get("/api/modules/milow/view")
+        html = fragment.get_data(as_text=True)
+        self.assertIn("milow-hero-avatar", html)
+        self.assertIn("milow-avatar-accent", html)
+        self.assertIn("qui est mon conjoint", html)
+        css = (Path(__file__).resolve().parent.parent
+               / "static" / "css" / "app.css").read_text(encoding="utf-8")
+        for keyframes in ("milow-float", "milow-listening",
+                          "milow-thinking", "milow-success",
+                          "milow-question", "milow-error",
+                          "milow-greeting", "milow-farewell"):
+            self.assertIn(f"@keyframes {keyframes}", css, keyframes)
+            self.assertIn(f'data-milow-state=', css)
+        # Accent transparent, jamais de fond opaque ni carré violet.
+        accent = css.split(".milow-avatar-accent{", 1)[1].split("}", 1)[0]
+        self.assertIn("background:transparent", accent)
+        self.assertNotIn("violet", css.lower().split("milow")[1][:4000])
+        self.assertIn('html[data-theme="dark"] .milow-avatar-accent', css)
+        reduced = css.split("@media (prefers-reduced-motion:reduce)",
+                            1)[1][:500]
+        self.assertIn("animation:none", reduced)
+        self.assertIn("-webkit-overflow-scrolling:touch", css)
+
+    def test_conjoint_isolation_autre_foyer_et_demo(self):
+        self._enable(True)
+        with budget_app.connect_db() as db:
+            db.execute(
+                "INSERT INTO members(id, name, relationship, active, "
+                "marital_status) VALUES (2, 'Thomas Renard', 'Père', "
+                "1, 'Marié')")
+            db.execute(
+                "UPDATE members SET relationship = 'Mère', "
+                "marital_status = 'Marié' WHERE id = 1")
+            # Souvenir d'un autre foyer / autre utilisateur : invisible.
+            db.execute(
+                "INSERT INTO milow_memories(household_id, user_key, "
+                "text) VALUES ('autre-foyer', 'gestionnaire', "
+                "'mon épouse est Personne Autrefoyer')")
+            db.execute(
+                "INSERT INTO milow_memories(household_id, user_key, "
+                "text) VALUES ('default', 'autre@exemple.be', "
+                "'mon épouse est Personne Autreutilisateur')")
+            db.commit()
+        # Compte non lié : couple déduit du foyer, aucun souvenir tiers.
+        answer = self.client.post(
+            "/api/modules/milow/ask",
+            json={"question": "Qui est mon épouse ?"}
+        ).get_json()["answer"]
+        self.assertNotIn("Autrefoyer", answer["text"])
+        self.assertNotIn("Autreutilisateur", answer["text"])
+        self.assertIn("Camille Renard", answer["text"])
+        self.assertEqual(answer["deduction"]["certainty"], "sans_lien")
+        self.assertEqual(answer["avatar_state"], "question")
+        # Lier le compte à Thomas, puis déduction à confirmer.
+        link = self.client.post(
+            "/api/modules/milow/ask",
+            json={"question": "Je suis Thomas Renard"}
+        ).get_json()["answer"]
+        self.assertEqual(self.client.post(
+            "/api/modules/milow/confirm",
+            json={"action": link["proposal"]["payload"]}
+        ).status_code, 200)
+        deduced = self.client.post(
+            "/api/modules/milow/ask",
+            json={"question": "Qui est mon épouse ?"}
+        ).get_json()["answer"]
+        self.assertEqual(deduced["deduction"]["certainty"], "deduit")
+        self.assertIn("Camille Renard", deduced["text"])
+        self.assertTrue(deduced["proposal"])
+        with budget_app.connect_db() as db:
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM milow_memories WHERE "
+                "household_id = 'default' AND user_key = 'gestionnaire'"
+            ).fetchone()[0], 0)  # rien retenu sans Oui
+        self.assertEqual(self.client.post(
+            "/api/modules/milow/confirm",
+            json={"action": deduced["proposal"]["payload"]}
+        ).status_code, 200)
+        known = self.client.post(
+            "/api/modules/milow/ask",
+            json={"question": "Qui est ma femme ?"}
+        ).get_json()["answer"]
+        self.assertEqual(known["deduction"]["certainty"], "memoire")
+
+    def test_dockerfile_copie_modules_racine_et_plugins(self):
+        root = Path(__file__).resolve().parent.parent
+        dockerfile = (root / "Dockerfile").read_text(encoding="utf-8")
+        for module in sorted(root.glob("*.py")):
+            self.assertIn(module.name, dockerfile, module.name)
+        self.assertIn("COPY plugins ./plugins", dockerfile)
+
     def test_demo_lecture_seule_sans_persistance(self):
         budget_app.app.config.update(DEMO_MODE=True)
         try:
@@ -432,6 +717,12 @@ class MilowModuleTests(unittest.TestCase):
                 json={"question": "Qui compose le ménage ?"})
             self.assertEqual(response.status_code, 200)
             self.assertTrue(response.get_json()["answer"]["demo_mode"])
+            spouse = self.client.post(
+                "/api/modules/milow/ask",
+                json={"question": "Qui est mon épouse ?"}
+            ).get_json()["answer"]
+            self.assertTrue(spouse["demo_mode"])
+            self.assertIsNone(spouse["proposal"])  # démo fictive
             with budget_app.connect_db() as db:
                 history = db.execute(
                     "SELECT COUNT(*) FROM milow_messages").fetchone()[0]

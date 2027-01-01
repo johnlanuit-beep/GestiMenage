@@ -19,12 +19,15 @@ from __future__ import annotations
 MANIFEST = {
     "id": "milow",
     "label": "Milow — Assistant",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "core_requires": ">=1.6.0,<2.0.0",
     "description": (
-        "Assistant du ménage en lecture seule : avatar flottant et "
-        "chat intégré au shell, réponses chiffrées et sourcées sur "
-        "la composition du foyer, les soldes, les opérations, les "
+        "Assistant du ménage en lecture seule : avatar flottant animé "
+        "selon l'échange et chat intégré au shell, réponses "
+        "chiffrées et sourcées sur les liens du foyer (conjoint, "
+        "enfants, qui vit ici, qui paie quoi : fait encodé, "
+        "déduction à confirmer ou aveu de ce qui manque), la "
+        "composition du foyer, les soldes, les opérations, les "
         "emprunts, les projets et les modules activés, avec "
         "tableaux, graphique et export PDF. Moteur local "
         "déterministe dans le MVP : aucun appel externe, aucune "
